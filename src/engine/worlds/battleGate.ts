@@ -1,6 +1,12 @@
-import type { BattleRecord } from '@shared/game/state/battle'
+import { leaveBattle, type BattleRecord } from '@shared/game/state/battle'
 import type { GameSave } from '@shared/game/save'
+import { OnLeaveWorld } from '@shared/game/signals/movement/OnLeaveWorld'
 import { ToolError } from '../tools/types'
+import { left } from './leaving/bus'
+
+left.on(OnLeaveWorld.id, (news) => {
+  if (news.save.battle) news.save = { ...news.save, battle: leaveBattle(news.save.battle, news.payload.who) }
+})
 
 export type CombatCost = 'action' | 'bonus' | 'free'
 

@@ -2,6 +2,7 @@
 @import 'react-grid-layout/css/styles.css';
 @import './theme/tokens.css';
 @import './theme/components.css';
+@import './theme/light.css';
 @import './theme/variants.css';
 
 @custom-variant remote (&:where(html[data-transport='remote'] *));
@@ -128,6 +129,22 @@ option:hover, option:focus, option:checked {
   .seven-pulse::after {
     animation: none;
     opacity: 0;
+  }
+}
+
+/* Beads moving along the wires a run went through, the way it went. */
+.graph-run-flow {
+  stroke-dasharray: 0.1 18;
+  animation: graph-run-flow 1.1s linear infinite;
+}
+@keyframes graph-run-flow {
+  to {
+    stroke-dashoffset: -18.1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-run-flow {
+    animation: none;
   }
 }
 

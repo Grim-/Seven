@@ -4,24 +4,37 @@ import type { TileArea } from '@shared/mapLayers'
 import { areaHolding } from '@shared/mapLayers/area'
 import { tileLayersIn } from '@shared/mapLayers/tileLayers'
 import type { TerrainCatalogTile } from '../TilesetTileThumb'
-import { applyWangPaint, canonicalSolidGidForGid, wangReach } from '../wangAutoTile'
+import { applyWangPaint, canonicalSolidGidForGid, wangReach, type TerrainMixStop } from '../wangAutoTile'
 import { tileAt } from '@shared/mapLayers/tileGrid'
+import type { BrushMixEntry } from './brushes/MapBrush'
 import type { PaintBrushOptions } from './paintModes/PaintTarget'
 import type { ActiveTerrainStamp, MapStudioToolContext } from './MapStudioTool'
 import { BRUSH_PAINT_MODE } from './paintModes/defs/BrushPaintMode'
 
 /** The terrain brush Paint and Erase share. */
 export interface TerrainBrushOptions extends PaintBrushOptions {
-  /** The terrain tile the brush paints with; null when it holds none (right-click let go of it). */
+  /** Primary terrain tile GID (first entry of `mix`); null when holding nothing. */
   gid: number | null
+  /** Multi-terrain weighted mix (`Ctrl+Click` in the palette adds/removes terrains, weighted via `WeightRibbon`). */
+  mix: BrushMixEntry[]
   wang: boolean
   collar: boolean
   stamp: ActiveTerrainStamp | null
 }
 
-
 export function defaultTerrainBrush(): TerrainBrushOptions {
-  return { gid: null, mode: BRUSH_PAINT_MODE.id, size: 1, shape: 'circle', falloff: 0, density: 1, wang: true, collar: true, stamp: null }
+  return { gid: null, mix: [], mode: BRUSH_PAINT_MODE.id, size: 1, shape: 'circle', falloff: 0, density: 1, wang: true, collar: true, stamp: null }
+}
+
+/** Resolves the active weighted terrain stops from `opts` (`mix` when populated, falling back to single `gid`). */
+export function terrainMixStops(opts: Pick<TerrainBrushOptions, 'gid' | 'mix'>): TerrainMixStop[] {
+  if (opts.mix && opts.mix.length > 0) {
+    const parsed = opts.mix
+      .map((m) => ({ gid: Number(m.value), share: m.share }))
+      .filter((m) => Number.isFinite(m.gid) && m.gid > 0)
+    if (parsed.length > 0) return parsed
+  }
+  return opts.gid !== null && opts.gid > 0 ? [{ gid: opts.gid, share: 1 }] : []
 }
 
 /** The active tileset's blend table when its picture blends terrains and the brush asks for it; null paints tiles as they are. */
@@ -36,13 +49,44 @@ export function paintArea(ctx: MapStudioToolContext, tiles: readonly number[], e
 }
 
 /** Paints (or erases) `tiles` (`tileNumber`) on a layer with the brush, as one undo step unless `live`; settles once painted. */
-export async function paintTiles(ctx: MapStudioToolContext, opts: TerrainBrushOptions, layerId: string, tiles: number[], erase: boolean, live?: boolean): Promise<void> {
-  const paintGid = erase ? 0 : opts.gid
+export async function paintTiles(
+  ctx: MapStudioToolContext,
+  opts: TerrainBrushOptions,
+  layerId: string,
+  tiles: number[],
+  erase: boolean,
+  live?: boolean,
+  seed?: number
+): Promise<void> {
+  const stops = erase ? [] : terrainMixStops(opts)
+  const paintGid = erase ? 0 : (stops[0]?.gid ?? opts.gid)
   if (paintGid === null) return
   const firstGid = ctx.activeTileset?.first ?? 1
   const table = brushTable(ctx, opts)
   const area = paintArea(ctx, tiles, erase)
-  await ctx.editTiles(layerId, tiles, (layer, batch) => applyWangPaint({ layer, area, firstGid, tiles: batch, paintGid, table, islandCollar: opts.collar }), live, wangReach(table))
+  await ctx.editTiles(
+    layerId,
+    tiles,
+    (layer, batch) =>
+      applyWangPaint({
+        layer,
+        area,
+        firstGid,
+        tiles: batch,
+        paintGid,
+        paintMix: stops.length > 1 ? stops : undefined,
+        seed,
+        table,
+        islandCollar: opts.collar
+      }),
+    live,
+    wangReach(table)
+  )
+}
+
+/** Settles a finished live terrain brush stroke, syncing `paintMade` and studio draft once across all touched tiles. */
+export async function settlePaintedTiles(ctx: MapStudioToolContext, opts: TerrainBrushOptions, layerId: string, tiles: readonly number[]): Promise<void> {
+  await ctx.settleTiles(layerId, tiles, wangReach(brushTable(ctx, opts)))
 }
 
 /** Each map's tile layers by id, found once per map. */
@@ -71,7 +115,7 @@ export function inTileset(set: Tileset, gid: number): boolean {
 /** Picks a brush entry: its tileset becomes the active one first, so the brush blends with that tileset's data. */
 export function pickEntry(ctx: MapStudioToolContext, setOpts: (patch: Partial<TerrainBrushOptions>) => void, entry: TerrainCatalogTile): void {
   if (entry.tileset && entry.tileset.id !== ctx.activeTileset?.id) ctx.pickTileset(entry.tileset.id)
-  setOpts({ gid: entry.gid })
+  setOpts({ gid: entry.gid, mix: [{ value: String(entry.gid), share: 1 }] })
 }
 
 /** Brush entries under their tileset, in the map's tileset order. */

@@ -6,7 +6,8 @@ import { cn } from '../../lib/cn'
 import { errorText } from '../../lib/format'
 import { Button } from './Button'
 
-export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+/** `unsaved`: changed, and waiting to be told to save (`useSavedDraft`). */
+export type SaveStatus = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error'
 
 export interface Saver<T> {
   status: SaveStatus
@@ -132,7 +133,7 @@ export function useDraft<T>(source: T, save: (value: T) => Promise<unknown>, opt
 export function SaveState({ status, error, blocked }: { status: SaveStatus; error?: string | null; blocked?: string | null }) {
   if (blocked) return <span title={blocked} className="font-label text-[10.5px] caps-14 text-alert">Not saved until fixed</span>
   if (status === 'idle') return null
-  const text = status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : 'Not saved'
+  const text = { unsaved: 'Unsaved changes', saving: 'Saving…', saved: 'Saved', error: 'Not saved' }[status]
   return (
     <span title={status === 'error' && error ? error : undefined} className={cn('flex min-w-0 items-baseline gap-1.5 font-label text-[10.5px] caps-14 ', status === 'error' ? 'text-alert' : status === 'saved' ? 'text-ok' : 'text-dim')}>
       <span className="shrink-0">{text}</span>

@@ -96,12 +96,13 @@ function swapParamValueRefs(spec: ParamSpec, value: unknown, entry: Unpack['entr
 
 /** What a board's nodes need, each node kind reading its own `exports` declaration. */
 export function collectStoryboardRefs(board: Storyboard, out: EntryRef[], seen: Set<string>): void {
-  for (const ref of boardExportRefs(board, { world: board.worldId ?? '' })) pushRef(out, seen, ref.kind, ref.id)
+  const setting = (spec: ParamSpec, value: unknown) => collectParamValueRefs(spec, value, out, seen)
+  for (const ref of boardExportRefs(board, { world: board.worldId ?? '' }, setting)) pushRef(out, seen, ref.kind, ref.id)
 }
 
 /** Re-points a board's references at the entries they landed as. `fromWorld` is the world it was exported from. */
 export function swapStoryboardRefs(board: Storyboard, entry: Unpack['entry'], fromWorld = board.worldId ?? ''): Storyboard {
-  return mapBoardExports(board, { world: fromWorld }, (ref) => entry(ref.id, ref.kind))
+  return mapBoardExports(board, { world: fromWorld }, (ref) => entry(ref.id, ref.kind), (spec, value) => swapParamValueRefs(spec, value, entry))
 }
 
 /** A piece's own params, kept as `params` or flat on the piece. */
@@ -546,6 +547,7 @@ interface WorldPack {
   tags: string[]
   flags: Record<string, string | number | boolean>
   launch?: WorldLaunch
+  mainMap?: string | null
   schema: WorldSchema
   entities: Record<string, Record<string, WorldEntity>>
   board: WorldPost[]
@@ -642,6 +644,7 @@ export function worldPacking(): Packing {
         tags: meta.tags ?? [],
         flags: meta.flags ?? {},
         ...(meta.launch ? { launch: meta.launch } : {}),
+        mainMap: meta.mainMap ?? null,
         schema,
         entities,
         board: worlds.board(id),
@@ -921,6 +924,7 @@ export function worldPacking(): Packing {
             }
           })
         )
+        if (raw.mainMap && carriedMaps.some(({ use }) => use.map === raw.mainMap)) worlds.setMainMap(target.id, raw.mainMap)
       }
       if (Array.isArray(raw.worldLayers) && raw.worldLayers.length) {
         worlds.saveWorldLayers(target.id, raw.worldLayers)

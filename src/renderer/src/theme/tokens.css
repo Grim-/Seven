@@ -117,6 +117,20 @@
     --heading-tracking: 0.12em;
     --heading-variant: normal;
 
+    --body-font: var(--font-body);
+    --body-size: 14.5px;
+    --body-weight: 400;
+    --body-case: none;
+    --body-tracking: 0em;
+    --body-variant: normal;
+
+    --input-font: var(--font-body);
+    --input-size: 14px;
+    --input-weight: 400;
+    --input-case: none;
+    --input-tracking: 0em;
+    --input-variant: normal;
+
     --data-variant: normal;
   }
 
@@ -159,6 +173,24 @@
   text-transform: var(--heading-case);
   letter-spacing: var(--heading-tracking);
   font-variant-caps: var(--heading-variant);
+}
+
+@utility type-body {
+  font-family: var(--body-font);
+  font-size: var(--body-size);
+  font-weight: var(--body-weight);
+  text-transform: var(--body-case);
+  letter-spacing: var(--body-tracking);
+  font-variant-caps: var(--body-variant);
+}
+
+@utility type-input {
+  font-family: var(--input-font);
+  font-size: var(--input-size);
+  font-weight: var(--input-weight);
+  text-transform: var(--input-case);
+  letter-spacing: var(--input-tracking);
+  font-variant-caps: var(--input-variant);
 }
 
 @utility type-data {

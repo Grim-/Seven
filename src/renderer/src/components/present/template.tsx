@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { registerPresentation, type PresentationProps } from '../../registries/presentations'
-import { engine, main, on } from '../../lib/ipc'
+import { useHostedPage } from '../../lib/hostedPage'
+import { engine, on } from '../../lib/ipc'
 import { toast } from '../../store/toasts'
 import { errorText } from '../../lib/format'
 import { cn } from '../../lib/cn'
@@ -12,19 +13,8 @@ export function TemplateView({ fields, stage, fill = false }: PresentationProps 
   const html = typeof fields.html === 'string' ? fields.html : ''
   const values = fields.values && typeof fields.values === 'object' ? fields.values : {}
   const frame = useRef<HTMLIFrameElement>(null)
-  const [src, setSrc] = useState<string | null>(null)
+  const { src, error } = useHostedPage(html)
   const [height, setHeight] = useState(160)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    let live = true
-    main('present.page', { html })
-      .then((token) => live && setSrc(`seven-widget://page/${token}`))
-      .catch((err) => live && setError(err instanceof Error ? err.message : String(err)))
-    return () => {
-      live = false
-    }
-  }, [html])
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {

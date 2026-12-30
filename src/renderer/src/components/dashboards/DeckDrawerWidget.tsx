@@ -12,7 +12,6 @@ import { chatCanAnswer } from '../../lib/sendOrQueue'
 import { focusedConversation, openConversations, useAgentIdOf, useFocusedConversation } from '../../lib/conversation'
 import { registerWidgetUi, type WidgetBodyProps, type WidgetEditorProps } from '../../registries/widgets'
 import { useAgents } from '../../store/agents'
-import { useDashboards } from '../../store/dashboards'
 import { useData, usePage } from '../../store/data'
 import { useSessions } from '../../store/sessions'
 import { toast } from '../../store/toasts'
@@ -431,7 +430,7 @@ function HandTile({
   )
 }
 
-function DeckDrawerBody({ dashboard, widget }: WidgetBodyProps) {
+function DeckDrawerBody({ widget, save }: WidgetBodyProps) {
   const parsed = useMemo(() => parseDrawerSource(widget.source), [widget.source])
   const [local, setLocal] = useState<DrawerState | null>(null)
   const [tab, setTab] = useState<'tray' | 'hand'>('tray')
@@ -478,8 +477,7 @@ function DeckDrawerBody({ dashboard, widget }: WidgetBodyProps) {
     latestRef.current = next
     setLocal(next)
     void enqueue(async () => {
-      const updated = await engine('widgets.update', { dashboardId: dashboard.id, widgetId: widget.id, source: toWidgetSource(next) })
-      useDashboards.getState().onChanged(updated.id, updated)
+      await save({ source: toWidgetSource(next) })
       if (latestRef.current === next) setLocal(null)
     }).catch(failed('Could not save deck drawer state'))
   }

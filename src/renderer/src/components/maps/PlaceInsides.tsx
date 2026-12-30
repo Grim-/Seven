@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { insideArea, insidesInView, type PlaceInside } from '@shared/game/placeInsides'
 import { ViewArea, ViewZoom, useViewArea, useViewZoom } from '../space/viewZoom'
 import { HeldMapLayers } from './HeldLayers'
-import { MapLoadGate } from './MapLoadGate'
+import { MapLoadGate, useMapLoadGate } from './MapLoadGate'
 import { LayerStack } from './LayerStack'
 import { FarMapPicture } from './FarMapPicture'
 import { MapObjects } from './mapObjects'
@@ -13,6 +13,7 @@ const NO_OBJECT_HANDLERS = {}
 
 /** The space one place's door leads to, drawn over its entrance, held a chunk at a time while it is shown and let go once it isn't. */
 function InsideMap({ world, inside }: { world: string; inside: PlaceInside }) {
+  const parentGate = useMapLoadGate()
   const held = useHeldMap(world, inside.outline)
   const zoom = useViewZoom()
   const area = useViewArea()
@@ -31,8 +32,8 @@ function InsideMap({ world, inside }: { world: string; inside: PlaceInside }) {
         <ViewZoom.Provider value={zoom * scale}>
           <ViewArea.Provider value={seen}>
             <MapObjects.Provider value={NO_OBJECT_HANDLERS}>
-              <MapLoadGate.Provider value={null}>
-                <HeldMapLayers held={held} space={space}>
+              <MapLoadGate.Provider value={parentGate && !parentGate.settled ? parentGate : null}>
+                <HeldMapLayers held={held} space={space} isNested>
                   <FarMapPicture map={map} />
                   <LayerStack map={map} />
                 </HeldMapLayers>

@@ -1,3 +1,5 @@
+import { carryOwners, type CellChange } from './cellEdits'
+
 /** A world's region that loses cells when they are replaced. */
 export interface CellLoss {
   world: string
@@ -15,13 +17,17 @@ export interface CellUse {
   regionName(key: string): string
 }
 
-/** Each region, per world, that has cells among `removed` (they go with the old cells). */
-export function cellLosses(uses: readonly CellUse[], removed: readonly string[]): CellLoss[] {
-  const gone = new Set(removed)
+/**
+ * Each region, per world, that loses cells to a change. Where the new cells take over from the old ones, regions stay in
+ * place: only one left with no cell at all is lost.
+ */
+export function cellLosses(uses: readonly CellUse[], change: CellChange): CellLoss[] {
+  const gone = new Set(change.removed)
   const byKey = new Map<string, CellLoss>()
   for (const use of uses) {
+    const kept = new Set(change.keepsOwners ? Object.values(carryOwners(use.cellRegions ?? {}, change)) : [])
     for (const [cell, region] of Object.entries(use.cellRegions ?? {})) {
-      if (!gone.has(cell)) continue
+      if (!gone.has(cell) || kept.has(region)) continue
       const key = JSON.stringify([use.world, region])
       const loss = byKey.get(key) ?? { world: use.world, worldName: use.worldName, region, regionName: use.regionName(region), cells: [] }
       loss.cells.push(cell)

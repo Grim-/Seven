@@ -1,7 +1,7 @@
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { FloatLayer, SearchBar, ToggleChips } from '../ui'
+import { FloatLayer, SearchBar, ToggleChips, VirtualList } from '../ui'
 
 /** One choice shown as a picture: what it is called, what it does and its key. */
 export interface PictureChoice<V extends string = string> {
@@ -37,14 +37,16 @@ export function PictureSection({ title, children }: { title: ReactNode; children
 /**
  * One row of settings side by side, wrapping when it runs out of room: picture buttons, switches and scrub numbers.
  * `grid` lays them in two even columns, each control as wide as its column (a lone last one across both), for a panel
- * of its own; a control spanning both says so itself (`col-span-2`).
+ * of its own; a control spanning both says so itself (`col-span-2`). `line` keeps them all on one line, sharing it evenly.
  */
-export function PictureStrip({ grid = false, children }: { grid?: boolean; children: ReactNode }) {
+export function PictureStrip({ grid = false, line = false, children }: { grid?: boolean; line?: boolean; children: ReactNode }) {
   return (
     <div
       className={cn(
         'border-b border-line/50 p-1.5',
-        grid
+        line
+          ? 'flex items-center gap-1 [&>*]:min-w-0 [&>*]:flex-1'
+          : grid
           ? 'grid grid-cols-2 items-center gap-1 [&>*:last-child:nth-child(odd)]:col-span-2 [&>*]:w-full [&>*]:min-w-0'
           : 'flex flex-wrap items-center gap-1'
       )}
@@ -118,8 +120,11 @@ export function PictureTiles<V extends string>({
   choices,
   value,
   values,
+  fill = false,
   onPick
 }: {
+  /** As many across as its panel has room for, instead of a flyout's width. */
+  fill?: boolean
   choices: readonly PictureChoice<V>[]
   value: V | null
   /** Several lit at once (a brush's mix); `value` is then unused. */
@@ -128,10 +133,85 @@ export function PictureTiles<V extends string>({
   onPick: (value: V, add: boolean) => void
 }) {
   return (
-    <div className="flex max-w-[360px] flex-wrap gap-1 p-1.5">
+    <div className={cn('flex flex-wrap gap-1 p-1.5', !fill && 'max-w-[360px]')}>
       {choices.map((c) => (
         <PictureTile key={c.value} picture={c.picture} label={c.label} hint={c.hint} shortcut={c.shortcut} mark={c.mark} active={values ? values.includes(c.value) : c.value === value} onPick={(e) => onPick(c.value, e.ctrlKey || e.metaKey)} />
       ))}
+    </div>
+  )
+}
+
+/** A choice's tooltip: its name, its key and what it does. */
+const pictureTip = (c: PictureChoice): string => [c.shortcut ? `${c.label} (${c.shortcut})` : c.label, c.hint].filter(Boolean).join(' — ')
+
+/** A `PictureRail` row's height in pixels: its picture (`h-9`) and the gap under it. */
+const RAIL_ROW_PX = 38
+
+/** Picture choices as a thin, scrolling column of pictures alone, one per line, the picked ones lit; each one's name is its tooltip. Only those in view are made. */
+export function PictureRail<V extends string>({
+  choices,
+  values,
+  onPick
+}: {
+  choices: readonly PictureChoice<V>[]
+  /** The ones lit. */
+  values: readonly V[]
+  /** `add`: picked with Ctrl (or ⌘) held, to add it to what is picked rather than replace it. */
+  onPick: (value: V, add: boolean) => void
+}) {
+  const scroller = useRef<HTMLDivElement>(null)
+  return (
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto py-1">
+      <VirtualList count={choices.length} scroller={scroller} estimate={RAIL_ROW_PX} measure={false} keyOf={(i) => choices[i]?.value ?? i}>
+        {(i) => {
+          const c = choices[i]
+          if (!c) return null
+          return (
+            <button
+              type="button"
+              title={pictureTip(c)}
+              aria-label={c.label}
+              onClick={(e) => onPick(c.value, e.ctrlKey || e.metaKey)}
+              className={cn(
+                // The picture fills its square whatever size it was made at.
+                'relative mx-auto flex h-9 w-9 cursor-pointer items-center justify-center overflow-hidden border-2 tone-well-70 text-dim transition-colors [&>*:first-child]:h-full [&>*:first-child]:w-full [&_img]:h-full [&_img]:w-full',
+                values.includes(c.value) ? 'border-accent' : 'border-transparent hover:border-accent/60'
+              )}
+            >
+              {c.picture}
+              {c.mark}
+            </button>
+          )
+        }}
+      </VirtualList>
+    </div>
+  )
+}
+
+/** Every choice at once as small picture buttons with their keys, each one click away; its name is its tooltip. Takes a whole line of a `PictureStrip`. */
+export function PictureIcons<V extends string>({ title, choices, value, onPick }: { title: string; choices: readonly PictureChoice<V>[]; value: V | null; onPick: (value: V) => void }) {
+  return (
+    <div role="group" aria-label={title} className="col-span-2 flex w-full flex-wrap gap-0.5">
+      {choices.map((c) => {
+        const active = c.value === value
+        return (
+          <button
+            key={c.value}
+            type="button"
+            title={pictureTip(c)}
+            aria-label={c.label}
+            aria-pressed={active}
+            onClick={() => onPick(c.value)}
+            className={cn(
+              'flex h-7 cursor-pointer items-center gap-0.5 border px-1 transition-colors [&>svg]:h-5 [&>svg]:w-8',
+              active ? 'border-accent bg-accent/14 text-accent' : 'border-line/40 tone-well-60 text-dim hover:border-accent/60'
+            )}
+          >
+            {c.picture}
+            {c.shortcut && <span className={cn('font-data text-[9px]', active ? 'text-accent' : 'text-faint')}>{c.shortcut}</span>}
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -142,6 +222,24 @@ export interface LibraryChoice<V extends string = string> extends PictureChoice<
   tags?: readonly string[]
 }
 
+/** Finding among many picture choices by name, group and tag, and narrowing by group: the ones `shown`, and the `bar` that sets it. */
+export function usePictureSearch<V extends string>(choices: readonly LibraryChoice<V>[]): { shown: LibraryChoice<V>[]; bar: ReactNode } {
+  const [query, setQuery] = useState('')
+  const [groups, setGroups] = useState<string[]>([])
+  const q = query.trim().toLowerCase()
+  const shown = choices.filter(
+    (c) => (groups.length === 0 || groups.includes(c.group)) && (!q || [c.label, c.group, ...(c.tags ?? [])].some((t) => t.toLowerCase().includes(q)))
+  )
+  const groupNames = [...new Set(choices.map((c) => c.group))]
+  const bar = (
+    <div className="flex shrink-0 flex-col gap-1.5 p-1.5">
+      <SearchBar value={query} onChange={setQuery} placeholder="Search by name or tag" />
+      {groupNames.length > 1 && <ToggleChips options={groupNames.map((g) => ({ value: g }))} value={groups} onChange={setGroups} />}
+    </div>
+  )
+  return { shown, bar }
+}
+
 /** A large set of picture choices: searched by name, group and tag, narrowed by group, with the recently used first. */
 export function PictureLibrary<V extends string>({
   title,
@@ -149,10 +247,13 @@ export function PictureLibrary<V extends string>({
   value,
   values,
   recent = [],
+  fill = false,
   onPick
 }: {
   /** Heading over the library; left out where the flyout already names it. */
   title?: string
+  /** Fills the height it is given (a panel's rail), its pictures scrolling, instead of a short flyout list. */
+  fill?: boolean
   choices: readonly LibraryChoice<V>[]
   value: V | null
   /** Several lit at once (a brush's mix); `value` is then unused. */
@@ -162,31 +263,39 @@ export function PictureLibrary<V extends string>({
   /** `add`: picked with Ctrl (or ⌘) held, to add it to what is picked rather than replace it. */
   onPick: (value: V, add: boolean) => void
 }) {
-  const [query, setQuery] = useState('')
-  const [groups, setGroups] = useState<string[]>([])
-  const q = query.trim().toLowerCase()
-  const shown = choices.filter(
-    (c) => (groups.length === 0 || groups.includes(c.group)) && (!q || [c.label, c.group, ...(c.tags ?? [])].some((t) => t.toLowerCase().includes(q)))
-  )
+  const { shown, bar } = usePictureSearch(choices)
   const lately = recent.map((v) => shown.find((c) => c.value === v)).filter((c): c is LibraryChoice<V> => Boolean(c))
-  const groupNames = [...new Set(choices.map((c) => c.group))]
+  const list = (some: readonly LibraryChoice<V>[]) => <PictureTiles fill={fill} choices={some} value={value} values={values} onPick={onPick} />
   return (
-    <>
+    <div className={cn(fill && 'flex h-full min-h-0 flex-col')}>
       {title && <PictureHeading>{title}</PictureHeading>}
-      <div className="flex flex-col gap-1.5 p-1.5">
-        <SearchBar value={query} onChange={setQuery} placeholder="Search by name or tag" />
-        {groupNames.length > 1 && <ToggleChips options={groupNames.map((g) => ({ value: g }))} value={groups} onChange={setGroups} />}
-      </div>
-      <div className="max-h-72 overflow-y-auto border-y border-line/40 tone-well-40">
+      {bar}
+      <div className={cn('overflow-y-auto border-y border-line/40 tone-well-40', fill ? 'min-h-0 flex-1' : 'max-h-72')}>
         {lately.length > 0 && (
           <>
             <div className="px-2.5 pt-1 font-label text-[9px] caps-10 text-faint">Recent</div>
-            <PictureTiles choices={lately} value={value} values={values} onPick={onPick} />
+            {list(lately)}
           </>
         )}
-        {shown.length > 0 ? <PictureTiles choices={shown} value={value} values={values} onPick={onPick} /> : <div className="px-2.5 py-3 font-ui text-[11px] text-faint">Nothing matches.</div>}
+        {shown.length > 0 ? list(shown) : <div className="px-2.5 py-3 font-ui text-[11px] text-faint">Nothing matches.</div>}
       </div>
-    </>
+    </div>
+  )
+}
+
+/**
+ * A Slate's body in two sides: its `library` (a `PictureLibrary` with `fill`) always in view down the left, and what is
+ * done with the pick filling the rest. The right side says how tall it is where the Slate doesn't; the library scrolls beside it.
+ * `thin` is just wide enough for a `PictureRail`.
+ */
+export function LibrarySplit({ library, thin = false, children }: { library: ReactNode; thin?: boolean; children: ReactNode }) {
+  return (
+    <div className="flex min-h-0 flex-1 font-ui">
+      <div className={cn('relative shrink-0 border-r border-line/45 tone-well-40', thin ? 'w-13' : 'w-[196px]')}>
+        <div className="absolute inset-0 flex flex-col">{library}</div>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+    </div>
   )
 }
 

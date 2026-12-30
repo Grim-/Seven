@@ -6,27 +6,71 @@ category = Mutations
 order = 13
 size = 200
 seed = rising-seas
-description = Lowers terrain elevation relative to sea level and raises moisture, submerging coastal plains into bays and archipelagos while leaving highlands above water.
+description = Raises the water: low ground near the sea and rivers floods first, turning coastal plains into bays and islands, while high ground and land far inland stays dry.
 
 [properties]
-sea_rise = float(value=0.14, span={ min: 0, max: 0.6, step: 0.01 }) name="Sea Rise" section="Hydrology" exposed=true
+sea_rise = float(value=0.2, span={ min: 0, max: 0.6, step: 0.01 }) name="Sea Rise" section="Hydrology" exposed=true
 wetness = float(value=0.2, span={ min: 0, max: 0.6, step: 0.01 }) name="Humidity" section="Hydrology" exposed=true
 
+flood_tile = tile(value=sea_water) name="Flood Water" section="Tiles" exposed=true
+shore_tile = tile(value=sand) name="New Shore" section="Tiles" exposed=true
+shore_width = int(value=1, span={ min: 1, max: 8, step: 1 }) name="Shore Width" section="Tiles" hint="In tiles" exposed=true
+repaint = bool(value=false) name="Repaint as One Biome" section="Repaint" hint="Off, every place keeps its own Biome" exposed=true
+biome = biome(value=temperate) name="Biome" section="Repaint" hint="Used when Repaint is on" exposed=true
+
 [nodes]
+n_rise = value_unit property=sea_rise at=-260,180
+n_wet = value_unit property=wetness at=-260,280
+p_flood = value_tile property=flood_tile at=-260,380
+p_shore = value_tile property=shore_tile at=-260,480
+p_shoreWidth = value_int property=shore_width at=-260,580
+p_repaint = value_bool property=repaint at=-260,680
+p_biome = value_biome property=biome at=-260,780
 n_map = map_in at=60,180
-n_rise = value_unit property=sea_rise at=60,380
-n_wet = value_unit property=wetness at=60,520
-n_sub_h = math_subtract at=380,340
-n_add_m = math_add at=380,500
-n_fill = fill_map(fill=temperate, invert=false) at=720,180
-n_out = map_output(layerName="Rising Seas", goBetween=true) at=1040,180
+n_add_m = math_add at=380,420
+n_fill = fill_map at=720,180
+n_water = select_tile(match=liquid) at=380,700
+n_inland = distance_outward(maxDist=[24, 24]) at=720,560
+n_full = value_float(value=32) at=380,1000
+n_high = math_divide at=720,800
+n_ground = math_lerp(t=0.5) at=1040,560
+n_dry = math_step at=1040,800
+n_low = math_invert at=1340,1100
+n_dryLand = math_invert at=720,1000
+n_flooded = math_multiply at=1340,560
+n_wide = shape_grow at=1340,860
+n_shoreLand = math_multiply at=1640,860
+n_shore = fill_map at=1640,180
+n_sea = fill_map at=1940,180
+n_out = map_output(layerName="Rising Seas", goBetween=true) at=2240,180
 
 [wires]
 n_map.out -> n_fill.in
-n_map.out.height -> n_sub_h.a
-n_rise.value -> n_sub_h.b
-n_sub_h.out -> n_fill.in.height
 n_map.out.moisture -> n_add_m.a
 n_wet.value -> n_add_m.b
 n_add_m.out -> n_fill.in.moisture
-n_fill.out -> n_out.map
+p_biome.value -> n_fill.fill
+p_repaint.value -> n_fill.mask
+n_map.out.tiles -> n_water.tiles
+n_water.mask -> n_inland.in
+n_map.out.height -> n_high.a
+n_full.value -> n_high.b
+n_high.out -> n_ground.a
+n_inland.out -> n_ground.b
+n_ground.out -> n_dry.in
+n_rise.value -> n_dry.edge
+n_dry.out -> n_low.in
+n_water.mask -> n_dryLand.in
+n_low.out -> n_flooded.a
+n_dryLand.out -> n_flooded.b
+n_flooded.out -> n_wide.in
+p_shoreWidth.value -> n_wide.radius
+n_wide.out -> n_shoreLand.a
+n_dryLand.out -> n_shoreLand.b
+n_fill.out -> n_shore.in
+n_shoreLand.out -> n_shore.mask
+p_shore.value -> n_shore.fill
+n_shore.out -> n_sea.in
+n_flooded.out -> n_sea.mask
+p_flood.value -> n_sea.fill
+n_sea.out -> n_out.map

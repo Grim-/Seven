@@ -9,6 +9,7 @@ import { BUILTIN_WEATHER_DEFS, type WeatherDef } from '@shared/game/weather'
 import { writeMapRef } from '@shared/mapGen/mapRef'
 import { cn } from '../../../lib/cn'
 import { engine } from '../../../lib/ipc'
+import { toastLogicRun, type LogicRun } from '../../../lib/logicRun'
 import { failed } from '../../../lib/notify'
 import { useExtensions } from '../../../lib/useExtensions'
 import { useLive } from '../../../lib/useLive'
@@ -89,6 +90,11 @@ export function PlayDebugMenu({
     setLogs((prev) => [{ at, title, lines: lines.length ? lines : ['(Completed with no log output)'] }, ...prev].slice(0, 12))
   }
 
+  const logRun = (title: string, res: LogicRun) => {
+    const { lines, trouble } = toastLogicRun(`"${title}"`, res)
+    pushLog(title, [...trouble, ...lines])
+  }
+
   const runLogic = async (b: Storyboard) => {
     if (busyId) return
     setBusyId(b.id)
@@ -100,9 +106,7 @@ export function PlayDebugMenu({
         triggererId: player ?? undefined,
         activeMapRef: writeMapRef({ kind: 'world', world, map: mapId })
       })
-      const lines = res.appliedLog.length ? res.appliedLog : res.steps.map((s) => s.summary)
-      pushLog(b.title || b.id, lines)
-      toast.success(`Ran "${b.title || b.id}"`, lines.slice(0, 2).join(' · ') || `${res.steps.length} step(s)`)
+      logRun(b.title || b.id, res)
     } catch (err) {
       failed(`Could not run "${b.title || b.id}"`)(err)
     } finally {
@@ -124,9 +128,7 @@ export function PlayDebugMenu({
         triggererId: player ?? undefined,
         activeMapRef: writeMapRef({ kind: 'world', world, map: mapId })
       })
-      const lines = res.appliedLog.length ? res.appliedLog : res.steps.map((s) => s.summary)
-      pushLog(`${name} (Preset)`, lines)
-      toast.success(`Ran "${name}"`, lines.slice(0, 2).join(' · ') || `${res.steps.length} step(s)`)
+      logRun(name, res)
     } catch (err) {
       failed(`Could not run "${name}"`)(err)
     } finally {
@@ -174,9 +176,7 @@ export function PlayDebugMenu({
         triggererId: player ?? undefined,
         activeMapRef: writeMapRef({ kind: 'world', world, map: mapId })
       })
-      const lines = res.appliedLog.length ? res.appliedLog : [`Set active world atmosphere to "${w.label}"`]
-      pushLog(`Weather → ${w.label}`, lines)
-      toast.success('Weather updated', lines[0])
+      logRun(`Weather → ${w.label}`, res)
     } catch (err) {
       failed('Could not set weather')(err)
     } finally {
@@ -442,7 +442,7 @@ export function PlayDebugMenu({
                   onClick={() =>
                     void engine('worlds.applyMutations', {
                       world,
-                      mutations: [{ kind: 'set_atmosphere', weather: 'clear', effectsMode: 'clear' }]
+                      mutations: [{ kind: 'set_atmosphere', mapId, weather: 'clear', effectsMode: 'clear' }]
                     })
                       .then(() => {
                         pushLog('Atmosphere Cleared', ['Cleared weather, mood, and stacked VFX effects'])

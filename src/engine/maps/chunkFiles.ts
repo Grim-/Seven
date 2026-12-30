@@ -146,7 +146,7 @@ export const chunkFile = (dir: string, layer: string, key: string): string => {
 }
 
 /** A chunk file's saved version: when it was last written. */
-const fileVersion = (file: string): string => (fs.existsSync(file) ? String(fs.statSync(file).mtimeMs) : 'missing')
+export const fileVersion = (file: string): string => (fs.existsSync(file) ? String(fs.statSync(file).mtimeMs) : 'missing')
 
 /** The saved version (as `readOutline` stamps it) of each chunk an edit wrote; those it emptied are left out. */
 export function writtenVersions(dir: string, parts: ChunkParts): ChunkVersions {

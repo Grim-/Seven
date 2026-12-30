@@ -1,45 +1,47 @@
-import { LogicNodeDef, dataIn, dataOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
+import { dataIn, dataOut, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue, type GraphNodeResult } from '../../../../../graphTypes'
-import { numOf, strOf } from '../../read'
+import { CheckNodeDef } from '../../kinds/CheckNodeDef'
+import { Choices, type Choice } from '../../parts'
+import { numOf } from '../../read'
 
-class CompareNode extends LogicNodeDef {
+interface NumberComparison extends Choice {
+  holds(a: number, b: number): boolean
+}
+
+const OPERATOR = new Choices<NumberComparison>(
+  'op',
+  'Operator',
+  [
+    { value: '==', label: '=', word: 'eq', holds: (a, b) => a === b },
+    { value: '!=', label: '≠', word: 'neq', holds: (a, b) => a !== b },
+    { value: '>', label: '>', word: 'gt', holds: (a, b) => a > b },
+    { value: '>=', label: '≥', word: 'gte', holds: (a, b) => a >= b },
+    { value: '<', label: '<', word: 'lt', holds: (a, b) => a < b },
+    { value: '<=', label: '≤', word: 'lte', holds: (a, b) => a <= b }
+  ],
+  '>='
+)
+
+class CompareNode extends CheckNodeDef {
+  protected readonly answer = 'result'
   readonly id = 'logic_compare'
   readonly label = 'Compare'
   readonly groupId = 'logic'
   readonly subgroupId = 'compare'
   readonly icon = 'Scale'
   readonly tone = 'cyan' as const
-  readonly description = 'Compare two numbers (==, !=, >, >=, <, <=) and output a Bool.'
+  readonly description = 'Compares two numbers and runs Yes or No. Result gives the same answer as a Bool.'
   readonly order = 240
   readonly inputs = [
+    execIn(),
     dataIn('a', 'A', 'float', { default: numberValue('float', [0]) }),
-    dataIn('b', 'B', 'float', { default: numberValue('float', [0]) }),
-    dataIn('op', 'Operator', 'string', {
-      default: { kind: 'string', value: '>=' },
-      choices: [
-        { value: '==', label: '=' },
-        { value: '!=', label: '≠' },
-        { value: '>', label: '>' },
-        { value: '>=', label: '≥' },
-        { value: '<', label: '<' },
-        { value: '<=', label: '≤' }
-      ]
-    })
+    OPERATOR.input,
+    dataIn('b', 'B', 'float', { default: numberValue('float', [0]) })
   ]
-  readonly outputs = [dataOut('result', 'Result', 'bool')]
+  readonly outputs = [execOut('yes', 'Yes'), execOut('no', 'No'), dataOut('result', 'Result', 'bool')]
 
   evaluateData(io: LogicNodeIO): GraphNodeResult {
-    const a = numOf(io.input('a'), 0)
-    const b = numOf(io.input('b'), 0)
-    const op = strOf(io.input('op'), '>=').trim()
-    const ok =
-      op === '==' || op === 'eq' ? a === b
-        : op === '!=' || op === 'neq' ? a !== b
-        : op === '>' || op === 'gt' ? a > b
-        : op === '<' || op === 'lt' ? a < b
-        : op === '<=' || op === 'lte' ? a <= b
-        : a >= b
-    return { result: numberValue('bool', [ok ? 1 : 0]) }
+    return { result: numberValue('bool', [OPERATOR.picked(io)?.holds(numOf(io.input('a')), numOf(io.input('b'))) ? 1 : 0]) }
   }
 }
 

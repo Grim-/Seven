@@ -7,7 +7,6 @@ import { useCanvasEditor, useCanvasEditorStore } from './store'
 import type {
   CanvasHit,
   CanvasPicker,
-  CanvasToolDef,
   Point2D,
   Rect2D
 } from './types'
@@ -28,8 +27,6 @@ export type CanvasStage2DProps = {
   picker: CanvasPicker
   /** Optional set of entity IDs allowed to drag; omit to allow all picked entities. */
   draggableIds?: ReadonlySet<string>
-  /** Registered tool definitions (used for cursor & right-click policy). */
-  tools?: readonly CanvasToolDef[]
   /** Called when the user double-clicks a picked entity on the stage. */
   onDoubleClickHit?: (hit: CanvasHit) => void
   /** Called when the FSM opens a context menu in `idle` state. */
@@ -68,7 +65,6 @@ export function CanvasStage2D({
   contentBounds,
   picker,
   draggableIds,
-  tools,
   onDoubleClickHit,
   onOpenContextMenu,
   onDragPreview,
@@ -201,12 +197,6 @@ export function CanvasStage2D({
     )
   }
 
-  const getActiveToolDef = (): CanvasToolDef | undefined => {
-    const cur = store.getState().fsm
-    if (cur.kind !== 'tool_active' || !tools) return undefined
-    return tools.find((t) => t.id === cur.toolId)
-  }
-
   const handlePointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isOverlayUiTarget(e.target)) return
     const { screenPt, worldPt } = toStageCoords(e.clientX, e.clientY)
@@ -216,7 +206,6 @@ export function CanvasStage2D({
       selectedIds: st.selection,
       zoom: st.camera.zoom
     })
-    const activeToolDef = getActiveToolDef()
 
     if (e.button === 2) {
       e.preventDefault()
@@ -230,7 +219,6 @@ export function CanvasStage2D({
       worldPt,
       hits,
       draggableIds,
-      activeToolAllowsContextMenu: activeToolDef?.allowContextMenu,
       modifiers: {
         ctrlOrMeta: e.ctrlKey || e.metaKey,
         shift: e.shiftKey,
@@ -373,11 +361,7 @@ export function CanvasStage2D({
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
-  const activeToolDef = getActiveToolDef()
-  const activeStageCursor =
-    fsm.kind === 'tool_active'
-      ? (activeToolDef?.stages?.[fsm.stage]?.cursor ?? activeToolDef?.cursor ?? 'crosshair')
-      : undefined
+  const activeStageCursor = fsm.kind === 'tool_active' ? 'crosshair' : undefined
 
   const cursorClass =
     fsm.kind === 'panning' ? 'cursor-grabbing' : fsm.kind === 'dragging' ? 'cursor-move' : undefined

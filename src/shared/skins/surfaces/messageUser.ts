@@ -5,6 +5,6 @@ registerSurface({
   label: 'Your messages',
   group: 'Chat',
   colours: ['well', 'surface', 'ink', 'dim', 'accent', 'accent-soft'],
-  textRoles: ['label'],
+  textRoles: ['label', 'body'],
   contrastPair: ['well', 'ink']
 })

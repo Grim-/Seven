@@ -1,0 +1,38 @@
+[meta]
+id = rumours
+name = "Rumours"
+tags = dialogue, rumour, tavern, random
+category = people
+dmCallable = true
+signals = hear_a_rumour
+description = "A barkeep, a crowd, a talking statue: says one of four things each time, in no order, and never repeats until all have been said."
+order = 62
+
+[properties]
+first = string(value="They say lights move on the old hill after dark.") name="First Rumour" section="Rumours" hint="One thing to be heard here" exposed=true
+second = string(value="The miller's well has gone bitter. Nobody will say why.") name="Second Rumour" section="Rumours" hint="One thing to be heard here" exposed=true
+third = string(value="A stranger paid in coins nobody could name.") name="Third Rumour" section="Rumours" hint="One thing to be heard here" exposed=true
+fourth = string(value="Never cross the bridge twice in one night.") name="Fourth Rumour" section="Rumours" hint="One thing to be heard here" exposed=true
+
+[nodes]
+root: logic_root "On Listen"
+v_first: logic_string "First Rumour" property=first
+v_second: logic_string "Second Rumour" property=second
+v_third: logic_string "Third Rumour" property=third
+v_fourth: logic_string "Fourth Rumour" property=fourth
+pick: logic_shuffle "Which One?"
+say_a: piece:world.cue "First"
+say_b: piece:world.cue "Second"
+say_c: piece:world.cue "Third"
+say_d: piece:world.cue "Fourth"
+
+[edges]
+root.exec -> pick.exec
+pick.then -> say_a.exec
+pick.then -> say_b.exec
+pick.then -> say_c.exec
+pick.then -> say_d.exec
+v_first.value -> say_a.message
+v_second.value -> say_b.message
+v_third.value -> say_c.message
+v_fourth.value -> say_d.message

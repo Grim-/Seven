@@ -22,8 +22,22 @@ export interface RefSwap {
   board(board: Record<string, unknown>): unknown
 }
 
+/** The Logic Board input a param is wired and set through: a registered port type, and what narrows its control. */
+export interface ParamPort {
+  type: string
+  choices?: readonly { value: string; label: string }[]
+  span?: { min: number; max: number; step?: number }
+  /** Set in the param's own editor, which offers more than the type's (a formula takes stats, not only dice). */
+  ownEditor?: boolean
+}
+
 /** What one param kind does with its values: clean them, describe them to agents, and name the entries they refer to. */
 export interface ParamKindDef {
+  /**
+   * Its input on a Logic Board. Left out, a param naming an entry (`names`) takes the port type of that entry kind, and
+   * any other is set on the node in its own editor.
+   */
+  port?: (spec: ParamSpec) => ParamPort
   /** The cleaned value; never given `undefined` or `null`. Without it a value is kept only as a string. */
   clean?: (spec: ParamSpec, raw: unknown) => unknown
   /** Its agent schema, without the description; `of` gives a nested param's. Without it a value is a string. */

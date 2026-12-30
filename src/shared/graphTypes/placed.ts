@@ -1,4 +1,4 @@
-import type { GraphEdgeDoc, GraphNodeDoc, GraphNodeSpec } from './graph'
+import type { GraphEdgeDoc, GraphNodeDoc, GraphNodeSpec, MapInputSpec } from './graph'
 import { EDITOR_KEY_PREFIX, EXPOSED_PORTS_KEY, inlineKey, modeKey, nodeInputs, nodeOutputs } from './graph'
 import { inputPartType } from './partWriters'
 import { resolveWire } from './resolve'
@@ -31,7 +31,7 @@ export interface NodeLookup {
 const evalParamsOf = (params: Record<string, unknown>): Record<string, unknown> => {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(params)) {
-    if (k.startsWith(EDITOR_KEY_PREFIX) || k === EXPOSED_PORTS_KEY) continue
+    if (v === undefined || k.startsWith(EDITOR_KEY_PREFIX) || k === EXPOSED_PORTS_KEY) continue
     out[k] = v
   }
   return out
@@ -190,7 +190,13 @@ export function outputType(
   return typeDef?.parts?.includes(part) || typeDef?.reductions?.includes(part) ? { type: 'float' } : null
 }
 
-/** The type an input takes, with its Code / Ramp mode. */
+/** The type an input takes on a node with these settings, with its Code / Ramp mode. */
+export function inputSpecType(spec: MapInputSpec, params: Record<string, unknown>): PortType {
+  const mode = params[modeKey(spec.id)]
+  return mode === 'code' || mode === 'ramp' ? { ...spec.type, mode } : spec.type
+}
+
+/** The type an input, or a part of one, takes. */
 export function inputType(nodes: NodeLookup, graph: PlacedGraphDoc, nodeId: string, port: string): PortType | null {
   const node = graph.nodes.find((n) => n.id === nodeId)
   const def = node ? nodes.get(node.kind) : undefined
@@ -198,9 +204,7 @@ export function inputType(nodes: NodeLookup, graph: PlacedGraphDoc, nodeId: stri
   const spec = def && node ? nodeInputs(def, node.params).find((i) => i.id === base) : undefined
   if (!spec || !node) return null
   // One part of an input (`range.x`, `map.temperature`) takes what its type's part writer says.
-  if (part) return inputPartType(spec, part)
-  const mode = node.params[modeKey(port)]
-  return mode === 'code' || mode === 'ramp' ? { ...spec.type, mode } : spec.type
+  return part ? inputPartType(spec, part) : inputSpecType(spec, node.params)
 }
 
 /** Whether a wire from `fromPort` reaches `toPort` as something the input can use; the resolver's reason when not. */

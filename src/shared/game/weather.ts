@@ -26,6 +26,9 @@ export interface SaveAtmosphereState {
   updatedAt?: number
 }
 
+/** Weather maps have of their own: by `mapStateKey`, then by map layer ('' for the map as a whole). Read it with `atmosphereAt`. */
+export type MapAtmospheres = Record<string, Record<string, SaveAtmosphereState>>
+
 export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
   {
     id: 'clear',
@@ -105,6 +108,23 @@ export function resolveWeatherDef(id: string | null | undefined): WeatherDef | n
   if (!key || key === 'clear' || key === 'none') return null
   return BUILTIN_WEATHER_DEFS.find((w) => w.id === key) ?? null
 }
+
+/** The entries `clean` makes something of. */
+function cleanEntries<T>(raw: unknown, clean: (value: unknown) => T | null): Record<string, T> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  return Object.fromEntries(
+    Object.entries(raw).flatMap(([key, value]) => {
+      const made = clean(value)
+      return made ? [[key, made] as const] : []
+    })
+  )
+}
+
+export const cleanMapAtmospheres = (raw: unknown): MapAtmospheres =>
+  cleanEntries(raw, (layers) => {
+    const kept = cleanEntries(layers, cleanSaveAtmosphere)
+    return Object.keys(kept).length ? kept : null
+  })
 
 export function cleanSaveAtmosphere(raw: unknown): SaveAtmosphereState | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null

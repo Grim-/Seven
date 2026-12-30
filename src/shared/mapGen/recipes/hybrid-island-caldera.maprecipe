@@ -6,24 +6,63 @@ category = Hybrid
 order = 90
 size = 64
 seed = caldera-7
-description = A Temperate island with a scorched Desert caldera rim stamped on, and a fresh-water lagoon stamped into its heart, then raised into ridges.
+description = An island with a contrasting caldera rim stamped on and a fresh-water lagoon stamped into its heart, then raised into ridges.
+
+[properties]
+island_biome = biome(value=temperate) name="Island Biome" section="World" exposed=true
+rim_biome = biome(value=desert) name="Caldera Rim" section="World" exposed=true
+lagoon_tile = tile(value=fresh_water) name="Lagoon" section="World" exposed=true
+rim_size = vec2(value=[30, 30], span={ min: 4, max: 128, step: 1 }) name="Rim Size" section="Caldera" hint="Width and height in tiles" exposed=true
+lagoon_size = vec2(value=[18, 18], span={ min: 4, max: 128, step: 1 }) name="Lagoon Size" section="Caldera" hint="Width and height in tiles" exposed=true
+roughness = vec2(value=[0.25, 0.5], span={ min: 0, max: 1, step: 0.05 }) name="Rough Edges" section="Caldera" hint="Low and high: 0 is smooth" exposed=true
+peak_height = vec2(value=[20, 30], span={ min: 6, max: 32, step: 1 }) name="Peak Height" section="Hills" hint="Low and high: under 12 has no rocky ground" exposed=true
+ridges = vec2(value=[0.35, 0.65], span={ min: 0, max: 1, step: 0.05 }) name="Sharp Ridges" section="Hills" hint="Low and high: 0 is rolling" exposed=true
+warmth = float(value=0, span={ min: -1, max: 1, step: 0.05 }) name="Warmer or Colder" section="Climate" exposed=true
+wetness = float(value=0, span={ min: -1, max: 1, step: 0.05 }) name="Wetter or Drier" section="Climate" exposed=true
 
 [nodes]
+n_islandBiome = value_biome property=island_biome at=-260,180
+p_lagoon = value_tile property=lagoon_tile at=-260,380
+p_rimSize = value_vec2 property=rim_size at=-260,480
+p_lagoonSize = value_vec2 property=lagoon_size at=-260,580
+p_rough = value_vec2 property=roughness at=-260,680
+p_peak = value_vec2 property=peak_height at=-260,780
+p_ridges = value_vec2 property=ridges at=-260,880
+p_warmth = value_float property=warmth at=-260,980
+p_wetness = value_float property=wetness at=-260,1080
 n_root = root(size=[64, 64]) at=60,180
-n_shaper = shaper_stamped(biome=temperate) at=320,140
-n_rim = stamp_circular(size=[30, 30], roughness=[0.25, 0.5]) at=320,420
-n_placeRim = stamp_apply(fill=desert) at=610,300
-n_lagoon = stamp_circular(size=[18, 18], roughness=[0.25, 0.5]) at=610,560
-n_placeLagoon = stamp_apply(fill=fresh_water) at=900,300
-n_elev = elevation_pass(scale=[0.045, 0.08], peakHeight=[20, 30], ridgeBlend=[0.35, 0.65]) at=1190,220
+n_shaper = shaper_stamped at=320,140
+n_allLand = math_max at=610,40
+n_coast = coast_pass(roughness=[0, 0], minIsland=[0, 0]) at=755,40
+n_rim = stamp_circular at=320,420
+n_rimBiome = value_biome property=rim_biome at=-260,280
+n_placeRim = stamp_apply at=610,300
+n_lagoon = stamp_circular at=610,560
+n_placeLagoon = stamp_apply at=900,300
+n_elev = elevation_pass(scale=[0.045, 0.08]) at=1190,220
 n_climate = climate at=1480,220
-n_out = map_output(layerName="Caldera Island") at=1770,220
+n_out = map_output(layerName="Caldera Island", goBetween=true) at=1770,220
 
 [wires]
+p_rimSize.value -> n_rim.size
+p_rough.value -> n_rim.roughness
+p_lagoonSize.value -> n_lagoon.size
+p_rough.value -> n_lagoon.roughness
+p_lagoon.value -> n_placeLagoon.fill
+p_peak.value -> n_elev.peakHeight
+p_ridges.value -> n_elev.ridgeBlend
+p_warmth.value -> n_climate.tempoffset
+p_wetness.value -> n_climate.moistoffset
 n_root.out -> n_shaper.in
+n_islandBiome.value -> n_shaper.biome
 n_shaper.terrain -> n_placeRim.base
 n_rim.mask -> n_placeRim.mask
-n_placeRim.map -> n_placeLagoon.base
+n_rimBiome.value -> n_placeRim.fill
+n_shaper.terrain.land -> n_allLand.a
+n_placeRim.out -> n_allLand.b
+n_placeRim.map -> n_coast.terrain
+n_allLand.out -> n_coast.terrain.land
+n_coast.terrain -> n_placeLagoon.base
 n_lagoon.mask -> n_placeLagoon.mask
 n_placeLagoon.map -> n_elev.terrain
 n_elev.terrain -> n_climate.in

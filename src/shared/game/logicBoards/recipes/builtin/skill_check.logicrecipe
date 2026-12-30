@@ -1,23 +1,54 @@
 [meta]
 id = action
-name = "Skill Check (Triggering Entity)"
-tags = skill-check, heal, damage
+name = "Skill Check With Stakes"
+tags = skill-check, reward, damage
 category = mechanics
-description = "Rolls a Perception check for whoever triggered the board: Pass heals and logs success; Fail deals trap damage to that same Triggerer."
+description = "Whoever set it off rolls a check. Passing gives XP and healing; failing hurts. Each way sends its own Signal, so other boards can carry on from it."
 order = 25
+
+[properties]
+check = check(value=perception) name="Check" section="Check" hint="What they roll" exposed=true
+difficulty = int(value=12, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Check" hint="What the roll has to reach" exposed=true
+pass_xp = dice(value="25") name="XP" section="When Passed" hint="A number or dice" exposed=true
+pass_heal = dice(value="1d8+2") name="Healing" section="When Passed" hint="Health given back" exposed=true
+pass_signal = signal(value=check_passed) name="Signal When Passed" section="When Passed" hint="Heard by every board listening for it" exposed=true
+fail_damage = dice(value="2d6") name="Damage" section="When Failed" hint="What failing costs" exposed=true
+fail_type = damageType(value=piercing) name="Damage Type" section="When Failed" hint="What resistances it is weighed against" exposed=true
+fail_signal = signal(value=check_failed) name="Signal When Failed" section="When Failed" hint="Heard by every board listening for it" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-check: logic_skill_check "Perception Check" in:checkId=perception in:dc=12
-pass_heal: logic_heal "Reward Vitality" in:amount=10
-pass_log: logic_log_almanac "Log Breakthrough" in:text="Sharp senses spotted the hidden mechanism in time."
-fail_dmg: logic_deal_damage "Complication Damage" in:amount=8 in:type=piercing
+v_check: logic_check_ref "Check" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_xp: logic_dice "XP" property=pass_xp
+v_heal: logic_dice "Healing" property=pass_heal
+v_pass: logic_signal_ref "Signal When Passed" property=pass_signal
+v_damage: logic_dice "Damage" property=fail_damage
+v_type: logic_damage_type "Damage Type" property=fail_type
+v_fail: logic_signal_ref "Signal When Failed" property=fail_signal
+check: logic_skill_check "Roll the Check"
+xp: piece:action.awardXp "Give XP"
+pass_heal: logic_heal "Heal Them"
+tell_pass: logic_emit_signal "Say It Passed"
+fail_dmg: logic_deal_damage "Hurt Them"
+tell_fail: logic_emit_signal "Say It Failed"
 
 [edges]
 root.exec -> check.exec
 root.triggerer -> check.target
-check.pass -> pass_heal.exec
+v_check.value -> check.checkId
+v_dc.value -> check.dc
+check.pass -> xp.exec
+root.triggerer -> xp.target
+v_xp.value -> xp.amount
+xp.next -> pass_heal.exec
 root.triggerer -> pass_heal.target
-pass_heal.next -> pass_log.exec
+v_heal.value -> pass_heal.amount
+pass_heal.next -> tell_pass.exec
+v_pass.value -> tell_pass.signal
 check.fail -> fail_dmg.exec
 root.triggerer -> fail_dmg.target
+v_damage.value -> fail_dmg.amount
+v_type.value -> fail_dmg.type
+fail_dmg.next -> tell_fail.exec
+v_fail.value -> tell_fail.signal

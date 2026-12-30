@@ -1,6 +1,6 @@
 import { LogicNodeDef, dataIn, dataOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue, type GraphNodeResult } from '../../../../../graphTypes'
-import { entityIdOf } from '../../read'
+import { entityIdOf, entityValue } from '../../read'
 
 class CharacterInfoNode extends LogicNodeDef {
   readonly id = 'logic_get_entity_info'
@@ -9,24 +9,30 @@ class CharacterInfoNode extends LogicNodeDef {
   readonly subgroupId = 'characters'
   readonly icon = 'Info'
   readonly tone = 'accent' as const
-  readonly description = 'Read a character or object’s Name, Position, Health, and Max Health.'
+  readonly description = 'Read a character or object’s Name, Map, Position in tiles, Health and Max Health. What it doesn’t have, such as a lever’s health, is left empty.'
   readonly order = 304
   readonly inputs = [dataIn('target', 'Character', 'entity', { wireOnly: true, hint: 'Who to read details from' })]
   readonly outputs = [
     dataOut('name', 'Name', 'string'),
-    dataOut('position', 'Position', 'vec2'),
+    dataOut('map', 'Map', 'mapRef', 'The map it is on'),
+    dataOut('position', 'Position', 'vec2', 'The tile it is on'),
     dataOut('hp', 'Health', 'float'),
     dataOut('maxHp', 'Max Health', 'float')
   ]
 
   evaluateData(io: LogicNodeIO): GraphNodeResult {
     const id = entityIdOf(io.input('target'))
-    const info = io.env.services.getEntityInfo(id)
+    const { name, map, position, hp, maxHp } = entityValue(io, id)
+    if (name === undefined) {
+      io.issue(id ? `Character Info: there is no "${id}" in play` : 'Character Info: nothing is wired into Character')
+      return {}
+    }
     return {
-      name: { kind: 'string', value: info.name },
-      position: numberValue('vec2', [info.position[0], info.position[1]]),
-      hp: numberValue('float', [info.hp]),
-      maxHp: numberValue('float', [info.maxHp])
+      name: { kind: 'string', value: name },
+      ...(map ? { map: { kind: 'ref', refType: 'mapRef', id: map } } : {}),
+      ...(position ?{ position: numberValue('vec2', [...position]) } : {}),
+      ...(hp !== undefined ? { hp: numberValue('float', [hp]) } : {}),
+      ...(maxHp !== undefined ? { maxHp: numberValue('float', [maxHp]) } : {})
     }
   }
 }

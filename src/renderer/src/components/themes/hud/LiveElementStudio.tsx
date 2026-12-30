@@ -46,6 +46,7 @@ import { PanelFrameEditor } from '../editor/PicturesPage'
 import { SidesField, type Sides } from '../editor/SidesField'
 import { SliceView } from '../editor/SliceView'
 import { SurfaceCopyMenu } from '../editor/SurfaceCopyMenu'
+import { SurfaceStyleControls } from '../editor/SurfaceStyleControls'
 import { SwatchChip } from '../editor/SwatchChip'
 import { TextColorSpecimen, TypeRoleSpecimen } from '../editor/TextSpecimen'
 import { assetIn, assetValue } from '../editor/cssAsset'
@@ -348,6 +349,17 @@ export function ElementSlateContent() {
 
         {tab === 'look' && (
           <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5 border-b border-line/25 pb-2.5">
+              <span className="font-label text-[10px] caps-12 text-dim">Border, fill &amp; text size · {surfaceLabel}</span>
+              <SurfaceStyleControls
+                style={style}
+                fallbackLine={roles.colours.line}
+                fallbackBg={roles.colours.well}
+                disabled={readOnly}
+                onChange={fromControls}
+              />
+            </div>
+
             <div className="flex items-center justify-between gap-2">
               <span className="font-label text-[10px] caps-12 text-dim">Colours used by {surfaceLabel}</span>
               {contrast !== null && (

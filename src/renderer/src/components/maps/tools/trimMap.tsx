@@ -88,7 +88,7 @@ export async function proposeTrim(host: TrimToolHost, box: TileArea | null): Pro
     return null
   }
   const plan = await planned(host, area, fixed)
-  return { space, plan, losses: await host.lossesOf(plan.cells) }
+  return { space, plan, losses: await host.lossesOf({ removed: plan.cells, made: [], keepsOwners: false }) }
 }
 
 /** Cuts the map as proposed, checked again as the map is now; refused, naming them, while a door or a party would be left outside. */

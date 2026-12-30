@@ -163,6 +163,7 @@ export function SlateContainer({
   width,
   height,
   fillCell = false,
+  fitContent = false,
   interacting = false,
   animateSize = false,
   slateRef,
@@ -203,6 +204,8 @@ export function SlateContainer({
   width?: number
   height?: number
   fillCell?: boolean
+  /** With no `height`, as tall as its content, which sets its own limit, rather than the usual short cap. */
+  fitContent?: boolean
   interacting?: boolean
   /** Smoothly animate width/height on expand, collapse and size changes (fixed collapsed height). */
   animateSize?: boolean
@@ -732,7 +735,7 @@ export function SlateContainer({
               className={cn(
                 'flex flex-col',
                 flush ? 'relative overflow-hidden p-0' : 'gap-2.5 overflow-y-auto px-3.5 py-3',
-                hasFixedHeight ? 'min-h-0 flex-1' : 'max-h-[420px]',
+                hasFixedHeight ? 'min-h-0 flex-1' : !fitContent && 'max-h-[420px]',
                 interacting && 'pointer-events-none select-none'
               )}
             >

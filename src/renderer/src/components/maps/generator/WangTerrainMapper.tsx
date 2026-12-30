@@ -62,7 +62,7 @@ function TerrainSwatchPicker({ value, onPick }: { value: string | null; onPick: 
  * flagged for assignment.
  */
 export function WangTerrainMapper({ params, onPatch }: MapGenInspectorProps) {
-  const materials = useExtensions(mapGenMaterialRegistry)
+  const materials = useExtensions(mapGenMaterialRegistry).filter((m) => m.code !== 0)
   const { terrainOf } = useMaterialTiles()
   const chosen = (params.terrains as Record<string, string> | undefined) ?? {}
   const tilesetAssetId = (params.tilesetAssetId as string | undefined) || ''

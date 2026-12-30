@@ -8,21 +8,42 @@ size = 36
 seed = arena-frost-ring-7
 description = Glaciated ice combat ring framed by snow-banked stands and frozen slate perimeter.
 
+[properties]
+stands_tile = tile(value=snow) name="Stands" section="Tiles" exposed=true
+ring_tile = tile(value=ice) name="Ice Ring" section="Tiles" exposed=true
+floor_tile = tile(value=stone_floor) name="Floor" section="Tiles" exposed=true
+ring_size = vec2(value=[28, 18], span={ min: 4, max: 128, step: 1 }) name="Ice Ring Size" section="Size" hint="Width and height in tiles, out to the ring's outer edge" exposed=true
+floor_size = vec2(value=[20, 12], span={ min: 4, max: 128, step: 1 }) name="Floor Size" section="Size" hint="Width and height in tiles" exposed=true
+roughness = vec2(value=[0.2, 0.45], span={ min: 0, max: 1, step: 0.05 }) name="Rough Edges" section="Size" hint="Low and high: 0 is smooth" exposed=true
+
 [nodes]
+p_stands = value_tile property=stands_tile at=-260,180
+p_ring = value_tile property=ring_tile at=-260,280
+p_floor = value_tile property=floor_tile at=-260,380
+p_ringSize = value_vec2 property=ring_size at=-260,480
+p_floorSize = value_vec2 property=floor_size at=-260,580
+p_rough = value_vec2 property=roughness at=-260,680
 n_root = root(size=[36, 22]) at=60,180
 n_all = value_float(value=1) at=280,440
-n_snow = fill_map(fill=snow) at=520,180
-n_iceBlob = stamp_blob(size=[28, 18]) at=520,440
-n_ice = stamp_apply(fill=ice) at=820,180
-n_floorBlob = stamp_blob(size=[20, 12]) at=820,440
-n_floor = stamp_apply(fill=stone_floor) at=1120,180
+n_snow = fill_map at=520,180
+n_iceBlob = stamp_blob at=520,440
+n_ice = stamp_apply at=820,180
+n_floorBlob = stamp_blob at=820,440
+n_floor = stamp_apply at=1120,180
 n_out = map_output(layerName="Frost Ring") at=1420,180
 
 [wires]
 n_root.out -> n_snow.in
 n_all.value -> n_snow.mask
+p_stands.value -> n_snow.fill
 n_snow.out -> n_ice.base
+p_ringSize.value -> n_iceBlob.size
+p_rough.value -> n_iceBlob.roughness
 n_iceBlob.mask -> n_ice.mask
+p_ring.value -> n_ice.fill
 n_ice.map -> n_floor.base
+p_floorSize.value -> n_floorBlob.size
+p_rough.value -> n_floorBlob.roughness
 n_floorBlob.mask -> n_floor.mask
+p_floor.value -> n_floor.fill
 n_floor.map -> n_out.map

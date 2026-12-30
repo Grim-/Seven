@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { placePath, regionPath, type WorldMapUse } from '@shared/maps'
 import { recordKey, type WorldEntity } from '@shared/world'
 import { MapCells } from '@shared/game/cells/MapCells'
 import { mapSpaces } from '@shared/mapLayers/completeMap'
+import { leaveKey } from '../../store/unsaved'
 import { WorldMapView, type AtlasCreation } from '../maps/WorldMapView'
 import { BrowsePick, Button, EmptyState, Field, Modal } from '../ui'
 import { LinkTextarea } from '../data/LinkTextarea'
@@ -18,10 +19,11 @@ interface Route {
 
 function AtlasDialog({ world, initial, close }: { world: string; initial: Route; close: () => void }) {
   const [route, setRoute] = useState(initial)
+  const workKey = useId()
   return (
-    <Modal open wide title="World Atlas" onClose={close} bodyClassName="p-0">
+    <Modal open wide title="World Atlas" onClose={() => leaveKey(workKey, close)} bodyClassName="p-0">
       <div className="flex h-[78vh] min-w-0">
-        <WorldMapView world={world} mapId={route.map} inside={route.inside} initialTarget={route.target}
+        <WorldMapView world={world} mapId={route.map} inside={route.inside} initialTarget={route.target} workKey={workKey}
           creation={route.creation} onMap={(map, inside, target) => setRoute({ map, inside, target })} />
       </div>
     </Modal>

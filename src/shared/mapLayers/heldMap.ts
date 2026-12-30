@@ -6,6 +6,7 @@ import { COLLISION_CHUNK, chunkCorner, chunkInside, chunkKeyAt, chunkKeysOver, c
 import type { LayerReader, TileArea } from './collision'
 import { findMapLayerType, type StoredChunks } from './registry'
 import type { ChunkGrid } from './chunkGrid'
+import { sameValue } from '../sameValue'
 
 /** Per layer kept by chunk: the chunks it has in its store and each one's saved version, and a complete map's cells without their chunks. */
 export type OutlineLayers = Record<string, { chunks: string[]; versions: Record<string, string>; cells?: unknown }>
@@ -56,8 +57,36 @@ export type ChunkFetch = (want: Record<string, string[]>) => Promise<Record<stri
 /** Pictures of one level of the overview of one space (map layer) of a stored map, by key (base64 RGBA; null for none). */
 export type OverviewFetch = (space: string, level: number, keys: string[]) => Promise<Record<string, string | null>>
 
+/** Chunks as they are drawn at middle zoom, made when they were saved: per tile layer by chunk key, a PNG (base64) and the saved version of the chunk it shows. */
+export type SavedChunkPictures = Record<string, Record<string, { version: string; png: string }>>
+
+/** Reads some chunks' saved pictures: per tile layer, by chunk key; one with no picture of it as it is now is left out. */
+export type ChunkPictureFetch = (want: Record<string, string[]>) => Promise<SavedChunkPictures>
+
 /** Chunks an area doesn't need held (a layer's chunk already drawn as a picture, say): `true` leaves it out. */
 export type ChunkSkip = (layer: string, key: string) => boolean
+
+/** Options controlling how `HeldMap.need()` schedules IPC chunk fetches. */
+export interface NeedOptions {
+  /** When true, reads silently in the background without emitting `WorkTracker` items. */
+  quiet?: boolean
+  /** Maximum number of batches in flight at once (omit for parallel default; `1` for sequential background warm-up). */
+  concurrency?: number
+  /** Chunks per IPC batch (defaults to `HELD_READ_BATCH`). */
+  batchSize?: number
+}
+
+/** Describes which areas and layers changed in a `HeldMap` notification so subscribers can ignore off-screen tile churn. */
+export interface HeldChangeEvent {
+  /** Space areas touched by this load or eviction (empty when `full` is true). */
+  readonly areas: readonly SpaceArea[]
+  /** Layer ids whose held chunks changed. */
+  readonly layers: ReadonlySet<string>
+  /** True when a complete map's collision/cells layer changed (affecting `held.map()`). */
+  readonly hasCollisionOrCells: boolean
+  /** True on outline refresh or edit where any area/layer may have changed. */
+  readonly full: boolean
+}
 
 const NO_SKIP: ChunkSkip = () => false
 
@@ -168,8 +197,40 @@ function spanOf(list: readonly string[]): TileArea | null {
   return span
 }
 
-/** Two parts the same, as stored. */
-const samePart = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+/** Fast structural equality for stored chunk payloads (numeric arrays, typed arrays, and plain records) without `JSON.stringify`. */
+export function sameStoredPart(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i] && !sameStoredPart(a[i], b[i])) return false
+    }
+    return true
+  }
+  if (Array.isArray(b)) return false
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
+    if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b) || a.constructor !== b.constructor || a.byteLength !== b.byteLength) return false
+    const ua = new Uint8Array(a.buffer, a.byteOffset, a.byteLength)
+    const ub = new Uint8Array(b.buffer, b.byteOffset, b.byteLength)
+    for (let i = 0; i < ua.length; i++) if (ua[i] !== ub[i]) return false
+    return true
+  }
+  const oa = a as Record<string, unknown>
+  const ob = b as Record<string, unknown>
+  const keysA = Object.keys(oa)
+  if (keysA.length !== Object.keys(ob).length) return false
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i]
+    if (!Object.hasOwn(ob, k) || !sameStoredPart(oa[k], ob[k])) return false
+  }
+  return true
+}
+
+const samePart = sameStoredPart
+
+/** Whether two chunk lists name the same chunks. */
+const sameKeys = (a: readonly string[], b: readonly string[] = NO_CHUNKS): boolean => a.length === b.length && b.every((key) => keptSet(a).has(key))
 
 /** Every layer of a list by id, at any depth. */
 function layersById(list: readonly MapLayer[], into = new Map<string, MapLayer>()): Map<string, MapLayer> {
@@ -225,6 +286,47 @@ function rejoined(last: JoinedLayer, parts: ReadonlyMap<string, unknown>, filled
   return filled && !kidsSame ? withChildren(joined, [...filled]) : joined
 }
 
+const sameFields = (a: Node, b: Node): boolean => {
+  const keys = Object.keys(b)
+  return keys.length === Object.keys(a).length && keys.every((key) => key in a && a[key] === b[key])
+}
+
+/**
+ * `made` with each chunked part (its cells, its painted collision) that came out as it was in `last` being that same
+ * object: what was read from the cells is not read again because a tile was painted.
+ */
+function keptParts(last: MapLayer, made: MapLayer): MapLayer {
+  const was = last as unknown as Node
+  const kept: Node = {}
+  for (const [field, now] of Object.entries(made)) {
+    const before = was[field]
+    if (before === now || !isNode(before) || !isNode(now) || !isNode(before.chunks) || !isNode(now.chunks)) continue
+    if (sameFields(before.chunks, now.chunks) && sameValue({ ...before, chunks: null }, { ...now, chunks: null })) kept[field] = before
+  }
+  return Object.keys(kept).length ? ({ ...made, ...kept } as MapLayer) : made
+}
+
+/** A layer kept by chunk without its chunked parts and cells (`node`), cleaned as an edit keeps it, with these children. */
+function cleanOutline(node: Node, kids: readonly MapLayer[] | null | undefined): MapLayer {
+  const [clean] = cleanLayers([kids ? { ...node, layers: [] } : node])
+  return kids ? withChildren(clean, [...kids]) : clean
+}
+
+/**
+ * A map's outline as an edit keeps it (`HeldMap.edit`): with nothing its chunks hold, nor its cells' layout, which a
+ * stored outline has. Two of them differ only when something other than that does.
+ */
+export function editedOutline(map: MapData): MapData {
+  const strip = (layer: MapLayer): MapLayer => {
+    const kids = childLayers(layer)?.map(strip)
+    const stored = findMapLayerType(layer.kind)?.stored
+    if (!stored) return kids ? withChildren(layer, kids) : layer
+    const { cells: _cells, ...kept } = stored.split(layer as unknown as Node).kept
+    return cleanOutline(kept, kids)
+  }
+  return { ...map, layers: map.layers.map(strip) }
+}
+
 /** What an edit changes in one layer kept by chunk. */
 interface LayerChange {
   id: string
@@ -243,12 +345,17 @@ export class HeldMap implements LayerReader, MapLook {
   private placed: Placed[] = []
   private shown: MapData | null = null
   private version = 0
+  private mapChanges = 0
   private listeners = new Set<() => void>()
+  private changeListeners = new Set<(ev: HeldChangeEvent) => void>()
+  private mapListeners = new Set<() => void>()
   private refreshed = new Set<(areas: SpaceArea[], chunks: Record<string, string[]>) => void>()
   private pinned = new Map<string, { areas: readonly SpaceArea[]; skip: ChunkSkip }>()
   private views = new Map<string, { areas: readonly SpaceArea[]; skip: ChunkSkip }>()
-  /** How many times each held chunk (`"<layer>|<key>"`) was read, so what is drawn from it can tell a fresh read. */
+  /** How many times what each chunk (`"<layer>|<key>"`) holds changed, so what is drawn from it can tell. */
   private readCounts = new Map<string, number>()
+  /** The saved version each chunk was counted at: let go and read again at the same one, it is the same chunk. */
+  private readonly countedAt = new Map<string, string>()
   /** Counts refreshes, so a read begun before the store changed is not kept. */
   private generation = 0
   /** Per layer kept by chunk, how many times its chunks changed (edited, or changed in the store): names what it holds now. */
@@ -261,6 +368,8 @@ export class HeldMap implements LayerReader, MapLook {
   private cellsEdited = new Set<string>()
   /** The layers `joined` made, so an edit can tell what it changed from what was held when it was made. */
   private made = new WeakMap<MapLayer, Joined>()
+  /** Counts changes to which chunks the layers have (`listRevision`). */
+  private listChanges = 0
   private whole: { outline: MapData; version: number; map: MapData } | null = null
   /** Per layer kept by chunk, the layer `joined` last made and what it was made from, so only what changed is put in again. */
   private joinedLayers = new Map<string, JoinedLayer>()
@@ -274,7 +383,9 @@ export class HeldMap implements LayerReader, MapLook {
     /** Where its overview is read, for drawing it from afar; none for a map that has no stored overview. */
     readonly overview: OverviewFetch | null = null,
     /** Where its chunk loads are reported (the window's tracker); none where loads are not shown. */
-    private readonly work: WorkTracker | null = null
+    private readonly work: WorkTracker | null = null,
+    /** Where its chunks' saved pictures are read; none for a map whose store keeps none. */
+    readonly chunkPictures: ChunkPictureFetch | null = null
   ) {
     this.placed = placedLayers(current)
     this.takeCells(layers)
@@ -314,13 +425,14 @@ export class HeldMap implements LayerReader, MapLook {
       }
     }
     this.generation++
+    this.listChanges++
     this.current = outline
     this.layers = this.withEdits(layers)
     this.placed = placedLayers(outline)
     this.takeCells(layers)
     this.shown = null
     for (const told of [...this.refreshed]) told(changed, chunks)
-    this.touched()
+    this.touched({ areas: changed, layers: new Set(Object.keys(chunks)), hasCollisionOrCells: true, full: true })
   }
 
   /**
@@ -332,10 +444,34 @@ export class HeldMap implements LayerReader, MapLook {
     return () => this.refreshed.delete(changed)
   }
 
-  /** How many times a layer's chunk was read (0 before it is): changes each time it is read afresh. */
+  /** Counts what a layer's chunk held (0 before it is read): changes when it is edited or read with another saved version, never when it is only let go and read again. */
   reads(layer: string, key: string): number {
     return this.readCounts.get(`${layer}|${key}`) ?? 0
   }
+
+  /** The saved version of a layer's chunk, held or not; undefined when it has edits not saved yet, or its store has none. */
+  savedVersion(layer: string, key: string): string | undefined {
+    return this.dirty.has(`${layer}|${key}`) ? undefined : this.layers[layer]?.versions[key]
+  }
+
+  /**
+   * `reads` for a layer's chunk known to be at its saved `version` from something other than its tiles (its saved
+   * picture): reading its tiles at that version later is no change. Null when that isn't what it is now.
+   */
+  readAt(layer: string, key: string, version: string): number | null {
+    if (this.savedVersion(layer, key) !== version) return null
+    const entry = `${layer}|${key}`
+    if (this.countedAt.get(entry) !== version) this.count(entry, version)
+    return this.reads(layer, key)
+  }
+
+  /** Counts a chunk as changed, now at the saved `version` (undefined: not saved, or its store keeps none). */
+  private count(entry: string, version: string | undefined): void {
+    this.readCounts.set(entry, (this.readCounts.get(entry) ?? 0) + 1)
+    if (version === undefined) this.countedAt.delete(entry)
+    else this.countedAt.set(entry, version)
+  }
+
   private revise(layer: string): void {
     this.revisions.set(layer, (this.revisions.get(layer) ?? 0) + 1)
   }
@@ -345,9 +481,19 @@ export class HeldMap implements LayerReader, MapLook {
     return this.revisions.get(layer) ?? 0
   }
 
+  /** Changes only when which chunks the layers have can change (`kept`, `spaceChunks`): a stroke inside chunks already there leaves it. */
+  get listRevision(): number {
+    return this.listChanges
+  }
+
   /** Changes whenever chunks are loaded or dropped. */
   get changes(): number {
     return this.version
+  }
+
+  /** Changes only when `held.map()` output can change (complete-map collision/cells chunks, edits, or refreshes), not on tile-only chunk streaming. */
+  get mapVersion(): number {
+    return this.mapChanges
   }
 
   /** Calls `changed` whenever chunks are loaded or dropped; returns how to stop. */
@@ -356,9 +502,48 @@ export class HeldMap implements LayerReader, MapLook {
     return () => this.listeners.delete(changed)
   }
 
-  private touched(): void {
+  /** Calls `changed` with affected areas/layers so subscribers can skip off-screen tile updates. */
+  listenChanges(changed: (ev: HeldChangeEvent) => void): () => void {
+    this.changeListeners.add(changed)
+    return () => this.changeListeners.delete(changed)
+  }
+
+  /** Calls `changed` only when `held.map()` (collision/cells/outline) changes — ignores tile-only background streaming. */
+  listenMap(changed: () => void): () => void {
+    this.mapListeners.add(changed)
+    return () => this.mapListeners.delete(changed)
+  }
+
+  /** Calls `changed` only when chunks intersecting `area` in `space` change (or on refresh/edit). */
+  listenIn(space: string, area: TileArea | null, changed: () => void): () => void {
+    return this.listenChanges((ev) => {
+      if (ev.full || area === null) {
+        changed()
+        return
+      }
+      for (const touched of ev.areas) {
+        if (touched.space === space && areaShared(touched, area)) {
+          changed()
+          return
+        }
+      }
+    })
+  }
+
+  private touched(ev: HeldChangeEvent = { areas: [], layers: new Set(), hasCollisionOrCells: true, full: true }): void {
     this.version++
+    if (ev.full || ev.hasCollisionOrCells) {
+      this.mapChanges++
+      this.shown = null
+    }
     for (const changed of [...this.listeners]) changed()
+    if (this.changeListeners.size) for (const changed of [...this.changeListeners]) changed(ev)
+    if ((ev.full || ev.hasCollisionOrCells) && this.mapListeners.size) for (const changed of [...this.mapListeners]) changed()
+  }
+
+  private isCollisionLayer(layerId: string): boolean {
+    const p = this.placed.find((item) => item.layer.id === layerId)
+    return Boolean(p && findMapLayerType(p.layer.kind)?.collision)
   }
 
   /** Per layer, the chunks (that it has) covering these map tile areas, but those `skip` leaves out. */
@@ -391,6 +576,38 @@ export class HeldMap implements LayerReader, MapLook {
     return true
   }
 
+  /** All chunk keys (`"cx,cy"`) that currently hold stored data in any layer of `spaceId`. */
+  spaceChunks(spaceId: string): string[] {
+    const keys = new Set<string>()
+    for (const p of this.placed) {
+      if (p.space !== spaceId) continue
+      for (const key of this.layers[p.layer.id]?.chunks ?? NO_CHUNKS) keys.add(key)
+    }
+    return [...keys]
+  }
+
+  /**
+   * Space-coordinate areas for every populated chunk in `spaceId` (respecting each layer's `offset` via `placedAt`),
+   * excluding chunks filtered out by `skip`.
+   */
+  spaceChunkAreas(spaceId: string, skip: ChunkSkip = NO_SKIP): SpaceArea[] {
+    const out: SpaceArea[] = []
+    const seen = new Set<string>()
+    for (const p of this.placed) {
+      if (p.space !== spaceId) continue
+      for (const key of this.layers[p.layer.id]?.chunks ?? NO_CHUNKS) {
+        if (skip(p.layer.id, key)) continue
+        for (const area of placedAt(p, key)) {
+          const id = `${area.space}|${area.column},${area.row},${area.columns},${area.rows}`
+          if (seen.has(id)) continue
+          seen.add(id)
+          out.push(area)
+        }
+      }
+    }
+    return out
+  }
+
   /** The chunks (per layer) these map tile areas need that aren't held or being read. */
   private missingFor(areas: readonly SpaceArea[], skip: ChunkSkip = NO_SKIP): Record<string, string[]> {
     const want: Record<string, string[]> = {}
@@ -402,17 +619,23 @@ export class HeldMap implements LayerReader, MapLook {
 
   /** Keeps chunks read for `want`. */
   private store(want: Record<string, string[]>, got: Record<string, Record<string, unknown>>): void {
+    const areas: SpaceArea[] = []
+    const layers = new Set<string>()
+    let hasCollisionOrCells = false
     for (const [id, keys] of Object.entries(want)) {
       const held = this.parts.get(id) ?? this.parts.set(id, new Map()).get(id)!
+      layers.add(id)
+      if (!hasCollisionOrCells && this.isCollisionLayer(id)) hasCollisionOrCells = true
       for (const key of keys) {
         const part = got[id]?.[key]
         if (part === undefined) throw new Error(`${this.outline.name} is missing chunk ${key} of layer ${id}.`)
         held.set(key, part)
-        this.readCounts.set(`${id}|${key}`, (this.readCounts.get(`${id}|${key}`) ?? 0) + 1)
+        const version = this.layers[id]?.versions[key]
+        if (version === undefined || this.countedAt.get(`${id}|${key}`) !== version) this.count(`${id}|${key}`, version)
+        areas.push(...this.areasOf(id, key))
       }
     }
-    this.shown = null
-    this.touched()
+    this.touched({ areas, layers, hasCollisionOrCells, full: false })
   }
 
   /** Reads now, with `read` (where the store is at hand, as in the engine), the chunks these map tile areas need that aren't held. */
@@ -423,9 +646,9 @@ export class HeldMap implements LayerReader, MapLook {
 
   /**
    * Loads the chunks these map tile areas need (but those `skip` leaves out) that aren't held yet, `HELD_READ_BATCH` at a
-   * time (each kept as it comes), reported as work on the map (chunks loaded of chunks wanted).
+   * time (each kept as it comes), reported as work on the map unless `options.quiet` is set.
    */
-  async need(areas: readonly SpaceArea[], skip: ChunkSkip = NO_SKIP): Promise<void> {
+  async need(areas: readonly SpaceArea[], skip: ChunkSkip = NO_SKIP, options?: NeedOptions): Promise<void> {
     const waiting: Promise<void>[] = []
     for (const [id, keys] of this.wanted(areas, skip)) {
       for (const key of keys) {
@@ -436,36 +659,78 @@ export class HeldMap implements LayerReader, MapLook {
     const want = this.missingFor(areas, skip)
     const total = chunkCount(want)
     if (total) {
-      const work = this.work?.start({ label: `Loading ${this.outline.name}`, area: 'maps', unit: 'chunks', total, subject: this.outline.id }) ?? null
+      const work = options?.quiet
+        ? null
+        : (this.work?.start({ label: `Loading ${this.outline.name}`, area: 'maps', unit: 'chunks', total, subject: this.outline.id }) ?? null)
       const generation = this.generation
-      const loads = batchesOf(want, HELD_READ_BATCH).map((part) => {
-        const load = (async () => {
-          try {
-            const got = await this.fetch(part)
-            if (generation !== this.generation) return
-            this.store(part, got)
-            work?.step(chunkCount(part))
-          } finally {
-            for (const [id, keys] of Object.entries(part)) for (const key of keys) this.loading.delete(`${id}|${key}`)
-          }
-        })()
-        for (const [id, keys] of Object.entries(part)) for (const key of keys) this.loading.set(`${id}|${key}`, load)
-        return load
-      })
-      // A failure is thrown on to whoever asked, which routes it; the work only shows it failed.
-      waiting.push(
-        Promise.all(loads).then(
-          () => work?.end(),
-          (err: unknown) => {
-            work?.fail(err, true)
-            throw err
-          }
+      const batchSize = Math.max(1, options?.batchSize ?? HELD_READ_BATCH)
+      const parts = batchesOf(want, batchSize)
+      const concurrency = options?.concurrency !== undefined ? Math.max(1, Math.floor(options.concurrency)) : parts.length
+      const runBatch = async (part: Record<string, string[]>): Promise<void> => {
+        try {
+          const got = await this.fetch(part)
+          if (generation !== this.generation) return
+          this.store(part, got)
+          work?.step(chunkCount(part))
+        } finally {
+          for (const [id, keys] of Object.entries(part)) for (const key of keys) this.loading.delete(`${id}|${key}`)
+        }
+      }
+      if (concurrency >= parts.length) {
+        const loads = parts.map((part) => {
+          const load = runBatch(part)
+          for (const [id, keys] of Object.entries(part)) for (const key of keys) this.loading.set(`${id}|${key}`, load)
+          return load
+        })
+        waiting.push(
+          Promise.all(loads).then(
+            () => work?.end(),
+            (err: unknown) => {
+              work?.fail(err, true)
+              throw err
+            }
+          )
         )
-      )
+      } else {
+        // Concurrency-capped background lane: register each batch in `loading` as it starts so concurrent foreground reads share it.
+        let cursor = 0
+        const worker = async () => {
+          while (cursor < parts.length) {
+            if (generation !== this.generation) return
+            const part = parts[cursor++]
+            // Skip any chunk that a higher-priority foreground read already fetched while this batch queued.
+            const stillMissing: Record<string, string[]> = {}
+            const activeWaits: Promise<void>[] = []
+            for (const [id, keys] of Object.entries(part)) {
+              for (const key of keys) {
+                if (this.parts.get(id)?.has(key)) continue
+                const inFlight = this.loading.get(`${id}|${key}`)
+                if (inFlight) activeWaits.push(inFlight)
+                else (stillMissing[id] ??= []).push(key)
+              }
+            }
+            if (activeWaits.length) await Promise.all(activeWaits)
+            if (!chunkCount(stillMissing)) continue
+            const load = runBatch(stillMissing)
+            for (const [id, keys] of Object.entries(stillMissing)) for (const key of keys) this.loading.set(`${id}|${key}`, load)
+            await load
+          }
+        }
+        const workers = Array.from({ length: Math.min(concurrency, parts.length) }, () => worker())
+        waiting.push(
+          Promise.all(workers).then(
+            () => work?.end(),
+            (err: unknown) => {
+              work?.fail(err, true)
+              throw err
+            }
+          )
+        )
+      }
     }
     await Promise.all(waiting)
     // The store changed while these were read: read what is still missing again, as it is now.
-    if (!this.holdsAll(areas, skip)) await this.need(areas, skip)
+    if (!this.holdsAll(areas, skip)) await this.need(areas, skip, options)
   }
 
   /** Keeps these map tile areas (but what `skip` leaves out) held whatever else is let go (until `unpin`), and loads them. */
@@ -495,23 +760,26 @@ export class HeldMap implements LayerReader, MapLook {
 
   /** A view no longer looks at the map: what only it needed is let go when anything is next let go. */
   dropView(name: string): void {
-    this.views.delete(name)
+    if (this.views.delete(name)) this.keep([])
   }
 
   /** Lets go of every chunk not needed by these map tile areas (but what `skip` leaves out), `whole` (all of them), a view, or those pinned. */
   keep(areas: readonly SpaceArea[], skip: ChunkSkip = NO_SKIP, whole: readonly SpaceArea[] = []): void {
     const wanted = [this.wanted(areas, skip), this.wanted(whole), ...[...this.pinned.values(), ...this.views.values()].map((v) => this.wanted(v.areas, v.skip))]
-    let dropped = false
+    const droppedAreas: SpaceArea[] = []
+    const droppedLayers = new Set<string>()
+    let hasCollisionOrCells = false
     for (const [id, held] of this.parts) {
       for (const key of [...held.keys()]) {
         if (wanted.some((w) => w.get(id)?.has(key)) || this.dirty.has(`${id}|${key}`)) continue
         held.delete(key)
-        dropped = true
+        droppedLayers.add(id)
+        if (!hasCollisionOrCells && this.isCollisionLayer(id)) hasCollisionOrCells = true
+        droppedAreas.push(...this.areasOf(id, key))
       }
     }
-    if (!dropped) return
-    this.shown = null
-    this.touched()
+    if (!droppedLayers.size) return
+    this.touched({ areas: droppedAreas, layers: droppedLayers, hasCollisionOrCells, full: false })
   }
 
   /** Whether a layer's chunk (its own key) can be read now: loaded, or one it doesn't have. */
@@ -701,7 +969,8 @@ export class HeldMap implements LayerReader, MapLook {
         const cells = this.cells.get(layer.id)
         // Not cleaned again: the outline is clean and every chunk was checked when it was saved, and a map held only in
         // part (cells with none of their chunks loaded yet, say) is not a whole map to check.
-        const made = same && last.cells === cells ? rejoined(last, now, filled, stored) : joinedAnew(layer, now, filled, cells, stored)
+        const joined = same && last.cells === cells ? rejoined(last, now, filled, stored) : joinedAnew(layer, now, filled, cells, stored)
+        const made = last && joined !== last.made ? keptParts(last.made, joined) : joined
         this.joinedLayers.set(layer.id, { outline: layer, cells, kids: filled, parts: now, made })
         if (!this.made.has(made)) this.made.set(made, { outline: layer, held: new Set(now.keys()) })
         return made
@@ -760,6 +1029,7 @@ export class HeldMap implements LayerReader, MapLook {
       else pending.cells[change.id] = change.info.cells
     }
     const apply = () => {
+      if (gone.length || changes.some((change) => !sameKeys(change.info.chunks, this.layers[change.id]?.chunks))) this.listChanges++
       for (const id of gone) {
         this.parts.delete(id)
         this.cells.delete(id)
@@ -774,7 +1044,7 @@ export class HeldMap implements LayerReader, MapLook {
         for (const [key, part] of change.parts) {
           held.set(key, part)
           this.dirty.add(`${change.id}|${key}`)
-          this.readCounts.set(`${change.id}|${key}`, (this.readCounts.get(`${change.id}|${key}`) ?? 0) + 1)
+          this.count(`${change.id}|${key}`, undefined)
         }
         if (!samePart(change.info.cells, this.cells.get(change.id))) {
           if (change.info.cells === undefined) this.cells.delete(change.id)
@@ -831,9 +1101,7 @@ export class HeldMap implements LayerReader, MapLook {
       else has.add(key)
     }
     changes.push({ id, parts, info: { chunks: [...has].sort(), versions: info?.versions ?? {}, ...(cells === undefined ? {} : { cells }) } })
-    const kids = childLayers(own)
-    const [clean] = cleanLayers([kids ? { ...outlineNode, layers: [] } : outlineNode])
-    return kids ? withChildren(clean, kids) : clean
+    return cleanOutline(outlineNode, childLayers(own))
   }
 
   /** The edits not saved yet, to save with the map's outline `map` (as `edit` returned it). Give it to `saved` once saved. */
@@ -864,7 +1132,13 @@ export class HeldMap implements LayerReader, MapLook {
       this.layers = { ...this.layers, [id]: { ...info, versions: now } }
     }
     for (const [id, keys] of Object.entries(edit.parts)) {
-      for (const [key, part] of Object.entries(keys)) if ((this.parts.get(id)?.get(key) ?? null) === part) this.dirty.delete(`${id}|${key}`)
+      for (const [key, part] of Object.entries(keys)) {
+        if ((this.parts.get(id)?.get(key) ?? null) !== part) continue
+        this.dirty.delete(`${id}|${key}`)
+        // What is drawn of it is this very save.
+        const version = versions[id]?.[key]
+        if (version !== undefined) this.countedAt.set(`${id}|${key}`, version)
+      }
     }
     for (const id of [...this.cellsEdited]) if (this.cells.get(id) === edit.cells[id]) this.cellsEdited.delete(id)
   }

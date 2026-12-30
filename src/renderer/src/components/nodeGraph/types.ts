@@ -114,6 +114,35 @@ export interface GraphCanvasDrop {
   drop(data: string, at: { x: number; y: number }): void
 }
 
+/** Where a wire would go into a node not added yet. */
+export interface NodeFit {
+  /** The input's label. */
+  into: string
+  /** Lower suits the wire better (`WIRE_RANK`). */
+  rank: number
+}
+
+/** The nodes a wire can go on to, for the add-node list. */
+export interface NodeOffer {
+  title: string
+  /** Null when the node can't take the wire. */
+  fit(template: GraphNodeTemplate): NodeFit | null
+}
+
+/** How a graph whose ports have types wires new and dropped nodes (`useGraphDocEditor` gives it). */
+export interface GraphWiring {
+  /** The nodes a wire from this output fits; null when what it carries isn't known. */
+  offerFrom(nodeId: string, portId: string): NodeOffer | null
+  /** The nodes that can go in the middle of this wire; null when what it carries isn't known. */
+  offerBetween(edgeId: string): NodeOffer | null
+  /** The ports a node of the graph would use in the middle of this wire; null when it can't go there. */
+  insertPorts(edgeId: string, nodeId: string): { inPort: string; outPort: string } | null
+  /** Moves a node and puts it in the middle of a wire, as one change. */
+  insertNode(edgeId: string, nodeId: string, at: { x: number; y: number }): void
+  /** Adds a new node in the middle of a wire, as one change. */
+  addBetween(edgeId: string, template: GraphNodeTemplate, at: { x: number; y: number }): void
+}
+
 export interface GraphNodeTemplate {
   kind: string
   /** Its own id in the picker when several templates share a kind (one per graph property); the kind when not given. */

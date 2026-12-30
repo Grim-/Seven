@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Map as MapIcon, Plus } from 'lucide-rea
 import type { WorldMapUse } from '@shared/maps'
 import type { WorldEntity } from '@shared/world'
 import { depthLabel, worldLayerJoins, worldLayerOf, worldLayersInOrder, type WorldLayerDef, type WorldLayerJoin } from '@shared/worldLayers'
+import { mainMapItem, mainMapMark } from './mainMap'
 import { MapChip } from './MapChip'
 import { useMapRename } from './useMapRename'
 import { Button, CountStepper, InlineEdit, openMenu } from '../ui'
@@ -10,6 +11,7 @@ import { mapWorldLayerItem, newWorldLayer, renameWorldLayer, setWorldLayerDepth,
 
 interface WorldLayersProps {
   world: string
+  mainMap: string | null
   uses: readonly WorldMapUse[]
   places: Record<string, WorldEntity>
   activeMap: string | null
@@ -26,7 +28,7 @@ interface Band {
 const depthOf = (layer: WorldLayerDef | null | undefined): number => layer?.depth ?? 0
 
 /** World Studio's World Layers slate: every world layer top first, its maps, and the places joining layers. */
-export function WorldLayers({ world, uses, places, activeMap, onShowMap }: WorldLayersProps) {
+export function WorldLayers({ world, mainMap, uses, places, activeMap, onShowMap }: WorldLayersProps) {
   const layers = useWorldLayers(world)
   const rename = useMapRename(world)
   const bands = useMemo<Band[]>(() => {
@@ -78,13 +80,13 @@ export function WorldLayers({ world, uses, places, activeMap, onShowMap }: World
                   key={map}
                   name={mapName(map)}
                   current={map === activeMap}
-                  icon={<MapIcon className="h-3 w-3" />}
+                  icon={mainMapMark({ id: world, mainMap }, map) ?? <MapIcon className="h-3 w-3" />}
                   title={`${mapName(map)} · Double-click to rename · Right-click to move it to another world layer`}
                   rename={rename.chip(map)}
                   onClick={() => onShowMap(map)}
                   onMenu={(e) => {
                     e.preventDefault()
-                    openMenu(e, mapName(map), [{ label: 'Show', icon: <MapIcon />, onSelect: () => onShowMap(map) }, rename.item(map), mapWorldLayerItem(world, layers, map)])
+                    openMenu(e, mapName(map), [{ label: 'Show', icon: <MapIcon />, onSelect: () => onShowMap(map) }, rename.item(map), mainMapItem({ id: world, mainMap }, map), mapWorldLayerItem(world, layers, map)])
                   }}
                 />
               ))}

@@ -44,10 +44,28 @@ const BOX_ROOM = 0.8
 export class ViewCamera {
   private driver: CameraDriver | null = null
   private readonly listeners = new Set<() => void>()
+  private readonly motionListeners = new Set<() => void>()
+  private _moving = false
 
   /** Whether the middle of the view stays on what is shown, the edge holding it back softly. */
   get holdsEdge(): boolean {
     return false
+  }
+
+  /** True while the attached `Viewport` is actively panning, pinching, wheel-zooming, carrying, or flying. */
+  get moving(): boolean {
+    return this._moving
+  }
+
+  setMoving(active: boolean): void {
+    if (this._moving === active) return
+    this._moving = active
+    for (const fn of [...this.motionListeners]) fn()
+  }
+
+  subscribeMotion(fn: () => void): () => void {
+    this.motionListeners.add(fn)
+    return () => this.motionListeners.delete(fn)
   }
 
   /** How far the view may zoom, given the fitted view of the whole. */
@@ -59,7 +77,10 @@ export class ViewCamera {
     this.driver = driver
     this.report()
     return () => {
-      if (this.driver === driver) this.driver = null
+      if (this.driver === driver) {
+        this.driver = null
+        this.setMoving(false)
+      }
     }
   }
 

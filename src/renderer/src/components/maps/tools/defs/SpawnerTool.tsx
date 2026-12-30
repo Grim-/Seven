@@ -3,7 +3,7 @@ import { PLACE_TOOLS } from '../toolFamilies'
 import { SpawnerPicture } from '../toolPictures'
 import { Skull } from 'lucide-react'
 import { Button } from '../../../ui'
-import { registerCanvasTool, type ToolProps } from '../../../canvasEditor/toolRegistry'
+import { registerCanvasTool, type ToolProps, type ToolSlate } from '../../../canvasEditor/toolRegistry'
 import { MapTool, type MapToolContext } from '../MapTool'
 import type { ToolPaletteSection } from '../toolPalette'
 import type { ScatterBrushOptions } from '../brushes/ScatterBrush'
@@ -26,9 +26,15 @@ export class SpawnerTool extends MapTool<ScatterBrushOptions> {
   readonly shortcut = 'M'
   readonly description = 'Paint creature spawners: click drops one, drag fills the brush, Shift-drag erases. Tab opens the palette.'
   readonly order = 50
+  readonly optionsSlate: ToolSlate | null = { tag: 'SPAWNERS', storage: 'active-tool', width: 380, corner: 'top-right' }
+
+  get brush() {
+    return SPAWNER_BRUSH
+  }
+  readonly keeps: readonly (keyof ScatterBrushOptions)[] = ['placeMode', 'mix', 'size', 'spacing']
 
   defaultOptions(): ScatterBrushOptions {
-    return { mix: [], size: 4, spacing: 3 }
+    return { placeMode: 'scatter', mix: [], size: 4, spacing: 3 }
   }
 
   letGo({ opts }: Props): Partial<ScatterBrushOptions> | null {
@@ -39,9 +45,9 @@ export class SpawnerTool extends MapTool<ScatterBrushOptions> {
     return <ScatterBrushLayer brush={SPAWNER_BRUSH} {...props} />
   }
 
-  /** Its palette, at its button the moment it is picked, so nothing opens where you paint. */
+  /** Its palette, in its own Slate the moment it is picked, so nothing opens where you paint. */
   options(props: Props) {
-    return <BrushPaletteBody brush={SPAWNER_BRUSH} props={props} />
+    return <BrushPaletteBody brush={SPAWNER_BRUSH} props={props} pickedRow={this.optionsSlate !== null} />
   }
 
   status({ ctx, opts }: Props) {

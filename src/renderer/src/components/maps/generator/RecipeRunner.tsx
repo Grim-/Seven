@@ -2,13 +2,11 @@ import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, RotateCcw, Workflow } from 'lucide-react'
 import { propertyInputs, type MapInputSpec } from '@shared/graphTypes'
 import type { MapRecipeDef } from '@shared/extensions/mapGen/recipes'
-import { MAP_SIDE_MAX, MAP_SIDE_MIN } from '@shared/mapLayers/mapSide'
-import { ActionBar, SearchBar, SeedField, TunableRow, VectorField, openMenu, type MenuItem } from '../../ui'
+import { ActionBar, SearchBar, SeedField, TunableRow, openMenu, type MenuItem } from '../../ui'
 import { PictureHeading } from '../../canvasEditor/PictureGrid'
 import { InlinePortEditor, hasPortEditor, portEditorCompact } from '../../nodeGraph/portEditors'
 import { cn } from '../../../lib/cn'
 import { MapRecipeThumb } from './RecipeGallery'
-import { recipeUseOf } from './recipeUse'
 import { NO_SETTINGS, settingsChanged, withSetting, type RecipeSettings } from './recipeSettings'
 
 /** A recipe's exposed properties with a control, in its order, grouped under their sections (unnamed first). */
@@ -21,8 +19,8 @@ function sectionsOf(recipe: MapRecipeDef): [string, MapInputSpec[]][] {
 /**
  * A recipe ready to run: its picture and name, its seed, one control per exposed property (by its type, grouped by
  * section, each with its own reset), and Reset to defaults and Edit graph at the bottom (and on right-click).
- * In `compact` mode (used by MapMutatorSlate), omits duplicate header/seed/actions, adds property search + Changed
- * filter when > 4 properties exist, and packs compact controls into a dense 2-column collapsible grid.
+ * In `compact` mode (used by MapRecipeSlate), omits duplicate header/seed/actions, adds property search + Changed
+ * filter when > 4 properties exist, and flows controls into as many columns as its width holds, by collapsible section.
  */
 export function RecipeRunner({
   recipe,
@@ -96,7 +94,7 @@ export function RecipeRunner({
             </button>
           )}
           {!isCollapsed && (
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-3 gap-y-1.5">
               {visible.map((spec) => {
                 const setVal = settings.values[spec.id]
                 const isCompact = portEditorCompact(spec)
@@ -130,7 +128,7 @@ export function RecipeRunner({
                   )
                 }
                 return (
-                  <div key={spec.id} className="col-span-2 min-w-0">
+                  <div key={spec.id} className="min-w-0">
                     <TunableRow
                       label={spec.label}
                       hint={spec.hint}
@@ -171,7 +169,7 @@ export function RecipeRunner({
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2.5">
           {allSpecs.length === 0 ? (
             <div className="py-4 text-center text-[11px] text-dim">
-              No exposed properties on this mutator yet. Click <span className="text-ink">Graph</span> to expose properties.
+              No exposed properties on this recipe yet. Click <span className="text-ink">Graph</span> to expose properties.
             </div>
           ) : shownTotal === 0 ? (
             <div className="py-4 text-center text-[11px] text-dim">No matching properties.</div>
@@ -192,7 +190,7 @@ export function RecipeRunner({
     )
   }
   return (
-    <div className="flex flex-col" onContextMenu={(e) => openMenu(e, recipe.name, actions)}>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" onContextMenu={(e) => openMenu(e, recipe.name, actions)}>
       <div className="flex items-center gap-2 border-b border-line/50 p-1.5" title={recipe.description}>
         <div className="relative h-16 w-24 shrink-0 border border-line/40">
           <MapRecipeThumb recipe={recipe} className="h-full w-full" />
@@ -205,21 +203,6 @@ export function RecipeRunner({
       <TunableRow label="Seed" hint="The same seed makes the same map" changed={settings.seed !== undefined} onReset={() => onChange({ ...settings, seed: undefined })}>
         <SeedField value={settings.seed ?? String(graph.seed ?? '')} onChange={(seed) => onChange({ ...settings, seed })} />
       </TunableRow>
-      {recipeUseOf(graph) === 'make' && (
-        <TunableRow label="Map size" hint="Width and height in tiles" wide changed={settings.size !== undefined} onReset={() => onChange({ ...settings, size: undefined })}>
-          <VectorField
-            dense
-            proportional
-            commitOnRelease
-            labels={['W', 'H']}
-            min={MAP_SIDE_MIN}
-            max={MAP_SIDE_MAX}
-            step={8}
-            value={settings.size ?? [graph.width, graph.height]}
-            onChange={([w, h]) => onChange({ ...settings, size: [Math.max(MAP_SIDE_MIN, Math.round(w)), Math.max(MAP_SIDE_MIN, Math.round(h))] })}
-          />
-        </TunableRow>
-      )}
       {sections.map(([name, specs]) => (
         <section key={name || '-'}>
           {name && <PictureHeading>{name}</PictureHeading>}

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { splitMapCell } from '@shared/game/cells/mapCellEdits'
+import { useEffect, useRef, useState } from 'react'
+import { cellsToSplitAlong, splitMapCellsAlong } from '@shared/game/cells/mapCellEdits'
 import type { MapCell } from '@shared/game/geography'
 import { MapCells } from '@shared/game/cells/MapCells'
 import type { Point } from '@shared/shapes'
@@ -8,49 +8,116 @@ import type { CellEditHost } from '../cellTools'
 import { useToolSurface } from '../ToolSurface'
 import { CellMarks } from './CellMarks'
 
-/** Drag a line across a cell to cut it in two along that line. */
+const sameCellIds = (a: readonly MapCell[], b: readonly MapCell[]) =>
+  a.length === b.length && a.every((c, i) => c.id === b[i]?.id)
+
+/**
+ * Drag a line across one or more cells (starting inside or outside a cell) to slice them cleanly along that line.
+ * Updates the SVG cut line imperatively on `pointermove` and throttles cell-highlight updates to `requestAnimationFrame`.
+ */
 export function SplitCellLayer({ host }: { host: CellEditHost }) {
   const surface = useToolSurface(host)
-  const [hover, setHover] = useState<MapCell | null>(null)
-  const [line, setLine] = useState<{ cell: MapCell; a: Point; b: Point } | null>(null)
+  const [shown, setShown] = useState<MapCell[]>([])
+  const [cutting, setCutting] = useState(false)
+  const lineElRef = useRef<SVGLineElement>(null)
+  const dragRef = useRef<{ a: Point; b: Point } | null>(null)
+  const rafRef = useRef<number | null>(null)
   const { area } = surface
-  const shown = line?.cell ?? hover
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current)
+    },
+    []
+  )
+
+  const syncLineDom = (a: Point, b: Point) => {
+    const el = lineElRef.current
+    if (!el) return
+    el.setAttribute('x1', String(a.x))
+    el.setAttribute('y1', String(a.y))
+    el.setAttribute('x2', String(b.x))
+    el.setAttribute('y2', String(b.y))
+  }
+
+  const scheduleHighlight = (compute: () => MapCell[]) => {
+    if (rafRef.current !== null) return
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null
+      const next = compute()
+      setShown((prev) => (sameCellIds(prev, next) ? prev : next))
+      if (dragRef.current) {
+        surface.cursor.badge(
+          next.length > 0 ? `Split ${next.length} cell${next.length === 1 ? '' : 's'}` : undefined,
+          dragRef.current.b.x,
+          dragRef.current.b.y
+        )
+      }
+    })
+  }
 
   return surface.render(
     {
-      down: (_e, { point }) => {
-        const cell = MapCells.of(host.map).at(point)
-        if (cell) setLine({ cell, a: point, b: point })
+      down: (e, { point }) => {
+        if (!MapCells.of(host.map).any) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        dragRef.current = { a: point, b: point }
+        setCutting(true)
+        window.requestAnimationFrame(() => {
+          if (dragRef.current) syncLineDom(dragRef.current.a, dragRef.current.b)
+        })
       },
       move: (_e, { point }) => {
-        if (line) {
-          setLine({ ...line, b: point })
+        const drag = dragRef.current
+        if (drag) {
+          drag.b = point
+          syncLineDom(drag.a, point)
+          scheduleHighlight(() => cellsToSplitAlong(host.map, drag.a, point))
           return
         }
-        const cell = MapCells.of(host.map).at(point)
-        setHover((prev) => (prev?.id === cell?.id ? prev : cell))
+        scheduleHighlight(() => {
+          const cell = MapCells.of(host.map).at(point)
+          return cell ? [cell] : []
+        })
       },
       up: (_e, { point }) => {
-        if (!line) return
-        setLine(null)
-        if (point.x === line.a.x && point.y === line.a.y) return
+        const drag = dragRef.current
+        if (!drag) return
+        dragRef.current = null
+        setCutting(false)
+        surface.cursor.badge(undefined, 0, 0)
+        if (Math.hypot(point.x - drag.a.x, point.y - drag.a.y) < 3) return
         try {
-          host.applyCellEdit(splitMapCell(host.map, line.cell.id, line.a, point), 'Split cell')
+          const targets = cellsToSplitAlong(host.map, drag.a, point)
+          if (!targets.length) return
+          host.applyCellEdit(splitMapCellsAlong(host.map, drag.a, point), targets.length > 1 ? `Split ${targets.length} cells` : 'Split cell')
+          setShown([])
         } catch (err) {
           failed('Could not split the cell')(err)
         }
       },
-      leave: () => setHover(null),
+      leave: () => {
+        if (!dragRef.current) setShown([])
+      },
       dropGesture: () => {
-        if (!line) return false
-        setLine(null)
+        if (!dragRef.current) return false
+        dragRef.current = null
+        setCutting(false)
+        setShown([])
+        surface.cursor.badge(undefined, 0, 0)
         return true
       }
     },
     'border-transparent',
-    <CellMarks area={area} cells={shown ? [shown] : []} className="fill-accent/15 stroke-accent">
-      {line && (
-        <line x1={line.a.x} y1={line.a.y} x2={line.b.x} y2={line.b.y} className="stroke-warn" strokeWidth={2.5} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+    <CellMarks area={area} cells={shown} className="fill-accent/15 stroke-accent">
+      {cutting && (
+        <line
+          ref={lineElRef}
+          className="stroke-warn"
+          strokeWidth={2.5}
+          strokeDasharray="6 4"
+          vectorEffect="non-scaling-stroke"
+        />
       )}
     </CellMarks>
   )

@@ -28,7 +28,7 @@ Format:
 [meta]
 id = my_logic_board
 name = "Readable Name"
-category = mechanics # mechanics | events | hazards | travel | automation
+category = mechanics # mechanics | events | hazards | story | people | travel | automation | blocks
 dmCallable = true
 signals = optional_signal_a, optional_signal_b
 description = "One sentence explaining what this Logic Board does."

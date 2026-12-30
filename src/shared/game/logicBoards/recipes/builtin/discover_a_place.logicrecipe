@@ -1,0 +1,53 @@
+[meta]
+id = discover_a_place
+name = "Discover a Place"
+tags = discovery, exploration, xp
+category = story
+dmCallable = true
+description = "The first time anyone comes here its name is shown, the party gains XP and the Almanac remembers the day."
+order = 52
+
+[properties]
+place = string(value="The Sunken Library") name="Name of the Place" section="Place" hint="Shown and written down" exposed=true
+words = string(value="Discovered:") name="Words Before It" section="Place" hint="Shown before the name" exposed=true
+xp = dice(value="50") name="XP" section="Reward" hint="For each of the party" exposed=true
+effect = vfxPrefab(value=confetti_burst) name="Effect" section="Reward" hint="Played where they stand" exposed=true
+found_signal = signal(value=place_discovered) name="Signal When Found" section="After" hint="Heard by every board listening; the name goes with it as its Payload" exposed=true
+memory = string(value="") name="Remembered As" section="After" hint="Give each place its own name when several triggers share this board; empty: the board's own" exposed=true
+
+[nodes]
+root: logic_root "On Arrival"
+v_place: logic_string "Name of the Place" property=place
+v_words: logic_string "Words Before It" property=words
+v_xp: logic_dice "XP" property=xp
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+v_signal: logic_signal_ref "Signal When Found" property=found_signal
+v_memory: logic_string "Remembered As" property=memory
+once: logic_once "First Time Here?"
+line: logic_join_text "Words and Name" in:between=" "
+say: piece:world.cue "Show Its Name"
+vfx: logic_play_vfx "Celebrate" in:intensity=1
+party: logic_get_party "The Party"
+reward: piece:action.awardXp "Give XP"
+log: logic_log_almanac "Record It"
+tell: logic_emit_signal "Tell Other Boards"
+
+[edges]
+root.exec -> once.exec
+v_memory.value -> once.key
+once.first -> say.exec
+v_words.value -> line.a
+v_place.value -> line.b
+line.text -> say.message
+say.next -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position
+v_effect.value -> vfx.prefab
+vfx.next -> reward.exec
+party.entities -> reward.target
+v_xp.value -> reward.amount
+reward.next -> log.exec
+line.text -> log.text
+log.next -> tell.exec
+v_signal.value -> tell.signal
+v_place.value -> tell.payload

@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, Bot, Copy, Cpu, Download, FileUp, Film, Play, Radio, Save } from 'lucide-react'
 import { BOARD_KINDS, type EditableBoardKind } from '@shared/boards/boardIdentity'
-import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
-import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
 import '@shared/game/logicBoards/recipes'
 import '@shared/game/storyboards/recipes'
 import { formatLogicRecipe } from '@shared/graphTypes/logicRecipeDsl'
@@ -12,6 +10,7 @@ import type { LibrarySection } from '@shared/types'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
 import { newBoardId, saveBoardCopy } from './boardCopy'
+import { toastLogicRun } from '../../lib/logicRun'
 import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { useChatStoryboards } from '../../store/chatStoryboards'
@@ -24,7 +23,9 @@ import { StudioHome } from '../studio/StudioHome'
 import type { StudioItem } from '../studio/studioTypes'
 import { Button, type MenuItem } from '../ui'
 import { StoryboardGraphEditor } from './StoryboardGraphEditor'
-import { logicNewSource, storyNewSource } from './boardNewSources'
+import { useUnsaved } from '../../lib/useUnsaved'
+import { BOARD_DRAFT_WORK, closeBoardDraft, editBoardDraft, useBoardDraft } from './boardDraft'
+import { leaveBoardDraft, logicNewSource, storyNewSource } from './boardNewSources'
 import { PRESENTATION_LABEL } from './storyboardEditor/starterMeta'
 
 const EMPTY_BOARDS: Storyboard[] = []
@@ -72,16 +73,10 @@ function BoardKindHome({
   const dataKind = isLogic ? 'logic_board' : 'storyboard'
   const boards = useLive<Storyboard[]>(() => engine('storyboards.list', { world: '' }), 'storyboards.changed', []) ?? EMPTY_BOARDS
   const [creating, setCreating] = useState(false)
-  const [preview, setPreview] = useState<{ board: Storyboard; kind: EditableBoardKind } | null>(null)
-
-  const openRecipePreview = (recipeKind: EditableBoardKind, starter: string) => {
-    const rec = recipeKind === 'logic' ? logicRecipeRegistry.get(starter) : storyRecipeRegistry.get(starter)
-    if (!rec) return
-    setPreview({ board: rec.build('', `preview_${starter}`), kind: recipeKind })
-  }
+  const draft = useBoardDraft((s) => (s.draft?.kind === kind ? s.draft : null))
 
   const sources = useMemo(() => {
-    const opts = { open: (b: Storyboard) => select({ kind: dataKind, id: b.id }), onInspect: openRecipePreview }
+    const opts = { show: () => select({ kind: dataKind, id: 'all' }) }
     return [isLogic ? logicNewSource(opts) : storyNewSource(opts)]
   }, [select, dataKind, isLogic])
 
@@ -90,26 +85,45 @@ function BoardKindHome({
       boards
         .filter((b) => isLogic === isLogicBoard(b))
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-        .map((b) => ({ id: b.id, name: b.title || b.id, description: b.description, tags: b.tags ?? [], facts: boardFacts(b), thumb: () => <BoardPreview board={b} />, board: b })),
+        .map((b) => ({ id: b.id, name: b.title || b.id, description: b.description, tags: b.tags ?? [], properties: b.properties, facts: boardFacts(b), thumb: () => <BoardPreview board={b} />, board: b })),
     [boards, isLogic]
   )
 
   const saveBoard = (b: Storyboard, what: string) =>
     engine('storyboards.save', { world: b.worldId || '', storyboard: { ...b, updatedAt: Date.now() } }).catch(failed(`Could not ${what}`))
 
-  const savePreviewCopy = async () => {
-    if (!preview || creating) return
+  /** Saves the recipe open here as a board; null when it could not. */
+  const storeDraft = async (): Promise<Storyboard | null> => {
+    if (!draft || creating) return null
     setCreating(true)
     try {
-      const saved = await engine('storyboards.save', { world: '', storyboard: { ...preview.board, id: newBoardId(), worldId: '', updatedAt: Date.now() } })
-      setPreview(null)
-      select({ kind: preview.kind === 'logic' ? 'logic_board' : 'storyboard', id: saved.id })
-      toast.success(`${BOARD_KINDS[preview.kind].label} Saved`, `Saved "${saved.title}"`)
+      const saved = await engine('storyboards.save', { world: '', storyboard: { ...draft.board, id: newBoardId(), worldId: '', updatedAt: Date.now() } })
+      closeBoardDraft()
+      toast.success(`${BOARD_KINDS[kind].label} Saved`, `Saved "${saved.title}"`)
+      return saved
     } catch (err) {
-      failed(`Could not save ${BOARD_KINDS[preview.kind].label.toLowerCase()}`)(err)
+      failed(`Could not save ${BOARD_KINDS[kind].label.toLowerCase()}`)(err)
+      return null
     } finally {
       setCreating(false)
     }
+  }
+
+  const { hold } = useUnsaved(
+    {
+      name: draft?.board.title ?? '',
+      unsaved: Boolean(draft?.edited),
+      save: async () => (await storeDraft()) !== null,
+      discard: closeBoardDraft
+    },
+    draft ? BOARD_DRAFT_WORK : undefined
+  )
+
+  const saveDraft = async () => {
+    const saved = await storeDraft()
+    if (!saved) return
+    hold(false)
+    select({ kind: dataKind, id: saved.id })
   }
 
   const remove = (b: Storyboard) => engine('storyboards.delete', { world: b.worldId || '', id: b.id })
@@ -125,7 +139,7 @@ function BoardKindHome({
 
   const runLogicLive = (b: Storyboard) =>
     engine('logicBoards.runLive', { worldId: b.worldId || '', boardId: b.id, board: b, signal: b.trigger?.signals?.[0] })
-      .then((res) => toast.success(`Ran "${b.title}"`, res.appliedLog.length ? res.appliedLog.slice(0, 3).join(' · ') : `Executed ${res.steps.length} step(s)`))
+      .then((res) => toastLogicRun(`"${b.title}"`, res))
       .catch(failed(`Could not run "${b.title}"`))
 
   const actionsFor = (b: Storyboard) => {
@@ -151,49 +165,48 @@ function BoardKindHome({
       }
     })
 
-  if (preview) {
-    const isLogicPreview = preview.kind === 'logic'
+  if (draft) {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line/60 tone-sidebar-90 px-4 py-2 font-ui">
           <div className="flex min-w-0 items-center gap-2.5">
-            <Button size="sm" variant="ghost" icon={<ArrowLeft className="h-3.5 w-3.5" />} onClick={() => setPreview(null)}>
+            <Button size="sm" variant="ghost" icon={<ArrowLeft className="h-3.5 w-3.5" />} onClick={() => leaveBoardDraft()}>
               Back to Studio
             </Button>
             <span className="h-4 w-px bg-line/60" aria-hidden />
             <span
               className={cn(
                 'border px-1.5 py-0.5 font-label text-[9.5px] font-bold caps-10',
-                isLogicPreview ? 'border-tint-blue/50 bg-tint-blue/12 text-tint-blue' : 'border-accent/50 bg-accent/12 text-accent'
+                isLogic ? 'border-tint-blue/50 bg-tint-blue/12 text-tint-blue' : 'border-accent/50 bg-accent/12 text-accent'
               )}
             >
               RECIPE PREVIEW · NOT SAVED
             </span>
-            <span className="truncate font-display text-[13px] font-bold text-ink">{preview.board.title}</span>
+            <span className="truncate font-display text-[13px] font-bold text-ink">{draft.board.title}</span>
           </div>
-          <Button size="sm" variant="primary" disabled={creating} icon={<Save className="h-3.5 w-3.5" />} onClick={() => void savePreviewCopy()}>
+          <Button size="sm" variant="primary" disabled={creating} icon={<Save className="h-3.5 w-3.5" />} onClick={() => void saveDraft()}>
             {creating ? 'Saving…' : 'Save Copy to Studio'}
           </Button>
         </div>
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          {isLogicPreview ? (
+          {isLogic ? (
             <LogicBoardEditor
-              board={preview.board}
+              board={draft.board}
               worldId=""
-              allBoards={[preview.board]}
+              allBoards={[...boards, draft.board]}
               hideBoardBar
-              onBack={() => setPreview(null)}
-              onSave={(next) => setPreview({ board: next, kind: 'logic' })}
+              onBack={() => leaveBoardDraft()}
+              onSave={editBoardDraft}
               onSelectBoard={() => undefined}
-              onCreateNew={() => void savePreviewCopy()}
+              onCreateNew={() => void saveDraft()}
             />
           ) : (
             <StoryboardGraphEditor
               worldId=""
-              embeddedBoard={preview.board}
-              onChangeEmbeddedBoard={(next) => setPreview({ board: next, kind: 'storyboard' })}
+              embeddedBoard={draft.board}
+              onChangeEmbeddedBoard={editBoardDraft}
               hideBoardBar
-              onBack={() => setPreview(null)}
+              onBack={() => leaveBoardDraft()}
             />
           )}
         </div>

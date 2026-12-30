@@ -8,6 +8,7 @@ import { getFactionStance, type StoredFaction } from '@shared/game/factions'
 import type { GameSave } from '@shared/game/save'
 import type { MenuEvent } from '../ui'
 import { engine } from '../../lib/ipc'
+import { heldWorldMap } from '../maps/useMap'
 import { useLive } from '../../lib/useLive'
 import type { MapObjectHandlers } from '../maps/mapObjects'
 import type { MapToken, TokenHandlers } from '../maps/TokenLayer'
@@ -147,7 +148,7 @@ export function PlayStage({
 }: Props) {
   const catalog = useGameCatalog()
   const insideChunks = useMemo<InsideChunks>(
-    () => (outline) => (want) => engine('worlds.mapChunks', { id: world, map: outline.use.map, want }),
+    () => (outline) => heldWorldMap(world, outline),
     [world]
   )
   const factions: StoredFaction[] =

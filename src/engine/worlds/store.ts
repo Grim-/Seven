@@ -6,10 +6,12 @@ import { MapCells } from '@shared/game/cells/MapCells'
 import { collisionLayersIn } from '@shared/mapLayers'
 import { mapSpace, mapSpaces, withMapCells } from '@shared/mapLayers/completeMap'
 import { terrainSource } from '../maps/terrainSource'
+import { carryOwners, type CellChange } from '@shared/game/cellEdits'
 import { cellLosses, type CellLoss } from '@shared/game/cellLosses'
 import { validateMapWrite } from '../maps/validation'
 import { isVaultLocked } from '@shared/sealed'
 import { notFound } from '@shared/errors'
+import { noteFailure } from '../util/report'
 import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
@@ -23,11 +25,11 @@ import { mapRows, type AtlasCreationRecord, readWorldMaps, attachedMapIds, clean
 import { doorMarks } from '@shared/game/doorMarks'
 import { STARTER_FACTIONS } from '@shared/game/factions'
 import { maps, validateMapContent } from '../maps/store'
-import { checkChunkParts, checkedCells, checkedParts, checkedWant, chunkFolderName, mapEdits, readChunkParts, readOutline, removeChunks, storedMapRead, writeChunkParts, type ChunkedMapRead } from '../maps/chunkFiles'
+import { checkChunkParts, checkedCells, checkedParts, checkedWant, chunkFolderName, mapEdits, readChunkParts, readOutline, removeChunks, storedMapRead, wholeMapRead, writeChunkParts, type ChunkedMapRead } from '../maps/chunkFiles'
 import { keepOverview, MapOverviews, OVERVIEW_FOLDER, redrawOverview } from '../maps/overviews'
 import { engineBakeBatch } from '../maps/bakeBatch'
-import { outlineEdit, type MapEdit, type WorldMapOutline } from '@shared/mapLayers'
-import { chunkedCells, readCellIds, readCellLayer, readCells } from '../maps/chunkCells'
+import { outlineEdit, type MapEdit, type SavedChunkPictures, type WorldMapOutline } from '@shared/mapLayers'
+import { chunkedCells, editCellChange, readCellIds, readCellLayer, readCells, takenOver } from '../maps/chunkCells'
 import { chunkReadOf, makeCellsInBatches } from '../maps/makeCells'
 import { engineWork } from '../util/work'
 import { cleanWorldLayers, withMapOnLayer, worldLayerOf, type WorldLayerDef } from '@shared/worldLayers'
@@ -47,7 +49,8 @@ function inOwnFile(id: string, row: Record<string, unknown>): void {
 
 function storedAttachment(use: WorldMapUse, row?: Record<string, unknown>) {
   // Live standing belongs to the save. Retain the original World record on disk.
-  return { ...row, ...use, stand: row?.stand ?? {} }
+  const { links: _retiredLinks, ...prior } = row ?? {}
+  return { ...prior, ...use, stand: prior.stand ?? {} }
 }
 
 export type WorldLayer = 'template' | 'play'
@@ -84,7 +87,7 @@ class WorldStore extends EventEmitter {
     return path.join(ROOT, id)
   }
 
-  private manifest(id: string): { name: string; updatedAt: number; player?: string | null; rules?: string; tags?: unknown; flags?: Record<string, string | number | boolean>; launch?: unknown; pulseConfig?: Partial<WorldPulseConfig>; knowledgeCues?: unknown } {
+  private manifest(id: string): { name: string; updatedAt: number; player?: string | null; rules?: string; tags?: unknown; flags?: Record<string, string | number | boolean>; launch?: unknown; mainMap?: unknown; pulseConfig?: Partial<WorldPulseConfig>; knowledgeCues?: unknown } {
     return readJson(path.join(this.dir(id), 'manifest.json'), { name: id, updatedAt: 0 })
   }
 
@@ -156,6 +159,40 @@ class WorldStore extends EventEmitter {
     return this.meta(id)
   }
 
+  /**
+   * The world's main map: the one used wherever none is named. The one picked, else the one new saves start on, else its
+   * first; null only while the world has no map.
+   */
+  mainMap(id: string): string | null {
+    const has = this.mapIds(id)
+    const { mainMap, launch } = this.manifest(id)
+    return [mainMap, cleanWorldLaunch(launch).startingMap].find((map): map is string => typeof map === 'string' && has.includes(map)) ?? has[0] ?? null
+  }
+
+  /** The main map to list the world with: a world whose map list cannot be read is still listed, without one, and every other world with it. */
+  private listedMainMap(id: string): string | null {
+    try {
+      return this.mainMap(id)
+    } catch (err) {
+      noteFailure(err, 'worlds', `Could not read the maps of ${id}`)
+      return null
+    }
+  }
+
+  setMainMap(id: string, map: string): WorldMeta {
+    if (!this.mapIds(id).includes(map)) throw notFound(new WorldError(`${id} has no map ${map}.`))
+    writeJson(path.join(this.dir(id), 'manifest.json'), { ...this.manifest(id), mainMap: map, updatedAt: Date.now() })
+    this.emit('changed', id)
+    return this.meta(id)
+  }
+
+  /** Writes down which map is the main one after the world's maps changed, so it stays the main one whatever is added next. */
+  private keepMainMap(id: string): void {
+    const m = this.manifest(id)
+    const mainMap = this.mainMap(id)
+    if ((m.mainMap ?? null) !== mainMap) writeJson(path.join(this.dir(id), 'manifest.json'), { ...m, mainMap })
+  }
+
   private touch(id: string): void {
     const m = this.manifest(id)
     writeJson(path.join(this.dir(id), 'manifest.json'), { ...m, updatedAt: Date.now() })
@@ -207,6 +244,7 @@ class WorldStore extends EventEmitter {
       tags: Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === 'string') : [],
       flags: m.flags && typeof m.flags === 'object' ? m.flags : {},
       launch: cleanWorldLaunch(m.launch),
+      mainMap: this.listedMainMap(id),
       ...(m.pulseConfig ? { pulseConfig: cleanWorldPulseConfig(m.pulseConfig) } : {}),
       ...(m.knowledgeCues === true ? { knowledgeCues: true } : {}),
       updatedAt: m.updatedAt
@@ -233,6 +271,20 @@ class WorldStore extends EventEmitter {
     writeJson(path.join(this.dir(id), 'manifest.json'), { ...m, name: name.trim() || m.name, updatedAt: Date.now() })
     this.emit('changed', id)
     return this.meta(id)
+  }
+
+  duplicate(id: string, name: string): WorldMeta {
+    if (!this.exists(id)) throw notFound(new WorldError(`There is no world "${id}"`))
+    const base = slug(name || this.manifest(id).name)
+    let copyId = base
+    for (let n = 2; this.exists(copyId); n++) copyId = `${base}_${n}`
+    const srcDir = this.dir(id)
+    const dstDir = this.dir(copyId)
+    fs.cpSync(srcDir, dstDir, { recursive: true })
+    const m = readJson(path.join(dstDir, 'manifest.json'), { name: copyId, updatedAt: 0 })
+    writeJson(path.join(dstDir, 'manifest.json'), { ...m, name: name.trim() || copyId, updatedAt: Date.now() })
+    this.emit('changed', copyId)
+    return this.meta(copyId)
   }
 
   delete(id: string): boolean {
@@ -393,7 +445,7 @@ class WorldStore extends EventEmitter {
     // Only the uses that hold it change; no map is read or written.
     const regionThing = mapThingKey(REGION_THING, k)
     for (const u of this.outlineUses(id)) {
-      if (!Object.values(u.cellRegions ?? {}).includes(k) && !u.layerOf?.[regionThing] && !u.links?.some((l) => l.from === regionThing || l.to === regionThing)) continue
+      if (!Object.values(u.cellRegions ?? {}).includes(k) && !u.layerOf?.[regionThing]) continue
       this.saveUseOnly(id, {
         ...forgetMapThing(u, regionThing),
         cellRegions: Object.fromEntries(Object.entries(u.cellRegions ?? {}).filter(([, owner]) => owner !== k))
@@ -584,7 +636,13 @@ class WorldStore extends EventEmitter {
     return this.mapOutline(id, mapId, false)?.use ?? null
   }
 
-  /** Some chunks of one of the world's maps, per layer id by chunk key (chunks the map doesn't have are left out). */
+  /** Some chunks of one of the world's maps as they are drawn at middle zoom, per tile layer by chunk key (see `ChunkPictureFiles.read`). */
+  mapPictures(id: string, mapId: string, want: Record<string, string[]>): SavedChunkPictures {
+    const read = this.mapRead(id, mapId)
+    if (!read) throw notFound(new WorldError(`${id} has no map ${mapId}.`))
+    return this.mapOverviews(id, mapId).chunkPictures.read(read, this.mapChunkDir(id, mapId), checkedWant(want))
+  }
+
   /** Pictures of one level of one map layer of a world's map's overview, by key. */
   mapOverview(id: string, mapId: string, layer: string, level: number, keys: readonly string[]): Record<string, string | null> {
     const instance = this.outlineUse(id, mapId)?.instance
@@ -593,6 +651,7 @@ class WorldStore extends EventEmitter {
     return this.mapOverviews(id, mapId).read(layer, level, keys)
   }
 
+  /** Some chunks of one of the world's maps, per layer id by chunk key (chunks the map doesn't have are left out). */
   mapChunks(id: string, mapId: string, want: Record<string, string[]>): Record<string, Record<string, unknown>> {
     const asked = checkedWant(want)
     const stored = this.storedMap(id, mapId)
@@ -636,6 +695,7 @@ class WorldStore extends EventEmitter {
     this.writeMapDocument(id, { ...document, maps: rows })
     const play = this.play
     if (play) for (const u of uses) if (JSON.stringify(u.stand) !== JSON.stringify(play.stand(id, u.map))) play.setStand(id, u.map, u.stand)
+    this.keepMainMap(id)
     this.touch(id)
     return this.outlineUses(id)
   }
@@ -671,7 +731,25 @@ class WorldStore extends EventEmitter {
     )
     keepOverview(this.mapOverviews(id, use.map), before, this.mapRead(id, use.map)!, checked.parts)
     this.touch(id)
+    this.emit('mapSaved', id, saved.instance)
     return saved
+  }
+
+  /**
+   * Saves an edit that may remake cells (land applied, an update from the template) as `saveMapParts` does, the map's
+   * regions staying in place: a new cell takes the region that covered its spot, unless `first` already says whose it is
+   * (a cell that comes back when a change that failed is put back, or one of a complete map taking another's place).
+   */
+  saveMapInPlace(id: string, use: WorldMapUse, edit: MapEdit, first: Readonly<Record<string, string>>): WorldMapUse {
+    const regions = use.cellRegions ?? {}
+    const next = { ...use, instance: edit.map }
+    if (!Object.keys(regions).length && !Object.keys(first).length) return this.saveMapParts(id, next, edit)
+    const was = this.mapRead(id, use.map)
+    if (!was) throw notFound(new WorldError(`${id} has no map ${use.map}.`))
+    const cells = editCellChange(was, edit)
+    const cellRegions = carryOwners(regions, cells)
+    for (const cell of cells.made) if (first[cell]) cellRegions[cell] = first[cell]
+    return this.saveMapParts(id, { ...next, cellRegions }, edit)
   }
 
   /**
@@ -833,6 +911,7 @@ class WorldStore extends EventEmitter {
     })
     this.writeMapDocument(id, { ...(document as Record<string, unknown>), maps: [...mapRows(document), ...rows] })
     for (const use of uses) this.making.get(id)?.delete(use.map)
+    this.keepMainMap(id)
     this.touch(id)
   }
 
@@ -878,6 +957,7 @@ class WorldStore extends EventEmitter {
     )
     this.writeMapDocument(id, { ...(document as Record<string, unknown>), maps: kept.map(({ row }) => row) })
     if (cleanWorldLaunch(this.manifest(id).launch).startingMap === mapId) this.setLaunch(id, { startingMap: null })
+    this.keepMainMap(id)
     this.touch(id)
     const layers = this.worldLayers(id)
     if (worldLayerOf(layers, mapId)) this.saveWorldLayers(id, withMapOnLayer(layers, mapId, null))
@@ -886,7 +966,7 @@ class WorldStore extends EventEmitter {
 
   /**
    * Brings one of the world's maps up to its template (see `refreshTemplate`), leading where `link` says; both are read a
-   * chunk at a time and only the chunks that change are written. Its name stays its own.
+   * chunk at a time and only the chunks that change are written. Its name stays its own, and its regions stay in place.
    */
   refreshMap(id: string, mapId: string, reset: boolean, link: MapLink = (map) => map, leadsTo?: Record<string, string>): WorldMapUse {
     const found = this.outlineUse(id, mapId)
@@ -896,8 +976,16 @@ class WorldStore extends EventEmitter {
     const template = this.templateAs(use.template, mapId, use.instance.name, link)
     const uses = this.outlineUses(id)
     const next = refreshTemplate(use, instance, template, reset, (layer) => doorMarks(uses, mapId, layer, (place) => place).map((mark) => mark.at))
+    const regions = found.cellRegions ?? {}
+    // One complete map in place of another (a file imported over the template) takes over its regions too.
+    const had = mapSpaces(instance.outline).map((l) => l.id)
+    const has = mapSpaces(next.use.instance).map((l) => l.id)
+    const gone = had.filter((space) => !has.includes(space))
+    const come = has.filter((space) => !had.includes(space))
+    const parents = gone.length === 1 && come.length === 1 && Object.keys(regions).length ? takenOver(instance, gone[0], template, come[0]) : {}
+    const first = { ...regions, ...Object.fromEntries(Object.entries(parents).flatMap(([cell, was]) => (regions[was] ? [[cell, regions[was]]] : []))) }
     let saved = next.use
-    for (const edit of refreshEdits(next.edit, next.taken, template, engineBakeBatch())) saved = this.saveMapParts(id, saved, edit)
+    for (const edit of refreshEdits(next.edit, next.taken, template, engineBakeBatch())) saved = this.saveMapInPlace(id, saved, edit, first)
     return saved
   }
 
@@ -910,7 +998,7 @@ class WorldStore extends EventEmitter {
     const read = use ? this.mapRead(id, mapId) : null
     if (!use || !read) throw notFound(new WorldError(`${id} has no map ${mapId}.`))
     let saved = use
-    await engineWork.run({ label: `Making cells for ${read.outline.name}`, area: 'maps', unit: 'chunks', subject: mapId, made: { kind: 'world', id }, kept: true, cancellable: true }, (work) =>
+    await engineWork.run({ label: `Making cells for ${read.outline.name}`, area: 'maps', unit: 'sections', subject: mapId, made: { kind: 'world', id }, kept: true, blocking: true, immediate: true, cancellable: true }, (work) =>
       makeCellsInBatches(read, terrainSource(), (edit) => (saved = this.saveMapParts(id, { ...saved, instance: edit.map }, edit)), batch, work)
     )
     return saved
@@ -960,20 +1048,27 @@ class WorldStore extends EventEmitter {
     const after = MapCells.of(mapSpace(withCells, into[0].id)).ids()
     const removed = [...before].filter(id => !after.has(id))
     const added = [...after].filter(id => !before.has(id))
-    return { map: withCells, subdivision, box: mapBounds(space), removed, added, conflicts: this.cellLosses(map.id, removed) }
+    // The file's one complete map takes the place of the old one, regions and all; of several, whose place it takes is not known.
+    const change: CellChange =
+      old.length === 1
+        ? { removed, made: added, keepsOwners: true, parentOf: takenOver(stored, old[0].id, wholeMapRead(withCells), into[0].id) }
+        : { removed, made: added, keepsOwners: false }
+    return { map: withCells, subdivision, box: mapBounds(space), removed, added, conflicts: this.cellLosses(map.id, change) }
   }
 
-  /** What goes, in every world using a map template, when the cells `removed` are replaced. */
-  cellLosses(mapId: string, removed: readonly string[]): CellLoss[] {
+  /** What goes, in every world using a map template, when its cells change so. */
+  cellLosses(mapId: string, change: CellChange): CellLoss[] {
     requireId(mapId, 'Map')
-    if (!Array.isArray(removed) || removed.some((id) => typeof id !== 'string')) throw new WorldError('Removed cells must be a list of cell ids.')
+    const ids = (list: unknown) => Array.isArray(list) && list.every((id) => typeof id === 'string')
+    if (!ids(change?.removed) || !ids(change.made)) throw new WorldError('Removed and made cells must be lists of cell ids.')
+    if (change.parentOf !== undefined && (!change.parentOf || typeof change.parentOf !== 'object' || !ids(Object.values(change.parentOf)))) throw new WorldError('What each made cell takes over from must be a cell id.')
     const uses = this.usingMap(mapId).flatMap((w) => {
       const regions = this.entities(w.id, REGION_TYPE_KEY, true, 'template')
       return this.outlineUses(w.id)
         .filter((u) => u.template === mapId)
         .map((u) => ({ world: w.id, worldName: w.name, cellRegions: u.cellRegions, regionName: (key: string) => placeName(regions, key) }))
     })
-    return cellLosses(uses, removed)
+    return cellLosses(uses, change)
   }
 
 

@@ -14,6 +14,15 @@ export interface CascadingPickerItem {
   tone?: string
   icon?: ReactNode
   keywords?: string
+  /** A few words beside the label (where the choice would go). */
+  note?: string
+  /** Lower is listed first within its subgroup, and among equally good matches of a search. Default 0. */
+  rank?: number
+}
+
+const byRank = (a: CascadingPickerItem, b: CascadingPickerItem): number => {
+  const [x, y] = [a.rank ?? 0, b.rank ?? 0]
+  return x === y ? 0 : x - y
 }
 
 const pickOf = (item: CascadingPickerItem): string => item.value ?? item.id
@@ -52,7 +61,8 @@ function buildBuckets(items: readonly CascadingPickerItem[]): GroupBucket[] {
   for (const [name, entry] of byGroup.entries()) {
     const subcategories: SubBucket[] = []
     const flat: CascadingPickerItem[] = []
-    for (const [subName, subItems] of entry.subs.entries()) {
+    for (const [subName, unsorted] of entry.subs.entries()) {
+      const subItems = [...unsorted].sort(byRank)
       subcategories.push({ name: subName, items: subItems })
       flat.push(...subItems)
     }
@@ -73,6 +83,15 @@ function scoreItem(item: CascadingPickerItem, q: string): number {
   if (item.keywords?.toLowerCase().includes(q)) return 20
   if (item.description?.toLowerCase().includes(q)) return 15
   return 0
+}
+
+function PickerLabel({ item }: { item: CascadingPickerItem }) {
+  return (
+    <span className="flex min-w-0 items-baseline gap-1.5 font-ui">
+      <span className="truncate text-[12px] font-semibold text-ink">{item.label}</span>
+      {item.note && <span className="min-w-0 shrink truncate text-[10.5px] text-accent">{item.note}</span>}
+    </span>
+  )
 }
 
 /**
@@ -123,7 +142,7 @@ export function CascadingPickerMenu({
     return items
       .map((item) => ({ item, score: scoreItem(item, q) }))
       .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score || a.item.label.localeCompare(b.item.label))
+      .sort((a, b) => b.score - a.score || byRank(a.item, b.item) || a.item.label.localeCompare(b.item.label))
       .map((x) => x.item)
       .filter((item, i, all) => all.findIndex((other) => pickOf(other) === pickOf(item)) === i)
   }, [items, query])
@@ -290,7 +309,7 @@ export function CascadingPickerMenu({
                   {item.icon && <span className="mt-0.5 shrink-0 text-[var(--tone)]">{item.icon}</span>}
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-center justify-between gap-2">
-                      <span className="truncate font-ui text-[12px] font-semibold text-ink">{item.label}</span>
+                      <PickerLabel item={item} />
                       {!singleGroup && (
                         <span className="shrink-0 font-ui text-[9.5px] text-faint">{item.group}</span>
                       )}
@@ -386,7 +405,7 @@ export function CascadingPickerMenu({
                     >
                       {item.icon && <span className="mt-0.5 shrink-0 text-[var(--tone)]">{item.icon}</span>}
                       <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate font-ui text-[12px] font-semibold text-ink">{item.label}</span>
+                        <PickerLabel item={item} />
                         {item.description && (
                           <span className="line-clamp-2 text-[10.5px] leading-snug text-dim">{item.description}</span>
                         )}

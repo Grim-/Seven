@@ -8,8 +8,8 @@ import { FLOAT_PANEL, FloatLayer, Modal } from '../ui'
 import { SlateLauncher } from './slateLauncher/SlateLauncher'
 
 /**
- * The slate button in the taskbar: opens the slate launcher, where every slate kept on top shows as
- * a window (click to bring it back fully open, or put it away) and anything can be kept on top.
+ * The slate button in the taskbar: opens the slate launcher, where the slates you have are managed
+ * and anything can be opened as a new one.
  */
 export function SlatesButton() {
   const slates = useScreenSlates((s) => s.slates)
@@ -41,17 +41,25 @@ export function SlatesButton() {
         // context and sit behind the very slates it lists.
         <FloatLayer
           anchor={box}
+          keepOnScroll
           onClose={() => setOpen(false)}
           side="top"
           align="end"
           className={cn(FLOAT_PANEL, 'overflow-hidden')}
         >
-          <SlateLauncher onPickLibrary={() => setPicking(true)} onDone={() => setOpen(false)} />
+          <SlateLauncher
+            onPickLibrary={() => {
+              setOpen(false)
+              setPicking(true)
+            }}
+            onDone={() => setOpen(false)}
+          />
         </FloatLayer>
       )}
-      <Modal open={picking} title="Keep on top" onClose={() => setPicking(false)} wide>
+      <Modal open={picking} title="Keep on top" onClose={() => setPicking(false)} glass wide>
         <KindExplorer
           id="slatePick"
+          onClose={() => setPicking(false)}
           onPick={(kind, id) => {
             useScreenSlates.getState().add({ kind: 'entry', ref: `@${kind}:${id}`, part: '' }, showName(id))
             setPicking(false)

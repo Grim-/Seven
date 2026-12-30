@@ -12,6 +12,10 @@ test('buildThemeSearchIndex covers all tabs and new surfaces', () => {
   assert.ok(tabs.has('scene'))
   assert.ok(items.some((i) => i.surfaceId === 'slate'))
   assert.ok(items.some((i) => i.surfaceId === 'breadcrumb'))
+  assert.ok(items.some((i) => i.surfaceId === 'chat-field'))
+  assert.ok(items.some((i) => i.surfaceId === 'field'))
+  assert.ok(items.some((i) => i.id === 'type:body' && i.tab === 'type'))
+  assert.ok(items.some((i) => i.id === 'type:input' && i.tab === 'type'))
   assert.ok(items.length > 30)
 })
 

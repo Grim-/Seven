@@ -1,5 +1,6 @@
 import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
-import { entityIdOf, strOf } from '../../read'
+import { runPieces, targetOf } from '../../parts'
+import { strOf } from '../../read'
 
 class StartCombatNode extends LogicNodeDef {
   readonly id = 'logic_start_combat'
@@ -8,24 +9,21 @@ class StartCombatNode extends LogicNodeDef {
   readonly subgroupId = 'encounters'
   readonly icon = 'Swords'
   readonly tone = 'accent' as const
-  readonly description = 'Initiate combat involving Target against Creature.'
+  readonly description = 'Puts Creature beside Target and starts a turn-based fight between them.'
   readonly order = 521
+  readonly pieces = ['world.startCombat']
   readonly inputs = [
     execIn(),
-    dataIn('target', 'Target', 'entity', { wireOnly: true }),
+    dataIn('target', 'Target', 'entity', { wireOnly: true, hint: 'Who fights: a character standing on a map' }),
     dataIn('creature', 'Creature', 'creature')
   ]
   readonly outputs = [execOut()]
 
   execute(io: LogicNodeIO): void {
-    const targetId = entityIdOf(io.input('target'))
-    if (!targetId) {
-      io.issue('Start Combat requires a wired Target entity')
-      io.note('Skipped Start Combat: Target is unwired', 'fail')
-      io.fire('next')
-      return
-    }
-    io.note(io.env.services.startCombat(targetId, strOf(io.input('creature'))), 'pass')
+    const target = targetOf(io, this.label)
+    const creature = strOf(io.input('creature'))
+    if (target && !creature) io.issue(`${this.label} has no Creature picked`)
+    else if (target) runPieces(io, { target, defs: [{ type: 'world.startCombat', creature }] })
     io.fire('next')
   }
 }

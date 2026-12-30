@@ -15,7 +15,10 @@ export class Kill extends ActionPiece {
     const name = event.target?.named ?? 'No one'
     const health = event.target?.comp(Body)
     if (!health || health.isDead) return this.report(event, {}, `${name} cannot be killed.`)
+    health.set(0)
     health.kill(event.action.id, null, 0, contextOf(event, 1))
+    // Something that answers its death may have given it health back.
+    if (!health.isDead) return this.report(event, {}, `${name} is saved from death.`)
     this.report(event, {}, `${name} is slain outright.`)
     this.next(event)
   }

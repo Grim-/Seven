@@ -1,5 +1,5 @@
 import type { Storyboard, StoryNode } from '../game/storyboards'
-import { createMockLogicServices, evaluateLogicBoard } from '../game/logicBoards/evaluate'
+import { createMockLogicServices, evaluateLogicBoard, type LogicEvalIssue, type LogicWireRead } from '../game/logicBoards/evaluate'
 import { isTypedLogicGraph, storyboardToLogicGraphDoc } from '../game/logicBoards/graphDoc'
 
 export interface DryRunOptions {
@@ -34,6 +34,10 @@ export interface DryRunResult {
   finalFlags: Record<string, boolean>
   finalVars: Record<string, string>
   stoppedReason: 'completed' | 'cycle-guard' | 'empty'
+  /** What each data wire carried. */
+  wires?: LogicWireRead[]
+  /** What nodes could not do that no step says. */
+  issues?: LogicEvalIssue[]
 }
 
 export interface BoardBrokenRef {
@@ -58,14 +62,16 @@ export function dryRunLogicBoard(board: Storyboard, opts: DryRunOptions = {}): D
     const doc = storyboardToLogicGraphDoc(board)
     const res = evaluateLogicBoard(doc, {
       worldId: board.worldId || 'world_preview',
+      boardId: board.id,
       activeMapRef: opts.activeMapRef ?? '@active',
       triggererId: opts.triggererId ?? 'entity_triggerer',
       sourceId: 'trigger_zone_preview',
       position: opts.position ?? [12, 8],
       signal: board.trigger?.signals?.[0] ?? '',
-      maxSteps: opts.maxSteps ?? 64,
+      ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}),
       boards: (id) => opts.boards?.find((b) => b.id === id) ?? null,
-      services: mock.services
+      services: mock.services,
+      log: mock.log
     })
     const finalFlags: Record<string, boolean> = {}
     const finalVars: Record<string, string> = {}
@@ -77,9 +83,11 @@ export function dryRunLogicBoard(board: Storyboard, opts: DryRunOptions = {}): D
       steps: res.steps,
       visitedNodes: res.visitedNodes,
       visitedEdges: res.visitedEdges,
+      wires: res.wires,
       finalFlags,
       finalVars,
-      stoppedReason: res.stoppedReason === 'step-limit' ? 'cycle-guard' : res.stoppedReason
+      stoppedReason: res.stoppedReason === 'step-limit' ? 'cycle-guard' : res.stoppedReason,
+      issues: res.issues.filter((i) => !res.steps.some((s) => s.summary.includes(i.message)))
     }
   }
 

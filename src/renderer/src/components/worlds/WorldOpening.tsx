@@ -211,7 +211,7 @@ export function WorldOpening({ world }: Props) {
               <WorldMapPick
                 world={world.id}
                 value={launch.startingMap}
-                placeholder="Auto / First map"
+                placeholder="Main map"
                 onChange={(startingMap) => saveLaunch({ startingMap: startingMap || null })}
               />
             </Field>

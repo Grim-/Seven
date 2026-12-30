@@ -35,7 +35,6 @@ const OLD_ACTION_TYPES: Readonly<Record<string, (p: Record<string, unknown>) => 
   recruit_party: (p) => [{ type: 'world.recruit', sheet: String(p.sheet ?? '') }],
   reset_spawner: (p) => [{ type: 'world.resetSpawner', spawner: String(p.spawnerId ?? '') }],
   roll_loot_table: (p) => [{ type: 'world.rollLoot', table: String(p.tableId ?? '') }],
-  script_call: (p) => [{ type: 'world.runScript', script: String(p.scriptId ?? '') }],
   set_flag: (p) => [{ type: 'world.setFlag', flag: String(p.flag ?? ''), value: p.operation === 'clear' ? '' : String(p.value ?? 'true'), scope: 'world' }],
   spawn_creature: (p) => [{ type: 'world.spawn', creature: String(p.creatureTemplate ?? ''), faction: String(p.factionId ?? '') }],
   start_combat: () => [{ type: 'world.startCombat', creature: '' }]

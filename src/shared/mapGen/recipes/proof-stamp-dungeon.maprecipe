@@ -8,14 +8,31 @@ size = 64
 seed = stamp-dungeon-7
 description = Place Stamp puts a silhouette onto a dungeon as Lava, and gives the placed silhouette as its own output, reused here to heat the cells under it. Wire an Image’s Color → A into Stamp to stamp a picture instead.
 
+[properties]
+biome = biome(value=stone_dungeon) name="Dungeon Biome" section="World" exposed=true
+stamp_tile = tile(value=lava) name="Stamp" section="Stamp" exposed=true
+stamp_size = vec2(value=[22, 22], span={ min: 4, max: 128, step: 1 }) name="Stamp Size" section="Stamp" hint="Width and height in tiles" exposed=true
+stamp_place = vec2(value=[0, 0], span={ min: -256, max: 256, step: 1 }) name="Stamp Position" section="Stamp" hint="Tiles right and down from the middle" exposed=true
+roughness = vec2(value=[0.2, 0.45], span={ min: 0, max: 1, step: 0.05 }) name="Rough Edges" section="Stamp" hint="Low and high: 0 is smooth" exposed=true
+
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_tile = value_tile property=stamp_tile at=-260,280
+p_size = value_vec2 property=stamp_size at=-260,380
+p_place = value_vec2 property=stamp_place at=-260,480
+p_rough = value_vec2 property=roughness at=-260,580
 n_root = root(size=[64, 64]) at=60,180
-n_dungeon = dungeon_standard(biome=stone_dungeon) at=340,180
-n_shape = stamp_circular(size=[22, 22]) at=340,520
-n_place = stamp_apply(fill=lava) at=640,260
+n_dungeon = dungeon_standard at=340,180
+n_shape = stamp_circular at=340,520
+n_place = stamp_apply at=640,260
 n_out = map_output(layerName="Lava Stamp") at=940,260
 
 [wires]
+p_biome.value -> n_dungeon.biome
+p_tile.value -> n_place.fill
+p_size.value -> n_shape.size
+p_place.value -> n_place.offset
+p_rough.value -> n_shape.roughness
 n_root.out -> n_dungeon.in
 n_dungeon.dungeon -> n_place.base
 n_shape.mask -> n_place.mask

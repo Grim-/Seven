@@ -34,9 +34,9 @@ export class CorridorCarverNode extends MapNodeDef {
       group: 'Corridors'
     }
   ]
-  /** Widening reaches as far as its widest Widen, and smoothing one cell more. */
+  /** Widening reaches as far as its widest Widen, and smoothing one cell more; both are measured as it runs when Widen is wired. */
   reach(params: Record<string, unknown>, wired: (port: string) => boolean): number {
-    return reachOf(params, wired, this.extraWidth) + 1
+    return wired(this.extraWidth.id) ? 0 : reachOf(params, wired, this.extraWidth) + 1
   }
   readonly passes = measuredReach('extraWidth', (largest) => largest + 1, (io) => this.evaluate(io))
 

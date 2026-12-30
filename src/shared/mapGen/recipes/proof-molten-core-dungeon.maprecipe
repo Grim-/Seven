@@ -8,21 +8,45 @@ size = 64
 seed = molten-core-dungeon-7
 description = Rooms are split between Ice Cave and Lava Cave while a centered radial gradient sets Temperature: outer rooms freeze, the core runs hot, and a circular Lava stamp cracks the stone around it.
 
+[properties]
+biome = biome(value=stone_dungeon) name="Corridors" section="Biomes" hint="The Biome of everything that is not a room" exposed=true
+rooms_a = biome(value=ice_cave) name="Rooms" section="Biomes" exposed=true
+rooms_b = biome(value=lava_cave) name="Other Rooms" section="Biomes" exposed=true
+cold = float(value=0.45, span={ min: 0, max: 1, step: 0.01 }) name="Cold" section="Biomes" hint="Higher leaves less of the middle warm" exposed=true
+core_tile = tile(value=lava) name="Core" section="Core" exposed=true
+core_size = vec2(value=[14, 14], span={ min: 4, max: 128, step: 1 }) name="Core Size" section="Core" hint="Width and height in tiles" exposed=true
+crack_tile = tile(value=cracked_earth) name="Cracked Ring" section="Core" exposed=true
+crack_width = int(value=2, span={ min: 1, max: 12, step: 1 }) name="Ring Width" section="Core" hint="In tiles" exposed=true
+
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_roomsA = value_biome property=rooms_a at=-260,280
+p_roomsB = value_biome property=rooms_b at=-260,380
+p_core = value_tile property=core_tile at=-260,480
+p_coreSize = value_vec2 property=core_size at=-260,580
+p_crack = value_tile property=crack_tile at=-260,680
+p_crackWidth = value_int property=crack_width at=-260,780
 n_root = root(size=[64, 64]) at=60,180
-n_dungeon = dungeon_standard(biome=stone_dungeon) at=340,180
-n_rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) inputs=[b] at=640,420
+n_dungeon = dungeon_standard at=340,180
+n_rooms = randomize_biome(chance=1) inputs=[b] at=640,420
 n_radial = gradient_radial(center=[0.5, 0.5], radius=0.45) at=640,700
-n_chill = value_float(value=0.45) at=640,940
+n_chill = value_float property=cold at=640,940
 n_heatField = math_subtract at=940,760
-n_circle = stamp_circular(size=[14, 14]) at=1240,520
-n_pit = stamp_apply(fill=lava) at=1540,180
-n_grow = shape_grow(radius=[2, 2]) at=1540,520
+n_circle = stamp_circular at=1240,520
+n_pit = stamp_apply at=1540,180
+n_grow = shape_grow at=1540,520
 n_ring = math_subtract at=1840,520
-n_crack = fill_map(fill=cracked_earth) at=2140,180
+n_crack = fill_map at=2140,180
 n_out = map_output(layerName="Molten Core") at=2440,180
 
 [wires]
+p_biome.value -> n_dungeon.biome
+p_roomsA.value -> n_rooms.a
+p_roomsB.value -> n_rooms.b
+p_core.value -> n_pit.fill
+p_coreSize.value -> n_circle.size
+p_crack.value -> n_crack.fill
+p_crackWidth.value -> n_grow.radius
 n_root.out -> n_dungeon.in
 n_dungeon.dungeon.rooms -> n_rooms.shapes
 n_dungeon.dungeon -> n_pit.base

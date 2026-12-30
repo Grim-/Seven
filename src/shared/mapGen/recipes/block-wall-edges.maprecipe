@@ -1,0 +1,54 @@
+[meta]
+id = builtin:block:wall-edges
+name = Wall the Edges
+tags = block, change, border
+category = Building Blocks
+order = 227
+size = 96
+seed = block-wall-edges
+description = Closes the map you give it in with a border of one Tile, so nobody walks off the edge: cliffs, deep forest, a cave wall. Everything inside stays as it is.
+
+[properties]
+tile = tile(value=rock) name="Tile" section="Border" exposed=true
+thickness = float(value=0.05, span={ min: 0, max: 0.4, step: 0.01 }) name="Thickness" section="Border" hint="Its share of the map" exposed=true
+roughness = float(value=0.06, span={ min: 0, max: 0.3, step: 0.01 }) name="Rough Inside" section="Border" hint="How far it reaches in, as a share of the map: 0 is straight" exposed=true
+
+[nodes]
+p_tile = value_tile property=tile at=-260,180
+p_thick = value_unit property=thickness at=-260,280
+p_rough = value_unit property=roughness at=-260,380
+n_map = map_in at=60,180
+n_x = gradient_linear(angle=0) at=60,420
+n_y = gradient_linear(angle=90) at=60,640
+n_half = value_float(value=0.5) at=60,860
+n_offX = math_difference at=340,420
+n_offY = math_difference at=340,640
+n_out1 = math_max at=620,420
+n_noise = noise_mask at=340,860
+n_even = remap at=620,860
+n_bumps = math_multiply at=900,860
+n_reach = math_add at=900,640
+n_far = math_add at=1180,420
+n_at = math_step(edge=0.5) at=1460,420
+n_fill = fill_map at=1460,180
+n_out = map_output(layerName=Border, goBetween=true) at=1760,180
+
+[wires]
+n_x.out -> n_offX.a
+n_half.value -> n_offX.b
+n_y.out -> n_offY.a
+n_half.value -> n_offY.b
+n_offX.out -> n_out1.a
+n_offY.out -> n_out1.b
+n_noise.noise -> n_even.in
+n_even.out -> n_bumps.a
+p_rough.value -> n_bumps.b
+p_thick.value -> n_reach.a
+n_bumps.out -> n_reach.b
+n_out1.out -> n_far.a
+n_reach.out -> n_far.b
+n_far.out -> n_at.in
+n_map.out -> n_fill.in
+n_at.out -> n_fill.mask
+p_tile.value -> n_fill.fill
+n_fill.out -> n_out.map

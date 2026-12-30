@@ -2,12 +2,13 @@ import { referenceHref, referencePattern } from '@shared/text'
 import { showName } from '@shared/ids'
 import { Chip } from './References'
 import { memo, useMemo, type ReactNode } from 'react'
-import { Check, X } from 'lucide-react'
+import { Check, MessageSquareQuote, X } from 'lucide-react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { openSevenLink } from '../../lib/links'
 import { Drawing, LibraryImage } from './Drawing'
 import { CodeBlock, Diagram } from './Code'
+import { splitAsideSegments } from './asideParse'
 import { cn } from '../../lib/cn'
 
 function isPictureBlock(node: unknown): boolean {
@@ -95,7 +96,19 @@ function keepSeven(url: string): string {
   return url.startsWith('seven:') ? url : defaultUrlTransform(url)
 }
 
-export const Markdown = memo(function Markdown({ text, onPage, onEntry, onLines, className }: { text: string; onPage?: (ref: string) => void; onEntry?: (kind: string, ref: string) => boolean; onLines?: LineEdit; className?: string }) {
+export function AsideCallout({ children }: { children: ReactNode }) {
+  return (
+    <aside className="my-1.5 flex items-start gap-2.5 border border-line/50 border-l-2 border-l-accent bg-accent/[0.06] px-3.5 py-2 text-ink/90">
+      <MessageSquareQuote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+      <div className="min-w-0 flex-1">
+        <div className="mb-0.5 font-label text-[9.5px] font-semibold caps-16 text-accent-soft">Aside</div>
+        <div className="italic leading-relaxed text-dim [&_.prose-seven]:text-[0.94em] [&_.prose-seven_p:last-child]:mb-0">{children}</div>
+      </div>
+    </aside>
+  )
+}
+
+const MarkdownCore = memo(function MarkdownCore({ text, onPage, onEntry, onLines, className }: { text: string; onPage?: (ref: string) => void; onEntry?: (kind: string, ref: string) => boolean; onLines?: LineEdit; className?: string }) {
   const source = useMemo(() => text.replace(referencePattern(), (_m, lead: string, kind: string, ref: string, _action: string | undefined, part: string | undefined) => `${lead}[${showName(ref.replace(/^"|"$/g, '')).replace(/[[\]]/g, '')}](${referenceHref(kind, ref)} "@${kind}${part ? `#${part}` : ''}")`), [text])
   return (
     <div className={cn('prose-seven', className)}>
@@ -156,6 +169,38 @@ export const Markdown = memo(function Markdown({ text, onPage, onEntry, onLines,
       >
         {source}
       </ReactMarkdown>
+    </div>
+  )
+})
+
+export const Markdown = memo(function Markdown({
+  text,
+  onPage,
+  onEntry,
+  onLines,
+  className
+}: {
+  text: string
+  onPage?: (ref: string) => void
+  onEntry?: (kind: string, ref: string) => boolean
+  onLines?: LineEdit
+  className?: string
+}) {
+  const segments = useMemo(() => splitAsideSegments(text), [text])
+  if (segments.length === 1 && segments[0].kind === 'text') {
+    return <MarkdownCore text={text} onPage={onPage} onEntry={onEntry} onLines={onLines} className={className} />
+  }
+  return (
+    <div className={cn('flex flex-col', className)}>
+      {segments.map((seg, i) =>
+        seg.kind === 'aside' ? (
+          <AsideCallout key={i}>
+            <MarkdownCore text={seg.text} onPage={onPage} onEntry={onEntry} />
+          </AsideCallout>
+        ) : (
+          <MarkdownCore key={i} text={seg.text} onPage={onPage} onEntry={onEntry} />
+        )
+      )}
     </div>
   )
 })

@@ -6,19 +6,31 @@ category = Proof
 order = 102
 size = 64
 seed = biome-into-tile-7
-description = A Biome wired into a Tile port gives its main Tile (Tundra â†’ Snow). Sample Biome gives the Tile a Biome would put on each cell of a map. Where Tundra would lay plain snow, Apply Mask puts Lava.
+description = A Biome wired into a Tile port gives its main Tile (Tundra → Snow). Sample Biome gives the Tile a Biome would put on each cell of a map. Where Tundra would lay plain snow, Apply Mask puts Lava.
+
+[properties]
+biome = biome(value=temperate) name="Island Biome" section="World" exposed=true
+sampled = biome(value=tundra) name="Sampled Biome" section="World" hint="Where it would lay its main Tile, the new Tile goes" exposed=true
+tile = tile(value=lava) name="New Tile" section="World" exposed=true
+peak_height = vec2(value=[18, 28], span={ min: 6, max: 32, step: 1 }) name="Peak Height" section="World" hint="Low and high" exposed=true
 
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_tile = value_tile property=tile at=-260,280
+p_peak = value_vec2 property=peak_height at=-260,380
 n_root = root(size=[64, 64]) at=60,180
-n_land = shaper_stamped(biome=temperate) at=340,180
+n_land = shaper_stamped at=340,180
 n_elev = elevation_pass at=640,180
-n_tundra = value_biome(value=tundra) at=640,520
+n_tundra = value_biome property=sampled at=640,520
 n_sample = sample_biome at=940,360
 n_snow = select_tile at=1240,360
-n_lava = fill_map(fill=lava) at=1540,180
+n_lava = fill_map at=1540,180
 n_out = map_output(layerName="Biome Into Tile") at=1840,180
 
 [wires]
+p_biome.value -> n_land.biome
+p_peak.value -> n_elev.peakHeight
+p_tile.value -> n_lava.fill
 n_root.out -> n_land.in
 n_land.terrain -> n_elev.terrain
 n_elev.terrain -> n_sample.map

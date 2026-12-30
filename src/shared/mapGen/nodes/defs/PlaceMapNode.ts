@@ -12,8 +12,8 @@ export class PlaceMapNode extends MapNodeDef {
   readonly description = 'Puts one map onto another at a position and scale: its channels and Biomes replace the base’s wherever it has a Biome or Tile (or where Mask is on).'
   readonly inputs: readonly MapInputSpec[] = [
     new MapPort('base', 'Base', { hint: 'Map to place onto' }),
-    new MapPort('piece', 'Piece', { hint: 'Map to place' }),
-    new FloatPort('mask', 'Mask', { hint: 'Piece cells to place', optional: true }),
+    new MapPort('piece', 'Piece', { hint: 'Map to place', ownSize: true }),
+    new FloatPort('mask', 'Mask', { hint: 'Piece cells to place', optional: true, ownSize: true }),
     new Vec2Port('offset', 'Position', { default: [0, 0], span: { min: -256, max: 256, step: 1 }, hint: 'X, Y in tiles' }),
     new FloatPort('scale', 'Scale', { hint: 'Piece size ×', default: 1, span: { min: 0.25, max: 4, step: 0.05 } }),
     new BoolPort('center', 'Center', { default: true })

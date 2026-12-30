@@ -1,5 +1,6 @@
 import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue } from '../../../../../graphTypes'
+import { tell } from '../../parts'
 import { numOf, strOf } from '../../read'
 
 class FactionShiftNode extends LogicNodeDef {
@@ -9,8 +10,9 @@ class FactionShiftNode extends LogicNodeDef {
   readonly subgroupId = 'factions'
   readonly icon = 'Crown'
   readonly tone = 'ok' as const
-  readonly description = 'Adjust Faction power, diplomatic stance, or post a notice to the World Board.'
+  readonly description = 'Changes a Faction’s power and how it feels about everyone it has no other feelings for, and can post a notice on the World Board.'
   readonly order = 621
+  readonly pieces = ['world.updateFaction']
   readonly inputs = [
     execIn(),
     dataIn('faction', 'Faction', 'faction'),
@@ -25,15 +27,9 @@ class FactionShiftNode extends LogicNodeDef {
   readonly outputs = [execOut()]
 
   execute(io: LogicNodeIO): void {
-    io.note(
-      io.env.services.factionShift(
-        strOf(io.input('faction')),
-        numOf(io.input('powerDelta'), 0),
-        strOf(io.input('stance')),
-        strOf(io.input('notice'))
-      ),
-      'pass'
-    )
+    const faction = strOf(io.input('faction'))
+    if (!faction) io.issue(`${this.label} has no Faction picked`)
+    else tell(io, io.env.services.factionShift(faction, numOf(io.input('powerDelta'), 0), strOf(io.input('stance')), strOf(io.input('notice')).trim()))
     io.fire('next')
   }
 }

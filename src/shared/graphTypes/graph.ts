@@ -1,5 +1,6 @@
 import type { NodeDef, PortSpec } from '../extensions/nodes/nodeDef'
 import type { ExtensionParamField } from '../extensions/paramSchema'
+import type { ParamSpec } from '../game/core/params'
 import type { GraphEnv, GridSize } from './evaluate'
 import type { MapGraphEnv } from './mapGraphKind'
 import type { PortType } from './types'
@@ -40,6 +41,15 @@ export interface MapInputSpec extends PortSpec {
   control?: boolean
   /** Takes only a wire, never an inline value: a per-cell override, where one number for every cell means nothing. */
   wireOnly?: boolean
+  /**
+   * Takes a thing at its own size for the node to put somewhere (a stamp, a map piece): given as it is. Any other input
+   * given a grid of its own reads it over the map, from the map's top-left cell.
+   */
+  ownSize?: boolean
+  /** Its text is the name of a flag on the World Save: what a graph holds here is offered wherever its flags are picked. */
+  flagKey?: boolean
+  /** Edited on the node in this game param's own editor, in place of its type's control. */
+  setting?: ParamSpec
   span?: { min: number; max: number; step?: number }
   /** Heading the input is listed under on the node; on a node with many settings, the tab. */
   section?: string
@@ -255,12 +265,15 @@ export const exposedPortId = (nodeId: string, portId: string) => `${nodeId}/${po
 
 const stringList = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [])
 
+/** The ids of the extra inputs a node instance added. */
+export const addedInputs = (params: Record<string, unknown>): string[] => stringList(params[ADDED_INPUTS_KEY])
+
 /** A node instance's inputs for its settings: fixed, configured, then added ones. */
 export function nodeInputs(def: GraphNodeSpec, params: Record<string, unknown>): MapInputSpec[] {
   const fixed = [...def.inputs, ...(def.inputsFor?.(params) ?? [])]
   if (!def.variadic) return fixed
   const { port, label } = def.variadic
-  return [...fixed, ...stringList(params[ADDED_INPUTS_KEY]).map((id, i) => ({ ...port, id, label: label(fixed.length + i, i) }))]
+  return [...fixed, ...addedInputs(params).map((id, i) => ({ ...port, id, label: label(fixed.length + i, i) }))]
 }
 
 /** A node instance's outputs for its settings. */

@@ -1,4 +1,5 @@
 import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
+import { tell } from '../../parts'
 import { strOf } from '../../read'
 
 class LogAlmanacNode extends LogicNodeDef {
@@ -10,6 +11,7 @@ class LogAlmanacNode extends LogicNodeDef {
   readonly tone = 'ok' as const
   readonly description = 'Record a permanent entry in the World Almanac & Chronicle.'
   readonly order = 623
+  readonly pieces = ['world.logAlmanac']
   readonly inputs = [
     execIn(),
     dataIn('text', 'Entry Text', 'string', { default: { kind: 'string', value: '' } })
@@ -17,7 +19,7 @@ class LogAlmanacNode extends LogicNodeDef {
   readonly outputs = [execOut()]
 
   execute(io: LogicNodeIO): void {
-    io.note(io.env.services.logAlmanac(strOf(io.input('text'))), 'pass')
+    tell(io, io.env.services.logAlmanac(strOf(io.input('text')).trim()))
     io.fire('next')
   }
 }

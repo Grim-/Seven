@@ -1,7 +1,9 @@
-import type { EffectTargetRef } from '@shared/effects'
+import { thingIdOf, type EffectTargetRef } from '@shared/effects'
 import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
 import { isLogicBoard, type Storyboard, type StoryboardBinding } from '@shared/game/storyboards'
+import type { StoryboardRunState } from '@shared/game/storyboards/run'
 import { engine } from '../../../lib/ipc'
+import { logicRunReport } from '../../../lib/logicRun'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
 import { usePlayMode } from '../state/playModeStore'
@@ -15,6 +17,20 @@ export interface PlayStoryboardRunOpts {
   linkPath?: string[]
   caster?: EffectTargetRef | null
   onSaveInline?: (next: Storyboard) => void
+}
+
+/** Shows a run the engine has started: plays what it asked for, and opens the Stage when it waits for the player. */
+export async function showPlayRun(run: StoryboardRunState, { world, title, binding, onSaveInline }: Pick<PlayStoryboardRunOpts, 'world' | 'title' | 'binding' | 'onSaveInline'>): Promise<void> {
+  await playRunCues(run, { world, title })
+  if (run.status !== 'waiting') {
+    const lines = run.chronicle.filter(Boolean)
+    if (lines.length) toast.info(title, lines.join(' · '))
+    return
+  }
+  const playMode = usePlayMode.getState()
+  const opts = { run: { id: run.id, saveId: run.saveId }, initialVars: binding.subInputs ?? null }
+  if (binding.storyboardId) playMode.enterStoryboard(binding.storyboardId, opts)
+  else playMode.enterInlineStoryboard(run.board, { ...opts, onSaveBoard: onSaveInline })
 }
 
 /**
@@ -44,10 +60,11 @@ export async function runPlayStoryboard(opts: PlayStoryboardRunOpts): Promise<bo
         board: resolvedBoard,
         ...(binding.propertyOverrides ? { propertyOverrides: binding.propertyOverrides } : {}),
         triggererId: actorSheet ?? undefined,
-        sourceId: caster && 'placed' in caster ? caster.placed?.id : undefined
+        ...(caster ? { sourceId: thingIdOf(caster) } : {})
       })
-      const lines = res.appliedLog.filter(Boolean)
-      if (lines.length) toast.info(resolvedBoard.title || title, lines.slice(0, 3).join(' · '))
+      const { lines, trouble } = logicRunReport(res)
+      const told = [...trouble, ...(res.appliedLog.length ? lines : [])]
+      if (told.length) toast.info(resolvedBoard.title || title, told.slice(0, 3).join(' · '))
       return true
     }
 
@@ -65,23 +82,7 @@ export async function runPlayStoryboard(opts: PlayStoryboardRunOpts): Promise<bo
       initialVars: binding.subInputs ?? null,
       adopt: true
     })
-    await playRunCues(outcome.run, { world, title })
-    if (outcome.run.status !== 'waiting') {
-      const lines = outcome.run.chronicle.filter(Boolean)
-      if (lines.length) toast.info(title, lines.join(' · '))
-      return true
-    }
-    const playMode = usePlayMode.getState()
-    const run = { id: outcome.run.id, saveId: outcome.run.saveId }
-    if (binding.storyboardId) {
-      playMode.enterStoryboard(binding.storyboardId, { run, initialVars: binding.subInputs ?? null })
-    } else {
-      playMode.enterInlineStoryboard(outcome.run.board, {
-        run,
-        initialVars: binding.subInputs ?? null,
-        onSaveBoard: onSaveInline
-      })
-    }
+    await showPlayRun(outcome.run, { world, title, binding, onSaveInline })
     return true
   } catch (err) {
     failed(`Could not run ${title}`)(err)

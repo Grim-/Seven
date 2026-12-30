@@ -11,6 +11,8 @@ export interface PortOptions {
   common?: boolean
   optional?: boolean
   wireOnly?: boolean
+  /** Takes a thing at its own size, given as it is (`MapInputSpec.ownSize`). */
+  ownSize?: boolean
   control?: boolean
   tone?: PortTone
   removable?: boolean
@@ -31,6 +33,7 @@ export abstract class NodePort implements MapInputSpec, MapOutputSpec {
   readonly common?: boolean
   readonly optional?: boolean
   readonly wireOnly?: boolean
+  readonly ownSize?: boolean
   readonly control?: boolean
   readonly tone?: PortTone
   readonly removable?: boolean
@@ -50,6 +53,7 @@ export abstract class NodePort implements MapInputSpec, MapOutputSpec {
     if (opts.common !== undefined) this.common = opts.common
     if (opts.optional !== undefined) this.optional = opts.optional
     if (opts.wireOnly !== undefined) this.wireOnly = opts.wireOnly
+    if (opts.ownSize !== undefined) this.ownSize = opts.ownSize
     if (opts.control !== undefined) this.control = opts.control
     if (opts.tone !== undefined) this.tone = opts.tone
     if (opts.removable !== undefined) this.removable = opts.removable

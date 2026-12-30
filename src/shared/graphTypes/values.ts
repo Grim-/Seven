@@ -8,6 +8,8 @@ export interface Grid {
   width: number
   height: number
   values: Float32Array
+  /** Its full size when a Draft run scaled it down (`maxSide`), so preview frames keep the real aspect/dimensions. */
+  full?: { width: number; height: number }
 }
 
 /** One lane of a value: the same number everywhere, or one per cell. */
@@ -92,17 +94,20 @@ export type GraphValue =
   /** Dice roll expression (e.g. `2d6`, `1d8+3`, or flat `10`); rolls to a number when wired into numeric ports. */
   | { kind: 'dice'; formula: string }
   /** Runtime reference to a single game entity (player, NPC, creature, prop, or TriggerZone). */
-  | { kind: 'entity'; id: string; position?: [number, number]; hp?: number; maxHp?: number; name?: string }
+  | { kind: 'entity'; id: string; map?: string; position?: [number, number]; hp?: number; maxHp?: number; name?: string }
   /** Ordered list of entity references (party, radius query, spawned group). */
   | { kind: 'entityList'; ids: string[] }
   /** Typed reference to a Seven domain Kind (`damageType`, `item`, `buff`, `faction`, `mapRef`, `weather`, etc.). */
   | { kind: 'ref'; refType: string; id: string }
   /** Somewhere in a world people can be sent. */
   | { kind: 'destination'; to: DestinationRecord }
+  /** A game setting set on the node in its own editor, as that editor stores it. */
+  | { kind: 'setting'; value: unknown }
 
 export const isGrid = (comp: Comp): comp is Grid => typeof comp !== 'number'
 
-export const gridOf = (width: number, height: number, values: Float32Array): Grid => ({ width, height, values })
+export const gridOf = (width: number, height: number, values: Float32Array, full?: { width: number; height: number }): Grid =>
+  full ? { width, height, values, full } : { width, height, values }
 
 /** A lane over a `width × height` grid: a number everywhere, or a grid laid from the top-left (cells it misses are 0). */
 export function compOver(comp: Comp, width: number, height: number): Float32Array {

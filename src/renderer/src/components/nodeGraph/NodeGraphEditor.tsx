@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ClipboardPaste, Copy, LayoutGrid, Play, Plus, Redo2, SlidersHorizontal, Trash2, Undo2, Unlink, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { useStored } from '../../lib/stored'
 import { openMenu, type MenuItem } from '../ui'
 import { ANY_STATE, registerKeybinds, useKeyActions } from '../../store/keybinds'
 import {
@@ -22,6 +23,7 @@ import {
   autoLayoutGraph,
   bezierWireMidpoint,
   bezierWirePath,
+  DEFAULT_NODE_WIDTH,
   FOLD_DROP_PORT,
   foldRowPoint,
   type GraphLayoutFlow,
@@ -36,7 +38,8 @@ import {
   NODE_PORT_ROW_HEIGHT,
   outputEdgePoint,
   outputPortPoint,
-  outputRows
+  portAndStepRows,
+  wireDistance
 } from './layout'
 import { GraphPortLegend } from './GraphPortLegend'
 import { NodeSpawnMenu, type QuickSpawnMenuState } from './NodeSpawnMenu'
@@ -44,12 +47,24 @@ import { arrangeOrderedPortTargets, nextOrderedStepSpawnPoint, reorderPortEdges 
 import { OrderedStepRow } from './OrderedStepRow'
 import { formatPortTooltip, PortLabel } from './PortLabel'
 import { PortSocket } from './PortSocket'
-import type { GraphCanvasDrop, GraphEdgeItem, GraphNodeItem, GraphNodeTemplate, GraphPort, GraphPortTone } from './types'
+import type { GraphCanvasDrop, GraphEdgeItem, GraphNodeItem, GraphNodeTemplate, GraphPort, GraphPortTone, GraphWiring } from './types'
 import { NodeSettingTabs } from './NodeSettingTabs'
 import type { GraphClipboardProps } from './useGraphClipboardProps'
 
-import type { GraphNodeSpec } from '@shared/graphTypes'
+import type { GraphNodeSpec, GraphRunView } from '@shared/graphTypes'
+import { GraphRunBadge, GraphRunWireText } from './run/GraphRunMarks'
 import { TONE_BORDER, TONE_COLOR as TONE_STROKE } from './portTones'
+
+/** How near a wire the middle of a dragged node must be to go on it. */
+const WIRE_DROP_REACH = 40
+
+/** The wire a dragged node would go in the middle of, and the ports it would use. */
+interface WireDrop {
+  edgeId: string
+  nodeId: string
+  inPort: string
+  outPort: string
+}
 
 interface WireDraft {
   fromNodeId: string
@@ -75,6 +90,11 @@ export interface NodeGraphEditorProps<TData = unknown> {
   canConnect?: (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => boolean
   /** Optional plain-English conversion note shown while hovering a compatible target socket that converts types. */
   describeConnection?: (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => string | null
+  /**
+   * Wiring by port type: the add-node list shows only nodes a wire fits, and a node dropped on a wire goes in the middle
+   * of it. Without it every node is listed and dropping one on a wire only moves it.
+   */
+  wiring?: GraphWiring
   onDisconnect: (edgeId: string) => void
   /** Spawn a new node; optionally returns the newly created node ID so wire-drop spawning can auto-connect immediately! */
   onAddNode: (kind: string, at: Point2D, autoConnectFrom?: { fromNodeId: string; fromPort: string }, params?: Record<string, unknown>) => string | void
@@ -140,6 +160,10 @@ export interface NodeGraphEditorProps<TData = unknown> {
   legendDefs?: readonly GraphNodeSpec[]
   toolbarExtra?: ReactNode
   canvasOverlayExtra?: ReactNode
+  /** A run to show on the board (`graphRunView`): what it went through is lit, the rest dimmed, wires say what they carried. */
+  run?: GraphRunView | null
+  /** Brings a node into the middle of the view, each time a new object is given. */
+  reveal?: { nodeId: string } | null
   /** Undo / redo (Ctrl+Z / Ctrl+Y, toolbar): every node editor has one (`useUndoableState` or `useCommandHistory`). */
   history: CanvasHistory
   className?: string
@@ -187,6 +211,7 @@ function NodeGraphEditorInner<TData>({
   onConnect,
   canConnect,
   describeConnection,
+  wiring,
   onDisconnect,
   onAddNode,
   drops,
@@ -224,6 +249,8 @@ function NodeGraphEditorInner<TData>({
   legendDefs,
   toolbarExtra,
   canvasOverlayExtra,
+  run,
+  reveal,
   history,
   className
 }: NodeGraphEditorProps<TData> & { store: ReturnType<typeof createCanvasStore> }) {
@@ -234,6 +261,10 @@ function NodeGraphEditorInner<TData>({
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null)
   const [hoveredTarget, setHoveredTarget] = useState<{ nodeId: string; portId?: string } | null>(null)
   const [spawnMenu, setSpawnMenu] = useState<QuickSpawnMenuState | null>(null)
+  const [showAllNodes, setShowAllNodes] = useStored(`seven.graph.${editorId}.showAllNodes`, false)
+  const [wireDrop, setWireDrop] = useState<WireDrop | null>(null)
+  /** Whether the dragged node can go on each wire it has come near, kept for the length of the drag. */
+  const dropPorts = useRef(new Map<string, { inPort: string; outPort: string } | null>())
   const cursorRef = useRef<{ x: number; y: number } | null>(null)
   const [selectionCount, setSelectionCount] = useState(0)
   const stageWrapRef = useRef<HTMLDivElement>(null)
@@ -338,8 +369,57 @@ function NodeGraphEditorInner<TData>({
   const contentBounds = useMemo(() => graphContentBounds(nodes, edges), [nodes, edges])
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes])
 
+  const findNodeRef = useRef((_id: string): GraphNodeItem<TData> | undefined => undefined)
+  findNodeRef.current = (id) => nodeMap.get(id)
+  useEffect(() => {
+    const node = reveal && findNodeRef.current(reveal.nodeId)
+    const stage = stageWrapRef.current
+    if (!node || !stage) return
+    const { zoom } = store.getState().camera
+    store.getState().setCamera({
+      x: stage.clientWidth / 2 - (node.x + measureNodeWidth(node) / 2) * zoom,
+      y: stage.clientHeight / 2 - (node.y + measureNodeHeight(node, []) / 2) * zoom
+    })
+  }, [reveal, store])
+
   const offsetOf = (id: string): Point2D =>
     dragDelta && dragDelta.ids.has(id) ? { x: dragDelta.dx, y: dragDelta.dy } : { x: 0, y: 0 }
+
+  /** Both ends of a drawn wire; null when one of its nodes is gone. */
+  const wireEnds = (edge: GraphEdgeItem): [Point2D, Point2D] | null => {
+    const fromNode = nodeMap.get(edge.fromNodeId)
+    const toNode = nodeMap.get(edge.toNodeId)
+    return fromNode && toNode ? [outputEdgePoint(fromNode, edge, edges), inputPortPoint(toNode, { x: 0, y: 0 }, edge.toPort, edges)] : null
+  }
+
+  /** The nearest wire a dragged node can go in the middle of: only for one node, with no wires of its own. */
+  const wireDropAt = (ids: readonly string[], delta: Point2D): WireDrop | null => {
+    const node = ids.length === 1 ? nodeMap.get(ids[0]) : undefined
+    if (!wiring || !node || edges.some((e) => e.fromNodeId === node.id || e.toNodeId === node.id)) return null
+    const middle = { x: node.x + delta.x + measureNodeWidth(node) / 2, y: node.y + delta.y + measureNodeHeight(node, edges) / 2 }
+    const near = edges
+      .flatMap((edge) => {
+        const ends = wireEnds(edge)
+        const distance = ends ? wireDistance(...ends, middle, WIRE_DROP_REACH) : Infinity
+        return distance <= WIRE_DROP_REACH ? [{ edgeId: edge.id, distance }] : []
+      })
+      .sort((a, b) => a.distance - b.distance)
+    for (const { edgeId } of near) {
+      let ports = dropPorts.current.get(edgeId)
+      if (ports === undefined) {
+        ports = wiring.insertPorts(edgeId, node.id)
+        dropPorts.current.set(edgeId, ports)
+      }
+      if (ports) return { edgeId, nodeId: node.id, ...ports }
+    }
+    return null
+  }
+
+  const endNodeDrag = () => {
+    setDragDelta(null)
+    setWireDrop(null)
+    dropPorts.current.clear()
+  }
 
   // Live wire dragging from output port socket to any node input socket (or empty canvas -> Searchable Spawn & Connect!)
   const startWireDrag = (
@@ -388,7 +468,7 @@ function NodeGraphEditorInner<TData>({
         const overCard =
           wPt.x >= candidate.x - 10 && wPt.x <= candidate.x + cw && wPt.y >= candidate.y - 6 && wPt.y <= candidate.y + measureNodeHeight(candidate, edges)
         // 0. The fold row: pick one of the folded inputs this wire can feed
-        if (foldOffers && overCard && Math.abs(wPt.y - foldRowPoint(candidate).y) <= NODE_PORT_ROW_HEIGHT / 2) {
+        if (foldOffers && overCard && Math.abs(wPt.y - foldRowPoint(candidate, { x: 0, y: 0 }, edges).y) <= NODE_PORT_ROW_HEIGHT / 2) {
           return { nodeId: candidate.id, portId: FOLD_DROP_PORT }
         }
         // Pure source nodes (`inputs: []` and no `headerInput`) accept no incoming wires
@@ -406,7 +486,7 @@ function NodeGraphEditorInner<TData>({
           } else {
             // 1. Direct socket proximity match on any named input channel
             for (const inPort of viableInputs) {
-              const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, inPort.id)
+              const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, inPort.id, edges)
               if (Math.hypot(wPt.x - inPt.x, wPt.y - inPt.y) <= 24) {
                 return { nodeId: candidate.id, portId: inPort.id }
               }
@@ -420,7 +500,7 @@ function NodeGraphEditorInner<TData>({
               let bestPort = viableInputs[0].id
               let bestDy = Infinity
               for (const inPort of viableInputs) {
-                const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, inPort.id)
+                const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, inPort.id, edges)
                 const dy = Math.abs(wPt.y - inPt.y)
                 if (dy < bestDy) {
                   bestDy = dy
@@ -438,7 +518,7 @@ function NodeGraphEditorInner<TData>({
 
         const w = measureNodeWidth(candidate)
         const h = measureNodeHeight(candidate, edges)
-        const inPt = inputPortPoint(candidate)
+        const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, undefined, edges)
         const nearSocket = Math.hypot(wPt.x - inPt.x, wPt.y - inPt.y) <= 28
         const insideCard =
           wPt.x >= candidate.x - 10 && wPt.x <= candidate.x + w && wPt.y >= candidate.y - 6 && wPt.y <= candidate.y + h
@@ -531,7 +611,7 @@ function NodeGraphEditorInner<TData>({
         if (candidate.id === node.id) continue
         const cw = measureNodeWidth(candidate)
         const ch = measureNodeHeight(candidate, edges)
-        const inPt = inputPortPoint(candidate)
+        const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, undefined, edges)
         const nearSocket = Math.hypot(wPt.x - inPt.x, wPt.y - inPt.y) <= 28
         const insideCard =
           wPt.x >= candidate.x - 10 && wPt.x <= candidate.x + cw && wPt.y >= candidate.y - 6 && wPt.y <= candidate.y + ch
@@ -804,6 +884,27 @@ function NodeGraphEditorInner<TData>({
     })
   }
 
+  /** Lists the nodes that can go in the middle of a wire, at its middle. */
+  const openInsertMenu = (edgeId: string) => {
+    const edge = edges.find((e) => e.id === edgeId)
+    const ends = edge && wireEnds(edge)
+    if (!ends) return
+    const { x, y, zoom } = store.getState().camera
+    const middle = bezierWireMidpoint(...ends)
+    setSpawnMenu({
+      screenX: middle.x * zoom + x,
+      screenY: middle.y * zoom + y,
+      worldPt: { x: Math.round(middle.x - DEFAULT_NODE_WIDTH / 2), y: Math.round(middle.y - NODE_HEADER_HEIGHT) },
+      betweenEdgeId: edgeId
+    })
+  }
+
+  const spawnOffer = useMemo(() => {
+    if (!spawnMenu || !wiring) return null
+    if (spawnMenu.betweenEdgeId) return wiring.offerBetween(spawnMenu.betweenEdgeId)
+    return spawnMenu.connectFrom ? wiring.offerFrom(spawnMenu.connectFrom.nodeId, spawnMenu.connectFrom.portId) : null
+  }, [spawnMenu, wiring])
+
   const openAddMenuNearToolbar = () => {
     const cam = store.getState().camera
     const rect = stageWrapRef.current?.getBoundingClientRect()
@@ -869,11 +970,18 @@ function NodeGraphEditorInner<TData>({
           onDragPreview={(ids, delta) => {
             if (spawnMenu) setSpawnMenu(null)
             setDragDelta({ ids: new Set(ids), dx: delta.x, dy: delta.y })
+            setWireDrop(wireDropAt(ids, delta))
           }}
-          onAbortDrag={() => setDragDelta(null)}
+          onAbortDrag={endNodeDrag}
           onCommitDrag={(ids, delta) => {
-            setDragDelta(null)
+            const drop = wireDropAt(ids, delta)
+            endNodeDrag()
             if (Math.abs(delta.x) < 1 && Math.abs(delta.y) < 1) return
+            const dropped = drop && nodeMap.get(drop.nodeId)
+            if (wiring && dropped) {
+              wiring.insertNode(drop.edgeId, dropped.id, { x: dropped.x + delta.x, y: dropped.y + delta.y })
+              return
+            }
             const next: Record<string, Point2D> = {}
             for (const id of ids) {
               const n = nodeMap.get(id)
@@ -883,7 +991,7 @@ function NodeGraphEditorInner<TData>({
           }}
           overlay={
             <>
-              <div data-canvas-ui data-slate-avoid="top" className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
+              <div data-canvas-ui className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={openAddMenuNearToolbar}
@@ -940,6 +1048,17 @@ function NodeGraphEditorInner<TData>({
                     {selectionCount} selected
                   </span>
                 )}
+                {selectedEdgeId && wiring && (
+                  <button
+                    type="button"
+                    onClick={() => openInsertMenu(selectedEdgeId)}
+                    title="Add a node in the middle of this wire (or drag a loose node onto it)"
+                    className="shell-slate flex h-8 items-center gap-1.5 border-l-2 border-l-accent px-2.5 font-ui text-[11.5px] font-semibold text-ink hover:text-accent cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-accent" />
+                    Insert Node
+                  </button>
+                )}
                 {selectedEdgeId && (
                   <button
                     type="button"
@@ -955,7 +1074,7 @@ function NodeGraphEditorInner<TData>({
                 )}
                 {toolbarExtra}
               </div>
-              <div data-canvas-ui data-slate-avoid="bottom" className="pointer-events-auto absolute bottom-3 left-3 z-10 flex phone:hidden">
+              <div data-canvas-ui className="pointer-events-auto absolute bottom-3 left-3 z-10 flex phone:hidden">
                 <GraphPortLegend defs={legendDefs} nodes={nodes} className="shell-slate px-2.5 py-1 shadow-md" />
               </div>
               {canvasOverlayExtra}
@@ -967,6 +1086,7 @@ function NodeGraphEditorInner<TData>({
             edges={edges}
             entryNodeId={entryNodeId}
             nodeMap={nodeMap}
+            run={run ?? null}
             offsetOf={offsetOf}
             selectedEdgeId={selectedEdgeId}
             hoveredEdgeId={hoveredEdgeId}
@@ -982,6 +1102,7 @@ function NodeGraphEditorInner<TData>({
             }}
             hoveredTarget={hoveredTarget}
             wireDraft={wireDraft}
+            wireDrop={wireDrop}
             canConnect={canConnect}
             describeConnection={describeConnection}
             onStartWire={startWireDrag}
@@ -1014,6 +1135,9 @@ function NodeGraphEditorInner<TData>({
             state={spawnMenu}
             stageRef={stageWrapRef}
             templates={templates}
+            offer={spawnOffer}
+            showAll={showAllNodes}
+            onShowAll={spawnOffer && !spawnMenu.betweenEdgeId ? setShowAllNodes : undefined}
             onDisconnectExisting={
               spawnMenu.connectFrom?.existingEdgeId
                 ? () => {
@@ -1030,7 +1154,13 @@ function NodeGraphEditorInner<TData>({
                   }
                 : undefined
             }
-            onPick={({ kind, params }) => {
+            onPick={(template) => {
+              const { kind, params } = template
+              if (spawnMenu.betweenEdgeId) {
+                wiring?.addBetween(spawnMenu.betweenEdgeId, template, spawnMenu.worldPt)
+                setSpawnMenu(null)
+                return
+              }
               if (spawnMenu.addDynamicFrom && onAddDynamicOutput) {
                 onAddDynamicOutput(spawnMenu.addDynamicFrom.nodeId, { kind, at: spawnMenu.worldPt })
                 setSpawnMenu(null)
@@ -1055,6 +1185,7 @@ function NodeGraphCanvasLayers<TData>({
   edges,
   entryNodeId,
   nodeMap,
+  run,
   offsetOf,
   selectedEdgeId,
   hoveredEdgeId,
@@ -1063,6 +1194,7 @@ function NodeGraphCanvasLayers<TData>({
   onDisconnectEdge,
   hoveredTarget,
   wireDraft,
+  wireDrop,
   canConnect,
   describeConnection,
   onStartWire,
@@ -1091,6 +1223,7 @@ function NodeGraphCanvasLayers<TData>({
   edges: readonly GraphEdgeItem[]
   entryNodeId?: string
   nodeMap: Map<string, GraphNodeItem<TData>>
+  run: GraphRunView | null
   offsetOf: (id: string) => Point2D
   selectedEdgeId: string | null
   hoveredEdgeId: string | null
@@ -1099,6 +1232,7 @@ function NodeGraphCanvasLayers<TData>({
   onDisconnectEdge: (id: string) => void
   hoveredTarget: { nodeId: string; portId?: string } | null
   wireDraft: WireDraft | null
+  wireDrop: WireDrop | null
   canConnect?: (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => boolean
   describeConnection?: (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => string | null
   onStartWire: (e: React.PointerEvent, node: GraphNodeItem<TData>, portId: string, tone: GraphPortTone) => void
@@ -1239,16 +1373,20 @@ function NodeGraphCanvasLayers<TData>({
           if (!fromNode || !toNode) return null
           const portSpec = fromNode.outputs.find((p) => p.id === edge.fromPort)
           const fromPt = outputEdgePoint(fromNode, edge, edges, offsetOf(fromNode.id))
-          const toPt = inputPortPoint(toNode, offsetOf(toNode.id), edge.toPort)
+          const toPt = inputPortPoint(toNode, offsetOf(toNode.id), edge.toPort, edges)
           const d = bezierWirePath(fromPt, toPt)
           const mid = bezierWireMidpoint(fromPt, toPt)
           const isSelected = selectedEdgeId === edge.id
           const isHovered = hoveredEdgeId === edge.id
-          const stroke = isSelected
-            ? 'var(--color-accent)'
-            : isHovered
-              ? 'var(--color-alert)'
-              : TONE_STROKE[portSpec?.tone ?? 'default']
+          const takesNode = wireDrop?.edgeId === edge.id
+          const stroke = takesNode
+            ? 'var(--color-ok)'
+            : isSelected
+              ? 'var(--color-accent)'
+              : isHovered
+                ? 'var(--color-alert)'
+                : TONE_STROKE[portSpec?.tone ?? 'default']
+          const ran = run?.wires.has(edge.id) ?? false
           return (
             <g
               key={edge.id}
@@ -1288,11 +1426,12 @@ function NodeGraphCanvasLayers<TData>({
                 d={d}
                 fill="none"
                 stroke={stroke}
-                strokeWidth={isSelected || isHovered ? 3.2 : 2.2}
+                strokeWidth={takesNode ? 5 : isSelected || isHovered ? 3.2 : 2.2}
                 strokeLinecap="round"
-                opacity={isSelected || isHovered ? 1 : 0.85}
+                opacity={takesNode || isSelected || isHovered || ran ? 1 : run ? 0.18 : 0.85}
               />
-              <circle cx={toPt.x} cy={toPt.y} r={3.5} fill={stroke} />
+              {ran && <path d={d} fill="none" stroke="var(--color-ink)" strokeWidth={4} strokeLinecap="round" className="graph-run-flow" />}
+              <circle cx={toPt.x} cy={toPt.y} r={3.5} fill={stroke} opacity={run && !ran ? 0.18 : 1} />
 
               {/* Midpoint quick-cut × badge shown on wire hover or selection */}
               {(isHovered || isSelected) && (
@@ -1326,6 +1465,17 @@ function NodeGraphCanvasLayers<TData>({
         )}
       </svg>
 
+      {/* What each wire carried in the run being shown */}
+      {run &&
+        edges.map((edge) => {
+          const went = run.wires.get(edge.id)
+          const fromNode = nodeMap.get(edge.fromNodeId)
+          const toNode = nodeMap.get(edge.toNodeId)
+          if (!went || !fromNode || !toNode) return null
+          const at = bezierWireMidpoint(outputEdgePoint(fromNode, edge, edges, offsetOf(fromNode.id)), inputPortPoint(toNode, offsetOf(toNode.id), edge.toPort, edges))
+          return <GraphRunWireText key={edge.id} went={went} at={at} full={hoveredEdgeId === edge.id || selectedEdgeId === edge.id} />
+        })}
+
       {/* Live Wire-Conversion Note Pill */}
       {wireDraft &&
         hoveredTarget &&
@@ -1355,13 +1505,14 @@ function NodeGraphCanvasLayers<TData>({
         const isSelected = selectedSet.has(node.id)
         const isDropTarget = hoveredTarget?.nodeId === node.id
         const isEntry = node.isEntry || node.id === entryNodeId
+        const went = run?.nodes.get(node.id)
         const incoming = incomingEdgesMap.get(node.id) ?? []
         const namedInputs = node.inputs
         const wireableInputs = namedInputs?.filter((p) => p.wireable !== false) ?? []
         const hasNamedInputs = wireableInputs.length > 0
         const hasHeaderInput = namedInputs === undefined || Boolean(node.headerInput)
-        const leftRows = inputRows(node)
-        const rightRows = outputRows(node, edges).filter((r) => r.kind !== 'addOutput')
+        const leftRows = inputRows(node, edges)
+        const rightRows = portAndStepRows(node, edges)
         const portRow = new Map(leftRows.flatMap((r, i) => (r.kind === 'port' ? [[r.port.id, i] as const] : [])))
         const outPortRow = new Map(rightRows.flatMap((r, i) => (r.kind === 'port' ? [[r.port.id, i] as const] : [])))
         const rowCount = node.collapsed ? 0 : Math.max(leftRows.length, rightRows.length)
@@ -1388,6 +1539,8 @@ function NodeGraphCanvasLayers<TData>({
               className={cn(
                 'shell-slate flex h-full w-full flex-col border-l-[3px] shadow-xl transition-shadow',
                 TONE_BORDER[node.accentTone ?? 'default'],
+                run && !went && !isSelected && 'opacity-35',
+                went && (went.status === 'fail' ? 'ring-1 ring-alert' : 'ring-1 ring-ok/60'),
                 isSelected && 'ring-2 ring-accent shadow-2xl',
                 isDropTarget && 'ring-2 ring-ok'
               )}
@@ -1421,6 +1574,7 @@ function NodeGraphCanvasLayers<TData>({
                   <span className="truncate font-display text-[12.5px] font-bold text-ink">{node.title}</span>
                 </div>
                 <div className="pointer-events-auto flex shrink-0 items-center gap-1">
+                  {went && <GraphRunBadge went={went} />}
                   {node.badge && (
                     <span className="font-data text-[9.5px] font-bold text-dim">{node.badge}</span>
                   )}
@@ -1561,7 +1715,7 @@ function NodeGraphCanvasLayers<TData>({
                           <span className="truncate font-ui text-[10px] font-semibold">{node.addInputLabel}</span>
                         </button>
                       ) : left?.kind === 'fold' && onToggleFold ? (
-                        <div className="flex min-w-0 items-center gap-1.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
                           <button
                             type="button"
                             data-canvas-ui
@@ -1746,7 +1900,7 @@ function NodeGraphCanvasLayers<TData>({
                     title={socketTitle}
                     child={port.child}
                     preset={port.preset}
-                    dropHover={isPortHover}
+                    dropHover={isPortHover || (wireDrop?.nodeId === node.id && wireDrop.inPort === port.id)}
                     compatible={Boolean(wireDraft && viable)}
                     dimmed={dimmed}
                     onPointerDown={(e) => {
@@ -1847,6 +2001,7 @@ function NodeGraphCanvasLayers<TData>({
                   top={centerY - 8}
                   title={socketTitle}
                   child={port.child}
+                  dropHover={wireDrop?.nodeId === node.id && wireDrop.outPort === port.id}
                   dimmed={Boolean(wireDraft && wireDraft.fromNodeId !== node.id)}
                   onPointerDown={(e) => onStartWire(e, node, port.id, tone)}
                   onContextMenu={(e) => {

@@ -14,18 +14,21 @@ export type { ConditionKindMeta } from './conditionKinds'
 /** A condition field naming a game definition of this template kind. */
 const named = (templateKind: string, description: string): ParamSpec => ({ kind: 'template', templateKind, default: '', description })
 
+/** A limit that may be left empty. */
+const limit = (label: string, description: string, ends: { min?: number; max?: number } = {}): ParamSpec => ({ kind: 'number', label, default: '', description, ...ends })
+
 const KINDS = [
-  { kind: 'level', label: 'Level', description: 'Character or class minimum/maximum level.' },
-  { kind: 'class', label: 'Has Class', description: 'Requires an owned class (optionally active and minimum level).' },
-  { kind: 'tag', label: 'Has Tag', description: 'Checks entity, active trait, class, or buff tags.' },
-  { kind: 'trait', label: 'Has Trait', description: 'Checks whether a trait is present and active.' },
-  { kind: 'healthPct', label: 'Health %', description: 'Checks current health percentage range.' },
-  { kind: 'stat', label: 'Stat Check', description: 'Compares a stat value against a threshold.' },
-  { kind: 'hasBuff', label: 'Has Buff', description: 'Checks for a buff by template id or tag.' },
-  { kind: 'hasItem', label: 'Has Item', description: 'Checks inventory or equipped gear.' },
-  { kind: 'storyFlag', label: 'Story Flag', description: 'Checks a campaign/story state flag or signal payload key.' },
-  { kind: 'is', label: 'Signal Field', description: 'Checks a signal payload field equality.' },
-  { kind: 'chance', label: 'Chance %', description: 'Deterministic seeded percent chance (0–100).' },
+  { kind: 'level', label: 'Level', description: 'Character or class minimum/maximum level.', icon: 'Award' },
+  { kind: 'class', label: 'Has Class', description: 'Requires an owned class (optionally active and minimum level).', icon: 'Crown' },
+  { kind: 'tag', label: 'Has Tag', description: 'Checks entity, active trait, class, or buff tags.', icon: 'Type' },
+  { kind: 'trait', label: 'Has Trait', description: 'Checks whether a trait is present and active.', icon: 'Sparkles' },
+  { kind: 'healthPct', label: 'Health %', description: 'Checks current health percentage range.', icon: 'Activity' },
+  { kind: 'stat', label: 'Stat Check', description: 'Compares a stat value against a threshold.', icon: 'Activity' },
+  { kind: 'hasBuff', label: 'Has Buff', description: 'Checks for a buff by template id or tag.', icon: 'WandSparkles' },
+  { kind: 'hasItem', label: 'Has Item', description: 'Checks inventory or equipped gear.', icon: 'Boxes' },
+  { kind: 'storyFlag', label: 'Story Flag', description: 'Checks a campaign/story state flag or signal payload key.', icon: 'Variable', asks: 'world' },
+  { kind: 'is', label: 'Signal Field', description: 'Checks a signal payload field equality.', icon: 'CircleQuestionMark', asks: 'signal' },
+  { kind: 'chance', label: 'Chance %', description: 'Deterministic seeded percent chance (0–100).', icon: 'Percent', asks: 'world' },
   { kind: 'all', label: 'All Of', description: 'Nested group where every child condition must pass.' },
   { kind: 'any', label: 'Any Of', description: 'Nested group where at least one child condition passes.' },
   { kind: 'not', label: 'Not', description: 'Inverts a child condition.' }
@@ -35,7 +38,7 @@ export type ConditionKind = (typeof KINDS)[number]['kind']
 export type ConditionGroupKind = 'all' | 'any' | 'not'
 export type ConditionLeafKind = Exclude<ConditionKind, ConditionGroupKind>
 
-const REGISTERED: ConditionKindMeta[] = registeredConditionKinds().map(({ kind, label, description }) => ({ kind, label, description }))
+const REGISTERED: ConditionKindMeta[] = registeredConditionKinds().map(({ kind, label, description, icon, asks }) => ({ kind, label, description, icon, asks }))
 
 export const CONDITION_KINDS: ConditionKindMeta[] = [...KINDS.slice(0, -3), ...REGISTERED, ...KINDS.slice(-3)]
 
@@ -95,7 +98,11 @@ registerCondition('level', (def, ctx) => {
   if (def.min !== undefined && actual < Number(def.min)) return false
   if (def.max !== undefined && actual > Number(def.max)) return false
   return true
-}, { class: named(CLASS_TEMPLATES, 'The class whose level counts (empty: character level).') })
+}, {
+  class: named(CLASS_TEMPLATES, 'The class whose level counts (empty: character level).'),
+  min: limit('at least', 'The lowest level that passes. Empty: no lowest.', { min: 1 }),
+  max: limit('at most', 'The highest level that passes. Empty: no highest.', { min: 1 })
+})
 
 registerCondition('class', (def, ctx) => {
   const id = String(def.id ?? '').trim()
@@ -106,12 +113,16 @@ registerCondition('class', (def, ctx) => {
     minLevel: def.minLevel !== undefined ? Number(def.minLevel) : undefined,
     activeOnly: def.activeOnly !== undefined ? Boolean(def.activeOnly) : false
   })
-}, { id: named(CLASS_TEMPLATES, 'The class.') })
+}, {
+  id: { ...named(CLASS_TEMPLATES, 'The class.'), label: 'class' },
+  minLevel: limit('at least level', 'The lowest level in it that passes. Empty: any.', { min: 1 }),
+  activeOnly: { kind: 'flag', default: true, description: 'Only while the class is active.' }
+})
 
 registerCondition('tag', (def, ctx) => {
   const tag = String(def.tag ?? '').trim()
   return tag ? entityHasTag(ctx.self, tag) : false
-})
+}, { tag: { kind: 'gameTag', default: '', description: 'The tag.' } })
 
 registerCondition('trait', (def, ctx) => {
   const id = String(def.id ?? '').trim()
@@ -120,7 +131,10 @@ registerCondition('trait', (def, ctx) => {
   if (!traits) return false
   const activeOnly = def.activeOnly !== undefined ? Boolean(def.activeOnly) : true
   return activeOnly ? traits.hasActive(id) : traits.has(id)
-}, { id: named(TRAIT_TEMPLATES, 'The trait.') })
+}, {
+  id: { ...named(TRAIT_TEMPLATES, 'The trait.'), label: 'trait' },
+  activeOnly: { kind: 'flag', default: true, description: 'Only while the trait is active.' }
+})
 
 registerCondition('healthPct', (def, ctx) => {
   const health = ctx.self.comp(Body)
@@ -130,6 +144,9 @@ registerCondition('healthPct', (def, ctx) => {
   if (def.min !== undefined && pct < Number(def.min)) return false
   if (def.max !== undefined && pct > Number(def.max)) return false
   return true
+}, {
+  min: limit('at least %', 'The lowest health, out of 100, that passes. Empty: no lowest.', { min: 0, max: 100 }),
+  max: limit('at most %', 'The highest health, out of 100, that passes. Empty: no highest.', { min: 0, max: 100 })
 })
 
 registerCondition('hasBuff', (def, ctx) => {
@@ -138,7 +155,10 @@ registerCondition('hasBuff', (def, ctx) => {
   const id = String(def.id ?? '').trim()
   const tag = String(def.tag ?? '').trim()
   return buffs.matching(id, tag).length > 0
-}, { id: named(BUFF_TEMPLATES, 'The buff.') })
+}, {
+  id: { ...named(BUFF_TEMPLATES, 'The buff. Empty: any with the tag.'), label: 'buff' },
+  tag: { kind: 'gameTag', default: '', description: 'A tag the buff must have. Empty: any.' }
+})
 
 registerCondition('hasItem', (def, ctx) => {
   const id = String(def.id ?? '').trim()
@@ -153,12 +173,19 @@ registerCondition('hasItem', (def, ctx) => {
     const inv = ctx.self.comp(Inventory)
     if (inv) items.push(...inv.items)
   }
-  return items.some((item) => {
+  const fitting = items.filter((item) => {
     const idOk = !id || item.id === id
     const tagOk = !tag || ((item.params.tags as string[] | undefined) ?? []).includes(tag)
     return idOk && tagOk
   })
-}, { id: named(ITEM_TEMPLATES, 'The item.') })
+  const wanted = Number(def.count) || 1
+  return wanted > 1 ? fitting.reduce((sum, item) => sum + item.count, 0) >= wanted : fitting.length > 0
+}, {
+  id: { ...named(ITEM_TEMPLATES, 'The item. Empty: any with the tag.'), label: 'item' },
+  tag: { kind: 'gameTag', default: '', description: 'A tag the item must have. Empty: any.' },
+  equipped: { kind: 'flag', default: false, description: 'Only what is worn or wielded.' },
+  count: limit('at least', 'How many they must have, all stacks together. Empty: one.', { min: 1 })
+})
 
 registerCondition('storyFlag', (def, ctx) => {
   const key = String(def.key ?? '').trim()
@@ -166,6 +193,9 @@ registerCondition('storyFlag', (def, ctx) => {
   const val = ctx.flags?.[key] ?? ctx.payload[key]
   if (def.value !== undefined && def.value !== '') return val === def.value
   return Boolean(val)
+}, {
+  key: { kind: 'text', default: '', description: 'The flag.' },
+  value: { kind: 'text', default: '', description: 'What it must hold. Empty: anything but off.' }
 })
 
 const EXPLAINERS: Record<string, (def: ConditionDef) => string> = {
@@ -197,7 +227,7 @@ const EXPLAINERS: Record<string, (def: ConditionDef) => string> = {
     return parts.join(' ')
   },
   hasBuff: (d) => `Buff ${String(d.id || d.tag || '?')}`,
-  hasItem: (d) => `${d.equipped ? 'Equipped' : 'Carrying'} ${String(d.id || d.tag || 'item')}`,
+  hasItem: (d) => `${d.equipped ? 'Equipped' : 'Carrying'} ${Number(d.count) > 1 ? `${Number(d.count)}× ` : ''}${String(d.id || d.tag || 'item')}`,
   storyFlag: (d) => `Story flag "${String(d.key || '?')}"${d.value !== undefined && d.value !== '' ? ` = ${String(d.value)}` : ''}`,
   is: (d) => `${String(d.field || '?')} == ${String(d.value ?? '')}`,
   chance: (d) => `${Number(d.percent ?? 0)}% chance`,

@@ -1,0 +1,60 @@
+[meta]
+id = builtin:block:edge-tile
+name = Edge a Tile
+tags = block, change, border
+category = Building Blocks
+order = 230
+size = 96
+seed = block-edge-tile
+description = Lays a strip of one Tile around another wherever it is on the map you give it: gravel beside a road, scorched earth round lava, a wall round a floor. Everything else stays as it is.
+
+[properties]
+around = tile(value=dirt) name="Around" section="Tiles" hint="The Tile to put an edge on" exposed=true
+tile = tile(value=gravel) name="Edge" section="Tiles" exposed=true
+width = int(value=1, span={ min: 1, max: 12, step: 1 }) name="Width" section="Edge" hint="In tiles" exposed=true
+cover = float(value=1, span={ min: 0, max: 1, step: 0.05 }) name="How Much" section="Edge" hint="Under 1 leaves gaps" exposed=true
+over_water = bool(value=false) name="Over Water Too" section="Edge" exposed=true
+
+[nodes]
+p_around = value_tile property=around at=-260,180
+p_tile = value_tile property=tile at=-260,280
+p_width = value_int property=width at=-260,380
+p_cover = value_unit property=cover at=-260,480
+p_overWater = value_bool property=over_water at=-260,580
+n_map = map_in at=60,180
+n_found = select_tile(match=tile) at=60,420
+n_wide = shape_grow at=340,420
+n_edge = math_subtract at=620,420
+n_noise = noise_mask(scale=[0.1, 0.18]) at=60,700
+n_even = remap at=340,700
+n_gaps = math_invert at=340,960
+n_at = math_step at=620,700
+n_strip = math_multiply at=900,420
+n_dry = select_tile(match=liquid, invert=true) at=620,960
+n_where = math_max at=900,960
+n_laid = math_multiply at=1180,420
+n_fill = fill_map at=1180,180
+n_out = map_output(layerName="Tile Edge", goBetween=true) at=1460,180
+
+[wires]
+n_map.out.tiles -> n_found.tiles
+p_around.value -> n_found.tile
+n_found.mask -> n_wide.in
+p_width.value -> n_wide.radius
+n_wide.out -> n_edge.a
+n_found.mask -> n_edge.b
+n_noise.noise -> n_even.in
+p_cover.value -> n_gaps.in
+n_even.out -> n_at.in
+n_gaps.out -> n_at.edge
+n_edge.out -> n_strip.a
+n_at.out -> n_strip.b
+n_map.out.tiles -> n_dry.tiles
+n_dry.mask -> n_where.a
+p_overWater.value -> n_where.b
+n_strip.out -> n_laid.a
+n_where.out -> n_laid.b
+n_map.out -> n_fill.in
+n_laid.out -> n_fill.mask
+p_tile.value -> n_fill.fill
+n_fill.out -> n_out.map

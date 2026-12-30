@@ -10,6 +10,9 @@ import type { BlendTable } from '@shared/tilesetBlend'
 /** The pixels a cell gets when a map `width` × `height` is drawn in tiles to fit 384. */
 export const materialCellPx = (width: number, height: number): number => Math.max(2, Math.min(8, Math.floor(384 / Math.max(width, height))))
 
+/** Upper bound for per-tile `ctx.drawImage` blitting in the live preview; larger maps keep the fast color-coded preview so the UI never freezes. */
+const MAX_TILE_PREVIEW_CELLS = 256 * 256
+
 export function drawMaterialTiles(
   canvas: HTMLCanvasElement,
   map: MapValue,
@@ -22,9 +25,12 @@ export function drawMaterialTiles(
   /** Pixels a cell; left out, as many as fit 384. */
   cellPx?: number
 ): string {
+  const { width, height } = map
+  if (width * height > MAX_TILE_PREVIEW_CELLS) {
+    return `${new Set(map.tiles).size} tiles · ${width}×${height} (fast preview)`
+  }
   const ctx = canvas.getContext('2d')
   if (!ctx) return ''
-  const { width, height } = map
   const px = cellPx ?? materialCellPx(width, height)
   canvas.width = width * px
   canvas.height = height * px

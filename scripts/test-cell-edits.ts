@@ -102,26 +102,31 @@ test('cell losses: each world region with removed cells, grouped, others untouch
       { world: 'w2', worldName: 'Two', regionName: named, cellRegions: { a: 'coast' } },
       { world: 'w3', worldName: 'Three', regionName: named }
     ],
-    ['a', 'b']
+    { removed: ['a', 'b'], made: [], keepsOwners: false }
   )
   assert.deepEqual(losses, [
     { world: 'w1', worldName: 'One', region: 'north', regionName: 'NORTH', cells: ['a', 'b'] },
     { world: 'w2', worldName: 'Two', region: 'coast', regionName: 'COAST', cells: ['a'] }
   ])
-  assert.deepEqual(cellLosses([{ world: 'w1', worldName: 'One', regionName: named, cellRegions: { c: 'south' } }], ['a']), [])
+  assert.deepEqual(cellLosses([{ world: 'w1', worldName: 'One', regionName: named, cellRegions: { c: 'south' } }], { removed: ['a'], made: [], keepsOwners: false }), [])
+  const remade = { removed: ['a', 'b'], made: ['p'], keepsOwners: true, parentOf: { p: 'a' } }
+  const left = cellLosses([{ world: 'w1', worldName: 'One', regionName: named, cellRegions: { a: 'north', b: 'islet' } }], remade)
+  assert.deepEqual(left.map((l) => l.region), ['islet'], 'only a region no new cell takes over is lost')
 })
 
-test('regenerate chunks: their cells are remade from fresh ones, the rest keep their ids, regions go', () => {
+test('regenerate chunks: their cells are remade from fresh ones, the rest keep their ids, regions stay in place', () => {
   const fresh = grid([box('p', 0, 0, 25, 50), box('q', 25, 0, 25, 50), box('r', 50, 0, 50, 50), box('s', 0, 50, 50, 50, 'water'), box('t', 50, 50, 50, 50)], 50)
   const edit = regenerateCells(four(50), fresh, ['0,0', '0,1'])
   assert.deepEqual(edit.removed.sort(), ['a', 'c'])
   assert.deepEqual(edit.made.sort(), ['p', 'q', 's'])
   assert.deepEqual(cellsOf(edit.subdivision).map(c => `${c.id}:${c.domain}`).sort(), ['b:land', 'd:land', 'p:land', 'q:land', 's:water'])
   assert.equal(total(edit.subdivision), 10000)
-  assert.deepEqual(carryOwners({ a: 'west', b: 'east' }, edit), { b: 'east' })
+  assert.deepEqual(carryOwners({ a: 'west', b: 'east' }, edit), { b: 'east', p: 'west', q: 'west' })
 })
 
-test('regenerate the whole map takes the fresh cells', () => {
+test('regenerate the whole map takes the fresh cells, each with the region that covered its spot', () => {
   const fresh = grid([box('p', 0, 0, 100, 100)])
   assert.deepEqual(cellsOf(regenerateCells(four(), fresh).subdivision).map(c => c.id), ['p'])
+  const finer = regenerateCells(four(), grid([box('p', 0, 0, 25, 50), box('q', 25, 0, 25, 50), box('r', 50, 0, 50, 50), box('s', 100, 0, 50, 50)]))
+  assert.deepEqual(carryOwners({ a: 'west', b: 'east', c: 'south' }, finer), { p: 'west', q: 'west', r: 'east' }, 'new land (s) has none')
 })

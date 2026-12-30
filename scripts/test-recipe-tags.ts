@@ -27,9 +27,9 @@ const noNodes = new Map()
 
 test('every built-in recipe has tags', () => {
   const registries = [
-    ['logic', logicRecipeRegistry, 13],
+    ['logic', logicRecipeRegistry, 50],
     ['story', storyRecipeRegistry, 6],
-    ['map', mapRecipeRegistry, 36],
+    ['map', mapRecipeRegistry, 73],
     ['vfx', vfxRecipeRegistry, 19]
   ] as const
   for (const [label, registry, count] of registries) {

@@ -1,6 +1,7 @@
 import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { compAt } from '../../../../../graphTypes'
-import { strOf } from '../../read'
+import { FLAG_OF, flagKeyIn, tell } from '../../parts'
+import { entityIdOf, strOf } from '../../read'
 
 class SetFlagNode extends LogicNodeDef {
   readonly id = 'logic_set_flag'
@@ -9,12 +10,14 @@ class SetFlagNode extends LogicNodeDef {
   readonly subgroupId = 'world'
   readonly icon = 'Flag'
   readonly tone = 'ok' as const
-  readonly description = 'Persist a flag or variable on the active World Save.'
+  readonly description = 'Keeps a flag on the World Save, or as the own flag of whatever is wired to On.'
   readonly order = 620
+  readonly pieces = ['world.setFlag']
   readonly inputs = [
     execIn(),
-    dataIn('key', 'Key', 'string', { default: { kind: 'string', value: '' } }),
-    dataIn('value', 'Value', 'string', { default: { kind: 'string', value: 'true' } })
+    flagKeyIn(),
+    dataIn('value', 'Value', 'string', { default: { kind: 'string', value: 'true' } }),
+    FLAG_OF
   ]
   readonly outputs = [execOut()]
 
@@ -40,8 +43,7 @@ class SetFlagNode extends LogicNodeDef {
       else parsed = rawParam
     }
     if (key) {
-      io.env.services.setFlag(key, parsed)
-      io.note(`Set "${key}" = ${String(parsed)}`, 'pass')
+      tell(io, io.env.services.setFlag(key, parsed, entityIdOf(io.input(FLAG_OF.id))))
     } else {
       io.issue('Set Flag has an empty Key')
       io.note('Skipped Set Flag: empty key', 'fail')

@@ -1,22 +1,60 @@
 [meta]
 id = outcome
-name = "World Event / Fallout"
+name = "World Event Fallout"
 tags = world-event, faction, clock, almanac
 category = events
 dmCallable = true
 signals = world_event_resolved
-description = "Shifts faction power, advances the world clock, and logs a lasting Almanac entry."
+description = "What a battle, treaty or disaster leaves behind: one Faction rises, another falls, time passes and the Almanac remembers."
 order = 40
+
+[properties]
+winner = faction name="Faction That Gains" section="Factions" hint="One with Power set; empty: nobody gains" exposed=true
+gain = float(value=10, span={ min: 0, max: 100, step: 1 }) name="Power Gained" section="Factions" hint="Added to its Power" exposed=true
+loser = faction name="Faction That Loses" section="Factions" hint="One with Power set; empty: nobody loses" exposed=true
+loss = float(value=10, span={ min: 0, max: 100, step: 1 }) name="Power Lost" section="Factions" hint="Taken from its Power" exposed=true
+notice = string(value="The balance of power shifts across the region.") name="Notice" section="Factions" hint="Posted on the World Board by the Faction that gains" exposed=true
+minutes = int(value=60, span={ min: 1, max: 10080, step: 5 }) name="Time Passed" section="World" hint="Minutes on the World's clock" exposed=true
+entry = string(value="The world shifts as the event takes effect.") name="Almanac Entry" section="World" hint="Written once it is done" exposed=true
+after_signal = signal(value=world_changed) name="Signal After" section="World" hint="Heard by every board listening for it" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-fac: logic_faction_ref "Target Faction" in:value=wardens
-shift: logic_faction_shift "Shift Faction Power" in:powerDelta=5 in:notice="The balance of power shifts across the region."
-clock: logic_advance_clock "Advance Clock" in:minutes=60
-log: logic_log_almanac "Log World Fallout" in:text="The world shifts as the event takes effect."
+v_winner: logic_faction_ref "Faction That Gains" property=winner
+v_gain: logic_float "Power Gained" property=gain
+v_loser: logic_faction_ref "Faction That Loses" property=loser
+v_loss: logic_float "Power Lost" property=loss
+v_notice: logic_string "Notice" property=notice
+v_minutes: logic_int "Time Passed" property=minutes
+v_entry: logic_string "Almanac Entry" property=entry
+v_signal: logic_signal_ref "Signal After" property=after_signal
+steps: logic_sequence "In Order"
+gains: logic_is_set "Does Anyone Gain?"
+shift: logic_faction_shift "Raise One"
+loses: logic_is_set "Does Anyone Lose?"
+minus: logic_mul "As a Loss" in:b=-1
+fall: logic_faction_shift "Lower the Other"
+clock: logic_advance_clock "Time Passes"
+log: logic_log_almanac "Record It"
+tell: logic_emit_signal "Tell Other Boards"
 
 [edges]
-root.exec -> shift.exec
-fac.value -> shift.faction
-shift.next -> clock.exec
+root.exec -> steps.exec
+steps.then -> gains.exec
+steps.then -> loses.exec
+steps.then -> clock.exec
+v_winner.value -> gains.value
+gains.yes -> shift.exec
+v_winner.value -> shift.faction
+v_gain.value -> shift.powerDelta
+v_notice.value -> shift.notice
+v_loser.value -> loses.value
+loses.yes -> fall.exec
+v_loser.value -> fall.faction
+v_loss.value -> minus.a
+minus.result -> fall.powerDelta
+v_minutes.value -> clock.minutes
 clock.next -> log.exec
+v_entry.value -> log.text
+log.next -> tell.exec
+v_signal.value -> tell.signal

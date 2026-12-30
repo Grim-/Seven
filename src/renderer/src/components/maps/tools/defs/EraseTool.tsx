@@ -1,8 +1,8 @@
 import { ErasePicture } from '../toolPictures'
-import { registerCanvasTool, type ToolKey, type ToolProps } from '../../../canvasEditor/toolRegistry'
+import { registerCanvasTool, type ToolKey, type ToolProps, type ToolSlate } from '../../../canvasEditor/toolRegistry'
 import { PictureStrip } from '../../../canvasEditor/PictureGrid'
 import { TERRAIN_BRUSH } from '../brushes/TerrainBrush'
-import type { MapStudioToolContext } from '../MapStudioTool'
+import type { MapToolContext } from '../MapTool'
 import type { TerrainBrushOptions } from '../terrainBrush'
 import type { ToolPaletteSection } from '../toolPalette'
 import { PaintMapTool } from './PaintTool'
@@ -16,6 +16,7 @@ export class EraseMapTool extends PaintMapTool {
   readonly shortcut = undefined
   readonly description = 'Erase tiles using the active brush shape and size.'
   readonly order = 30
+  readonly optionsSlate: ToolSlate | null = { tag: 'ERASE', storage: 'active-tool', width: 360, corner: 'top-right' }
   readonly erase = true
   readonly otherToolId = 'paint'
   /** Erasing needs nothing held, so right-click has nothing to let go of. */
@@ -26,7 +27,7 @@ export class EraseMapTool extends PaintMapTool {
   }
 
   /** Erasing holds no terrain: only the brush's settings. */
-  options(props: ToolProps<MapStudioToolContext, TerrainBrushOptions>) {
+  options(props: ToolProps<MapToolContext, TerrainBrushOptions>) {
     return <PictureStrip grid={this.optionsSlate !== null}>{TERRAIN_BRUSH.settings(props)}</PictureStrip>
   }
 

@@ -120,9 +120,8 @@ import { mapSpace } from '@shared/mapLayers/completeMap'
 import { ensureDefaultMapTileset } from './maps/defaultTileset'
 import { discoverEditorExtensions, installEditorExtension } from './extensions/discover'
 import { maps } from './maps/store'
-import { applyGraph, applyMapGraph, changedChunks, dropChange, undoChange } from './mapGraphs/applyGraph'
+import { applyGraph, applyMapGraph, dropChange, undoChange } from './mapGraphs/applyGraph'
 import { checkedMapRef } from '@shared/mapGen/mapRef'
-import { checkedWant } from './maps/chunkFiles'
 import { checkedKeys } from './maps/overviews'
 import { mapSpawns, mapWithPlace } from './maps/usage'
 import { rollDecision, rollFor } from './actions'
@@ -219,7 +218,8 @@ import { resolveTokens } from './worlds/tokenSources'
 import { spawnCreature, updateCreature } from './worlds/creatures'
 import { reportStranded, standAtArrival } from './worlds/arrivals'
 import { wakeMapSpawners } from './worlds/spawners'
-import { blueprintSources, searchBlueprints, spawnBlueprint } from './worlds/blueprints'
+import { blueprintSources, searchBlueprints } from './worlds/bestiaries'
+import { spawnBlueprint } from './worlds/blueprints'
 import { saveInPlay } from './worlds/playLayer'
 import { addPartyMember, adoptOldPlay, bring, copyWorldSave, createNewWorldSave, removePartyMember, removeSave, removeWorldSaves, setParty, takeOut, travel } from './worlds/party'
 import { factions } from './factions/store'
@@ -229,6 +229,7 @@ import { cleanHold } from '@shared/characterHold'
 import { splitKnowledgeRef } from '@shared/worldKnowledge'
 import { mapObjectsStore } from './mapObjects/store'
 import { runEffects } from './effects/run'
+import './worlds/leaving/people'
 import { lootTablesStore } from './lootTables/store'
 import { snapshotAlmanac, snapshotAlmanacsForWorld } from './almanac/snapshot'
 import { almanacs } from './almanac/store'
@@ -243,6 +244,7 @@ import './present/widget'
 import './library/partWidget'
 import { ifMissing, noteFailure, report, reportError, setProblemSink } from './util/report'
 import { engineWork, setWorkSink } from './util/work'
+import { setPlaySink } from './worlds/playScreen'
 import { engineBakeBatch, setEngineBakeBatch } from './maps/bakeBatch'
 import { forgetMachineFacts, machineFacts } from './machineFacts'
 import { BenchRunner } from './bench/run'
@@ -276,6 +278,7 @@ function emit<K extends keyof Events>(event: K, payload: Events[K]): void {
 
 setProblemSink((problem) => emit('engine.problem', problem))
 setWorkSink((items) => emit('work.changed', [...items]))
+setPlaySink(emit)
 process.on('unhandledRejection', (err) => reportError('error', 'engine', err))
 process.on('uncaughtException', (err) => {
   reportError('error', 'engine', err, 'The engine hit an error it could not recover from and is restarting')
@@ -890,6 +893,7 @@ const handlers: Handlers = {
     throw new Error(`Unknown world preset: ${String(preset)}`)
   },
   'worlds.rename': ({ id, name }) => worlds.rename(id, name),
+  'worlds.duplicate': ({ id, name }) => worlds.duplicate(id, name),
   'worlds.setPlayer': ({ id, sheet }) => worlds.setPlayer(id, sheet),
   'worlds.addCharacter': ({ id, sheet, map }) => placeCharacter(id, sheet, map),
   'worlds.removeCharacter': ({ sheet }) => removeCharacter(sheet),
@@ -913,6 +917,7 @@ const handlers: Handlers = {
   'conversions.run': ({ ids, choices }) => runConversions(ids, choices ?? {}),
   'worlds.setTags': ({ id, tags }) => worlds.setTags(id, tags),
   'worlds.setLaunch': ({ id, launch }) => worlds.setLaunch(id, launch),
+  'worlds.setMainMap': ({ id, map }) => worlds.setMainMap(id, String(map)),
   'worlds.setKnowledgeCues': ({ id, on }) => worlds.setKnowledgeCues(id, on),
   'actions.roll': ({ action, character, pick, world, deck }) => {
     const clean = cleanAction(action)
@@ -978,7 +983,7 @@ const handlers: Handlers = {
   'maps.create': ({ name, init }) => maps.create(name, init),
   'maps.remove': ({ id }) => maps.remove(id),
   'maps.previewCells': async ({ map, file }) => worlds.previewCells(file ? await previewImport(file, map) : map),
-  'maps.cellLosses': ({ map, removed }) => worlds.cellLosses(map, removed),
+  'maps.cellLosses': ({ map, change }) => worlds.cellLosses(map, change),
   'maps.setBakeBatch': ({ batch }) => setEngineBakeBatch(batch),
   'maps.outline': ({ id }) => maps.outline(id),
   'maps.made': ({ id, layer, area }) => plainMadeWindow(storedMadeWindow({ kind: 'blueprint', map: String(id) }, String(layer), checkedArea(area))),
@@ -991,11 +996,11 @@ const handlers: Handlers = {
     return outline ? chunkedTerrainShares(mapSpace(outline.map, String(layer)), terrainSource(), { keys: (stored) => outline.layers[stored]?.chunks ?? [], read: (want) => maps.chunks(id, want) }) : null
   },
   'maps.chunks': ({ id, want }) => maps.chunks(id, want),
+  'maps.chunkPictures': ({ id, want }) => maps.chunkPictures(id, want),
   'maps.overview': ({ id, layer, level, keys }) => maps.overview(id, String(layer), level, checkedKeys(keys)),
   'maps.applyGraph': (req) => applyGraph({ ...req, target: checkedMapRef(req.target) }),
   'maps.undoChange': ({ target, id }) => undoChange(checkedMapRef(target), String(id)),
   'maps.dropChange': ({ id }) => dropChange(String(id)),
-  'maps.changedChunks': ({ id, want }) => changedChunks(String(id), checkedWant(want)),
   'maps.saveParts': ({ edit }) => {
     const map = maps.saveParts(edit)
     return { map, versions: writtenVersions(maps.chunkDir(map.id), edit.parts) }
@@ -1019,6 +1024,7 @@ const handlers: Handlers = {
   'worlds.mapMade': ({ id, map, layer, area }) => plainMadeWindow(storedMadeWindow({ kind: 'world', world: String(id), map: String(map) }, String(layer), checkedArea(area))),
   'worlds.mapOutlines': ({ id }) => worlds.mapOutlines(id),
   'worlds.mapChunks': ({ id, map, want }) => worlds.mapChunks(id, map, want),
+  'worlds.mapChunkPictures': ({ id, map, want }) => worlds.mapPictures(id, map, want),
   'worlds.mapOverview': ({ id, map, layer, level, keys }) => worlds.mapOverview(id, map, String(layer), level, checkedKeys(keys)),
   'worlds.addMap': ({ id, template, name }) => addWorldMap(id, String(template), name ? String(name) : null),
   'maps.brings': ({ id }) => mapsBrought(String(id)),
@@ -1056,14 +1062,7 @@ const handlers: Handlers = {
   'storyboards.createStarter': (req) => storyboards.createStarter(req.world, req.title, req.starter, req),
   'storyboards.delete': ({ world, id }) => storyboards.remove(world, id),
   'storyboards.markCompleted': ({ world, id }) => storyboards.markCompleted(world, id),
-  'logicBoards.runLive': (req) =>
-    runLogicBoardLive({
-      ...req,
-      onPlayVfx: (ev) => emit('play.vfx', ev),
-      onInvokeStoryboard: (ev) => emit('play.storyboard', ev),
-      onOpenShop: (ev) => emit('play.shop', ev),
-      onOpenRest: (ev) => emit('play.rest', ev)
-    }),
+  'logicBoards.runLive': (req) => runLogicBoardLive(req),
   'storyboards.rollCheck': (req) => rollStoryScrollCheck(req),
   'storyboards.runs.start': (req) => storyboardRunApi.start(req),
   'storyboards.runs.get': (req) => storyboardRunApi.get(req),
@@ -1809,6 +1808,8 @@ const handlers: Handlers = {
   'dashboards.reorder': ({ ids }) => data.dashboards.reorder(ids),
   'widgets.add': ({ dashboardId, title, source, view, options }) => data.dashboards.addWidget(dashboardId, { title, source, view, options }).dashboard,
   'widgets.create': ({ dashboardId, kind }) => data.dashboards.createWidget(dashboardId, kind),
+  'widgets.check': ({ title, source, view, options }) => data.dashboards.checkWidget({ title, source, view, options }),
+  'widgets.make': ({ kind }) => data.dashboards.makeWidget(kind),
   'widgets.info': () => widgetInfo(),
   'widgets.update': ({ dashboardId, widgetId, ...patch }) => data.dashboards.updateWidget(dashboardId, widgetId, patch).dashboard,
   'widgets.remove': ({ dashboardId, widgetId }) => data.dashboards.removeWidget(dashboardId, widgetId),

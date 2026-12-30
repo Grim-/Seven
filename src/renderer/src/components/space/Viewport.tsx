@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import type { Bounds, Point, Size } from '@shared/shapes'
 import { useViewPlace } from '../../lib/viewPlace'
 import { cn } from '../../lib/cn'
+import { frameDraws } from '../../game/map/FrameDraws'
+import { PAN_HOLD_KEY, useKeyHeld } from '../../store/keybinds'
 import { ZoomControls } from './ZoomControls'
 import { ViewArea, ViewZoom } from './viewZoom'
 import { ViewCamera, type View } from './ViewCamera'
-import { easeOut, fitScale, fitView, heldInEdge, panSpeed, pinchedView, pinchOf, viewBetween, withinZoom } from './viewMotion'
+import { easeOut, fitScale, fitView, heldInEdge, panSpeed, pinchedView, pinchOf, viewBetween, withinZoom, ZoomMotion, zoomOutgrown } from './viewMotion'
 
 /** A move of a viewport's camera (see `focus`). */
 export interface ViewFocus {
@@ -37,6 +39,7 @@ interface Props {
   onBoxSelect?: (from: Point, to: Point, add: boolean) => void
   /** A plain drag on an empty spot draws the selection box; otherwise only Shift-drag does. */
   dragSelects?: boolean
+  /** Told the zoom once it rests, never while it moves, so what it draws again never holds a zoom up. */
   onZoom?: (scale: number) => void
   children: ReactNode
   className?: string
@@ -62,13 +65,27 @@ const DOUBLE_CLICK_ZOOM = 2
 /** The limits and edge of a viewport with no camera of its own. */
 const PLAIN_CAMERA = new ViewCamera()
 
+/** Quarter-screen stepped `ViewArea` key so `Viewport` commits React state only when crossing a step boundary. */
+function stepAreaKey(view: View | null, frame: Size | null): string {
+  if (!view || !frame) return ''
+  const step = Math.max(frame.w, frame.h) / 4 / 2 ** Math.floor(Math.log2(view.scale))
+  if (!step) return ''
+  const left = Math.floor(-view.x / view.scale / step) * step
+  const top = Math.floor(-view.y / view.scale / step) * step
+  const across = Math.ceil(frame.w / view.scale / step + 1) * step
+  const down = Math.ceil(frame.h / view.scale / step + 1) * step
+  return `${step}|${left}|${top}|${across}|${down}`
+}
+
 /**
  * Pans (drag empty space, the middle button, or two fingers) and zooms (wheel or pinch, toward the pointer) what it
- * holds. A let-go pan carries on a little; a jump (`focus`, the camera) eases there. Its camera sets how far it zooms
- * and whether the edge of what it shows holds the view back.
+ * holds. Every motion moves `.space-content` directly, once a display frame, with `viewRef` as where it is now; what is
+ * drawn in it is only rendered again when the view reaches a new part of the map, the zoom has outgrown the one it was
+ * drawn for (`zoomOutgrown`), or the motion rests.
  */
 export function Viewport({ bounds, subject, place, controls = true, still = false, focus = null, camera, zoomOnDoubleClick = false, onBlank, onBlankMenu, onBoxSelect, dragSelects = false, onZoom, children, className }: Props) {
   const box = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const [frame, setFrame] = useState<Size | null>(null)
   const frameRef = useRef(frame)
   frameRef.current = frame
@@ -78,29 +95,158 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
   const fitted = useRef({ subject, bounds })
   if (subject === undefined || subject !== fitted.current.subject) fitted.current = { subject, bounds }
   const steer = camera ?? PLAIN_CAMERA
+  const steerRef = useRef(steer)
+  steerRef.current = steer
+  const boundsRef = useRef(bounds)
+  boundsRef.current = bounds
+  const motionToken = useRef({})
+  const movingRef = useRef(false)
+  const setMoving = (active: boolean) => {
+    if (movingRef.current === active) return
+    movingRef.current = active
+    steerRef.current.setMoving(active)
+    if (active) frameDraws.pauseBackground(motionToken.current)
+    else {
+      frameDraws.resumeBackground(motionToken.current)
+      tellZoom()
+    }
+  }
+  useEffect(
+    () => () => {
+      if (movingRef.current) {
+        movingRef.current = false
+        steerRef.current.setMoving(false)
+        frameDraws.resumeBackground(motionToken.current)
+      }
+    },
+    []
+  )
+
   /** `next` zoomed out no further than the camera lets it: a fitted view of something big, or one kept from before. */
   const notTooFar = (next: View, f: Size): View =>
     withinZoom(next, { min: steer.limits(fitView(bounds, f), f).min, max: Number.POSITIVE_INFINITY }, { x: f.w / 2, y: f.h / 2 })
   const fit = frame ? notTooFar(fitView(fitted.current.bounds, frame), frame) : null
-  const view = moved && frame ? notTooFar(moved, frame) : (moved ?? fit)
-  const viewRef = useRef(view)
+  const lastFocusSeq = useRef<number>(0)
+
+  /** Computes the target view for `focus` synchronously so initial mount snaps before `areaReady` latches. */
+  const resolveFocusView = (target: ViewFocus, f: Size, current: View | null): View => {
+    if (target.view) return target.view
+    const cur = current ?? fitView(bounds, f)
+    const minComfortable = fit ? fit.scale * 1.15 : 1
+    const nextScale = target.size ? fitScale(target.size, f) : Math.max(cur.scale, minComfortable)
+    const raw = { scale: nextScale, x: f.w / 2 - target.at.x * nextScale, y: f.h / 2 - target.at.y * nextScale }
+    const zoomed = withinZoom(raw, steer.limits(fitView(bounds, f), f), { x: f.w / 2, y: f.h / 2 })
+    return steer.holdsEdge ? heldInEdge(zoomed, f, bounds, false) : zoomed
+  }
+
+  // If mounting with an initial `focus` before any user move, snap immediately on the first measured frame so
+  // `MapLoadGate` sees the true landing viewport on Frame 1 (never a transient `fit` view followed by a 320ms fly).
+  const initialFocusView =
+    frame && focus && lastFocusSeq.current === 0 && !moved ? resolveFocusView(focus, frame, fit) : null
+
+  const committedView = initialFocusView ?? (moved && frame ? notTooFar(moved, frame) : (moved ?? fit))
+  // While the view moves, `liveRef` holds exactly where it is, so any render meanwhile (a box select, the parent's)
+  // writes that rather than snapping back to `moved`.
+  const liveRef = useRef<View | null>(null)
+  const view = liveRef.current ?? committedView
+  const viewRef = useRef<View | null>(view)
   viewRef.current = view
+  const committedAreaKeyRef = useRef<string>(stepAreaKey(committedView, frame))
+  committedAreaKeyRef.current = stepAreaKey(committedView, frame)
+  /** The scale what is shown was last drawn for. */
+  const drawnScaleRef = useRef(1)
+  drawnScaleRef.current = committedView?.scale ?? 1
+
   const panned = useRef(false)
   const boxing = useRef<{ start: { x: number; y: number }; id: number; add: boolean } | null>(null)
   const pointers = useRef(new Map<number, Point>())
   const pinch = useRef<{ start: { gap: number; mid: Point }; origin: View } | null>(null)
   const [band, setBand] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null)
-  const scale = view?.scale ?? 1
+  const panHeldRef = useKeyHeld(PAN_HOLD_KEY, (held) => {
+    if (box.current && !still) box.current.style.cursor = held ? 'grab' : ''
+  })
+  const scale = committedView?.scale ?? 1
+  const onZoomRef = useRef(onZoom)
+  onZoomRef.current = onZoom
 
+  // `onZoom` hears the zoom a frame after it rests, once for each zoom it rests at.
+  const zoomTold = useRef<{ frame: number | null; scale: number | null }>({ frame: null, scale: null })
+  const tellZoom = () => {
+    const told = zoomTold.current
+    if (told.frame !== null) cancelAnimationFrame(told.frame)
+    told.frame = requestAnimationFrame(() => {
+      told.frame = null
+      const now = viewRef.current?.scale ?? 1
+      if (movingRef.current || now === told.scale) return
+      told.scale = now
+      onZoomRef.current?.(now)
+    })
+  }
   useEffect(() => {
-    onZoom?.(scale)
+    if (!movingRef.current) tellZoom()
   }, [scale])
+  useEffect(
+    () => () => {
+      if (zoomTold.current.frame !== null) cancelAnimationFrame(zoomTold.current.frame)
+      zoomTold.current.frame = null
+    },
+    []
+  )
 
   useEffect(() => {
     if (place && saved && !moved) setMoved(saved)
   }, [saved])
 
+  // Apply the initial snapped focus into React state immediately in layout before `useEffect` (`MapAreaReadyReporter`).
+  useLayoutEffect(() => {
+    if (!initialFocusView || !focus) return
+    lastFocusSeq.current = focus.seq
+    setMoved(initialFocusView)
+  }, [initialFocusView, focus])
+
+  // Synchronously paint live transform onto `.space-content` after any React commit.
+  useLayoutEffect(() => {
+    const el = contentRef.current
+    const v = viewRef.current
+    if (!el || !v) return
+    el.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.scale})`
+  })
+
+  /** Moves what is shown to `v` at once, and has it drawn again only when it shows a new part or its zoom has outgrown what was drawn. */
+  const moveTo = (v: View) => {
+    liveRef.current = v
+    viewRef.current = v
+    const el = contentRef.current
+    if (el) el.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.scale})`
+    steerRef.current.report()
+    const areaKey = stepAreaKey(v, frameRef.current)
+    if (areaKey === committedAreaKeyRef.current && !zoomOutgrown(drawnScaleRef.current, v.scale)) return
+    committedAreaKeyRef.current = areaKey
+    drawnScaleRef.current = v.scale
+    setMoved(v)
+  }
+
+  // A hand's moves, however many the frame brings, move the view once a frame.
+  const pendingRaf = useRef<number | null>(null)
+  const cancelPendingFrame = () => {
+    if (pendingRaf.current === null) return
+    cancelAnimationFrame(pendingRaf.current)
+    pendingRaf.current = null
+  }
+  useEffect(() => () => cancelPendingFrame(), [])
+  const moveSoon = (next: View) => {
+    liveRef.current = next
+    viewRef.current = next
+    pendingRaf.current ??= requestAnimationFrame(() => {
+      pendingRaf.current = null
+      if (viewRef.current) moveTo(viewRef.current)
+    })
+  }
+
   const commit = (next: View | null) => {
+    cancelPendingFrame()
+    liveRef.current = null
+    viewRef.current = next
     setMoved(next)
     if (place) save(next)
   }
@@ -110,21 +256,31 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
   const stop = () => {
     if (motion.current) cancelAnimationFrame(motion.current.frame)
     motion.current = null
+    // A zoom stopped part way is kept where it got to.
+    if (zoomGoal.current) {
+      zoomGoal.current = null
+      restSoon()
+    }
+    if (!pan.current?.live && !pinch.current && !resting.current) setMoving(false)
   }
-  useEffect(() => () => {
-    const m = motion.current
-    if (!m) return
-    cancelAnimationFrame(m.frame)
-    if (place) save(m.keep)
-  }, [])
+  useEffect(
+    () => () => {
+      const m = motion.current
+      if (!m) return
+      cancelAnimationFrame(m.frame)
+      if (place) save(m.keep)
+    },
+    []
+  )
 
   const middle = () => ({ x: (frameRef.current?.w ?? 0) / 2, y: (frameRef.current?.h ?? 0) / 2 })
   /** `next` inside the camera's zoom limits (about `about`) and, if it holds its edge, with its middle on what is shown. */
   const held = (next: View, about: Point = middle(), soft = false): View => {
     const f = frameRef.current
     if (!f) return next
-    const zoomed = withinZoom(next, steer.limits(fitView(bounds, f), f), about)
-    return steer.holdsEdge ? heldInEdge(zoomed, f, bounds, soft) : zoomed
+    const b = boundsRef.current
+    const zoomed = withinZoom(next, steerRef.current.limits(fitView(b, f), f), about)
+    return steerRef.current.holdsEdge ? heldInEdge(zoomed, f, b, soft) : zoomed
   }
   /** Eases from the view now to `to` and keeps `keep` (the fitted view when null) once there. */
   const fly = (to: View, ms: number, keep: View | null) => {
@@ -132,13 +288,15 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
     const from = viewRef.current
     const f = frameRef.current
     if (!from || !f) return commit(keep)
+    setMoving(true)
     const start = performance.now()
     const tick = (now: number) => {
       const t = Math.min(1, (now - start) / ms)
-      setMoved(viewBetween(from, to, f, easeOut(t)))
+      moveTo(viewBetween(from, to, f, easeOut(t)))
       if (t < 1) motion.current = { frame: requestAnimationFrame(tick), keep }
       else {
         motion.current = null
+        setMoving(false)
         commit(keep)
       }
     }
@@ -156,26 +314,35 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
   /** Keeps `v`, springing back inside the edge first if it was pulled past it. */
   const settleEdge = (v: View | null) => {
     const f = frameRef.current
-    if (!v || !f || !steer.holdsEdge) return commit(v)
-    const inside = heldInEdge(v, f, bounds)
-    if (inside.x === v.x && inside.y === v.y) return commit(v)
+    if (!v || !f || !steerRef.current.holdsEdge) {
+      setMoving(false)
+      return commit(v)
+    }
+    const inside = heldInEdge(v, f, boundsRef.current)
+    if (inside.x === v.x && inside.y === v.y) {
+      setMoving(false)
+      return commit(v)
+    }
     fly(inside, SETTLE_MS, inside)
   }
   /** A let-go pan carrying on at `speed`, slowing until it stops. */
   const carry = (speed: Point) => {
     stop()
+    setMoving(true)
     let v = speed
     let last = performance.now()
     const tick = (now: number) => {
       const dt = now - last
       last = now
       const cur = viewRef.current
-      if (!cur) {
+      const f = frameRef.current
+      if (!cur || !f) {
         motion.current = null
+        setMoving(false)
         return
       }
       const next = held({ ...cur, x: cur.x + v.x * dt, y: cur.y + v.y * dt }, middle(), true)
-      setMoved(next)
+      moveTo(next)
       const decay = Math.exp(-dt / CARRY_MS)
       v = { x: v.x * decay, y: v.y * decay }
       if (Math.hypot(v.x, v.y) >= CARRY_MIN) motion.current = { frame: requestAnimationFrame(tick), keep: next }
@@ -206,20 +373,17 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
   }, [camera])
   useEffect(() => {
     camera?.report()
-  }, [camera, view?.x, view?.y, view?.scale, frame?.w, frame?.h])
+  }, [camera, committedView?.x, committedView?.y, committedView?.scale, frame?.w, frame?.h])
 
-  const lastFocusSeq = useRef<number>(0)
   useEffect(() => {
     if (!focus || !frame || focus.seq === lastFocusSeq.current) return
+    const isInitial = lastFocusSeq.current === 0
     lastFocusSeq.current = focus.seq
     if (focus.view) {
       stop()
       return commit(focus.view)
     }
-    const cur = viewRef.current ?? fitView(bounds, frame)
-    const minComfortable = fit ? fit.scale * 1.15 : 1
-    const nextScale = focus.size ? fitScale(focus.size, frame) : Math.max(cur.scale, minComfortable)
-    settle({ scale: nextScale, x: frame.w / 2 - focus.at.x * nextScale, y: frame.h / 2 - focus.at.y * nextScale }, true)
+    settle(resolveFocusView(focus, frame, viewRef.current), !isInitial)
   }, [focus?.seq, frame])
 
   useEffect(() => {
@@ -230,27 +394,52 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
     return () => observer.disconnect()
   }, [])
 
-  // Zooming moves the view at once and keeps its place once it rests, not on every turn of the wheel.
+  // A zoom eases to where the wheel has turned it so far, and is drawn at its own size and kept once it rests.
+  const zoomGoal = useRef<ZoomMotion | null>(null)
   const resting = useRef<{ timer: ReturnType<typeof setTimeout>; keep: () => void } | null>(null)
-  useEffect(() => () => {
-    const rest = resting.current
-    if (!rest) return
-    clearTimeout(rest.timer)
-    rest.keep()
-  }, [])
-  const zoomAt = (factor: number, at: { x: number; y: number }) => {
-    const v = viewRef.current
-    if (!v || !fit) return
-    stop()
-    const next = held({ scale: v.scale * factor, x: at.x - (at.x - v.x) * factor, y: at.y - (at.y - v.y) * factor }, at)
-    setMoved(next)
-    if (!place) return
+  const restSoon = () => {
     if (resting.current) clearTimeout(resting.current.timer)
     const keep = () => {
       resting.current = null
-      save(next)
+      const v = viewRef.current
+      if (pan.current?.live || pinch.current || motion.current) return
+      setMoving(false)
+      commit(v)
     }
     resting.current = { timer: setTimeout(keep, WHEEL_REST_MS), keep }
+  }
+  useEffect(
+    () => () => {
+      const rest = resting.current
+      if (!rest) return
+      clearTimeout(rest.timer)
+      rest.keep()
+    },
+    []
+  )
+  const zoomAt = (factor: number, at: { x: number; y: number }) => {
+    const from = viewRef.current
+    const f = frameRef.current
+    if (!from || !f) return
+    const { min, max } = steerRef.current.limits(fitView(boundsRef.current, f), f)
+    const scale = Math.min(max, Math.max(min, (zoomGoal.current?.scale ?? from.scale) * factor))
+    if (zoomGoal.current) return zoomGoal.current.to(scale, at)
+    stop()
+    setMoving(true)
+    const zoom = new ZoomMotion(scale, at)
+    zoomGoal.current = zoom
+    const tick = (now: number) => {
+      const next = zoom.step(now, viewRef.current ?? from, held)
+      moveTo(next.view)
+      if (!next.done) {
+        motion.current = { frame: requestAnimationFrame(tick), keep: next.view }
+        return
+      }
+      motion.current = null
+      zoomGoal.current = null
+      restSoon()
+    }
+    motion.current = { frame: requestAnimationFrame(tick), keep: from }
   }
   const zoomRef = useRef(zoomAt)
   zoomRef.current = zoomAt
@@ -281,25 +470,28 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
   }
   const onDown = (e: PointerEvent) => {
     if (!still && e.pointerType === 'touch') pointers.current.set(e.pointerId, framePoint(e))
-    if (pointers.current.size === 2 && view) {
+    const curView = viewRef.current
+    if (pointers.current.size === 2 && curView) {
       stop()
       pan.current = null
       boxing.current = null
       setBand(null)
+      setMoving(true)
       for (const id of pointers.current.keys()) box.current?.setPointerCapture(id)
-      pinch.current = { start: pinchOf(...twoFingers()), origin: view }
+      pinch.current = { start: pinchOf(...twoFingers()), origin: curView }
       return
     }
-    if (e.button === 0 && (e.shiftKey || (dragSelects && blank(e))) && onBoxSelect && view && !still) {
+    if (e.button === 0 && !panHeldRef.current && (e.shiftKey || (dragSelects && blank(e))) && onBoxSelect && curView && !still) {
       const at = framePoint(e)
       boxing.current = { start: at, id: e.pointerId, add: e.ctrlKey || e.metaKey }
       box.current?.setPointerCapture(e.pointerId)
       setBand({ a: at, b: at })
       return
     }
-    if ((e.button !== 0 && e.button !== 1) || !view || still) return
+    if ((e.button !== 0 && e.button !== 1) || !curView || still) return
     stop()
-    pan.current = { start: { x: e.clientX, y: e.clientY }, origin: view, id: e.pointerId, live: false, moves: [] }
+    if (box.current && (e.button === 1 || panHeldRef.current)) box.current.style.cursor = 'grabbing'
+    pan.current = { start: { x: e.clientX, y: e.clientY }, origin: curView, id: e.pointerId, live: false, moves: [] }
   }
   const onMove = (e: PointerEvent) => {
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, framePoint(e))
@@ -308,7 +500,7 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
       const f = frameRef.current
       const now = pinchOf(...twoFingers())
       const next = f ? pinchedView(p2.origin, p2.start, now, steer.limits(fitView(bounds, f), f)) : p2.origin
-      setMoved(steer.holdsEdge && f ? heldInEdge(next, f, bounds, true) : next)
+      moveSoon(steer.holdsEdge && f ? heldInEdge(next, f, bounds, true) : next)
       return
     }
     if (boxing.current) {
@@ -322,13 +514,15 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
     if (!p.live) {
       if (Math.hypot(dx, dy) < SLOP) return
       p.live = true
+      setMoving(true)
       box.current?.setPointerCapture(p.id)
     }
     p.moves = [...p.moves.filter((m) => e.timeStamp - m.t <= CARRY_SAMPLE_MS), { x: e.clientX, y: e.clientY, t: e.timeStamp }]
-    setMoved(held({ ...p.origin, x: p.origin.x + dx, y: p.origin.y + dy }, middle(), true))
+    moveSoon(held({ ...p.origin, x: p.origin.x + dx, y: p.origin.y + dy }, middle(), true))
   }
   const onUp = (e: PointerEvent) => {
     pointers.current.delete(e.pointerId)
+    if (box.current && !still) box.current.style.cursor = panHeldRef.current ? 'grab' : ''
     if (pinch.current) {
       if (pointers.current.size < 2) {
         pinch.current = null
@@ -374,11 +568,11 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
 
   // What is on screen, in the space's pixels, moved in steps of a quarter screen so panning redraws only now and then; the
   // step follows the zoom by halves and doubles only, so zooming changes it now and then too, not on every turn of the wheel.
-  const step = view && frame ? Math.max(frame.w, frame.h) / 4 / 2 ** Math.floor(Math.log2(view.scale)) : 0
-  const left = view && step ? Math.floor(-view.x / view.scale / step) * step : 0
-  const top = view && step ? Math.floor(-view.y / view.scale / step) * step : 0
-  const across = view && frame && step ? Math.ceil(frame.w / view.scale / step + 1) * step : 0
-  const down = view && frame && step ? Math.ceil(frame.h / view.scale / step + 1) * step : 0
+  const step = committedView && frame ? Math.max(frame.w, frame.h) / 4 / 2 ** Math.floor(Math.log2(committedView.scale)) : 0
+  const left = committedView && step ? Math.floor(-committedView.x / committedView.scale / step) * step : 0
+  const top = committedView && step ? Math.floor(-committedView.y / committedView.scale / step) * step : 0
+  const across = committedView && frame && step ? Math.ceil(frame.w / committedView.scale / step + 1) * step : 0
+  const down = committedView && frame && step ? Math.ceil(frame.h / committedView.scale / step + 1) * step : 0
   const area = useMemo(() => (step ? { x: left, y: top, w: across, h: down } : null), [step, left, top, across, down])
   const style = view ? ({ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, '--zoom': view.scale } as CSSProperties) : { visibility: 'hidden' as const }
 
@@ -394,7 +588,7 @@ export function Viewport({ bounds, subject, place, controls = true, still = fals
       onContextMenu={onMenu}
       className={cn('relative min-h-0 overflow-hidden touch:touch-none', className)}
     >
-      <div className="space-content absolute left-0 top-0 origin-top-left" style={style}>
+      <div ref={contentRef} className="space-content absolute left-0 top-0 origin-top-left" style={style}>
         <ViewZoom.Provider value={scale}>
           <ViewArea.Provider value={area}>{children}</ViewArea.Provider>
         </ViewZoom.Provider>

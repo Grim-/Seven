@@ -3,6 +3,7 @@ import { ToolNotice } from './ToolNotice'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { STUDIO_BAR_FRAME } from './CanvasStudio'
 import { FloatLayer } from '../ui'
 import { PictureHeading, PictureTile } from './PictureGrid'
 import { ArmedDot, NoticeMark, TOOL_BUTTON, ToolFamilyButton, ToolIcon, noticedTitle, toolButtonLook, toolRailEntries, type ToolRailTool } from './ToolFamilyButton'
@@ -19,6 +20,7 @@ export function StudioToolRail<T extends StudioToolRailItem>({
   tools,
   activeToolId,
   onSelectTool,
+  onReopenSlate,
   noticeOf,
   fixOf,
   flyoutOf,
@@ -28,6 +30,8 @@ export function StudioToolRail<T extends StudioToolRailItem>({
   tools: readonly T[]
   activeToolId: string | null
   onSelectTool: (tool: T) => void
+  /** Reopens the active tool's `ToolOptionsSlate` if the user closed it while staying in the tool. */
+  onReopenSlate?: () => void
   /** What a tool needs first, if anything (marked on its button). */
   noticeOf?: (tool: T) => string | null
   /** The action that clears a tool's notice, shown with it on the canvas while the tool is active. */
@@ -44,10 +48,11 @@ export function StudioToolRail<T extends StudioToolRailItem>({
   const close = () => setOpen(false)
   const controls = active && !active.optionsSlate ? (flyoutOf?.(active, close) ?? null) : null
   const hasControls = controls !== null
+  const hasSlate = Boolean(active?.optionsSlate && onReopenSlate)
   const activeNotice = active ? (noticeOf?.(active) ?? null) : null
   useEffect(() => {
     setOpen(hasControls)
-    // Opens when a tool with controls is picked; the canvas or Esc closes it.
+    // Opens when a tool with inline flyout controls is picked; tools with optionsSlate open their persistent Slate instead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeToolId])
   if (!tools.length) return null
@@ -69,25 +74,33 @@ export function StudioToolRail<T extends StudioToolRailItem>({
                   shortcut={toolKeyLabel(t)}
                   active={t.id === active.id}
                   mark={noticeOf?.(t) ? <NoticeMark /> : undefined}
-                  onPick={() => onSelectTool(t)}
+                  onPick={() => {
+                    close()
+                    onSelectTool(t)
+                  }}
                 />
               ))}
             </div>
           </>
         )}
         {statusOf && <div className="border-b border-line/40 px-2.5 py-1 font-data text-[10.5px] text-dim">{statusOf(active)}</div>}
-        <div className="max-h-[min(70vh,640px)] overflow-y-auto">{controls}</div>
+        {controls && <div className="max-h-[min(70vh,640px)] overflow-y-auto">{controls}</div>}
       </FloatLayer>
     )
   return (
-    <div className={cn('relative flex flex-wrap items-center gap-1 border border-line/60 tone-panel-90 p-0.5 shadow-panel', className)}>
+    <div className={cn(STUDIO_BAR_FRAME, 'relative flex-wrap gap-1', className)}>
       {active && !open && activeNotice && <ToolNotice notice={activeNotice} fix={fixOf?.(active) ?? null} />}
       {entries.map((entry, idx) => {
         const prev = idx > 0 ? entries[idx - 1] : null
         const needsDivider = Boolean(prev && entry.group && prev.group && entry.group !== prev.group)
         const members = 'family' in entry ? entry.tools : [entry.tool]
         const holdsActive = Boolean(active && members.some((m) => m.id === active.id))
-        const canOpen = holdsActive && (hasControls || members.length > 1)
+        const canOpenFlyout = holdsActive && (hasControls || members.length > 1)
+        const canOpen = canOpenFlyout || (holdsActive && hasSlate)
+        const handleChevron = () => {
+          if (hasSlate) onReopenSlate?.()
+          if (canOpenFlyout) setOpen((v) => !v)
+        }
         return (
           <Fragment key={'family' in entry ? entry.family.id : entry.tool.id}>
             {needsDivider && <span aria-hidden className="mx-0.5 h-4 w-px bg-line/45" />}
@@ -99,7 +112,7 @@ export function StudioToolRail<T extends StudioToolRailItem>({
                   activeId={activeToolId}
                   onPick={onSelectTool}
                   noticeOf={noticeOf}
-                  onOpen={canOpen ? () => setOpen((v) => !v) : undefined}
+                  onOpen={canOpen ? handleChevron : undefined}
                 />
               ) : (
                 <>
@@ -118,7 +131,7 @@ export function StudioToolRail<T extends StudioToolRailItem>({
                     <button
                       type="button"
                       title={`${entry.tool.label}: its controls`}
-                      onClick={() => setOpen((v) => !v)}
+                      onClick={handleChevron}
                       className={cn('inline-flex h-6 w-4 shrink-0 cursor-pointer items-center justify-center border-y border-r transition-colors', toolButtonLook(true))}
                     >
                       <ChevronDown className="h-2.5 w-2.5" />

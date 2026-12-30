@@ -1,0 +1,49 @@
+[meta]
+id = builtin:block:spread-tile
+name = Spread a Tile
+tags = block, change, ground
+category = Building Blocks
+order = 234
+size = 96
+seed = block-spread-tile
+description = Spreads one Tile outward from wherever it already is on the map you give it: a forest that grows, creeping lava, a rising bog. Everything out of its reach stays as it is.
+
+[properties]
+tile = tile(value=grass) name="Tile" section="Spread" exposed=true
+reach = int(value=3, span={ min: 1, max: 24, step: 1 }) name="How Far" section="Spread" hint="In tiles" exposed=true
+roughness = float(value=2, span={ min: 0, max: 12, step: 0.5 }) name="Rough Edges" section="Spread" hint="How far edges stray, in tiles" exposed=true
+over_water = bool(value=false) name="Over Water Too" section="Spread" exposed=true
+
+[nodes]
+p_tile = value_tile property=tile at=-260,180
+p_reach = value_int property=reach at=-260,280
+p_rough = value_float property=roughness at=-260,380
+p_overWater = value_bool property=over_water at=-260,480
+n_map = map_in at=60,180
+n_found = select_tile(match=tile) at=60,420
+n_wide = shape_grow at=340,420
+n_wound = domain_warp at=620,420
+n_near = math_step(edge=0.5) at=900,420
+n_dry = select_tile(match=liquid, invert=true) at=340,700
+n_where = math_max at=620,700
+n_spread = math_multiply at=1180,420
+n_fill = fill_map at=1180,180
+n_out = map_output(layerName=Spread, goBetween=true) at=1460,180
+
+[wires]
+n_map.out.tiles -> n_found.tiles
+p_tile.value -> n_found.tile
+n_found.mask -> n_wide.in
+p_reach.value -> n_wide.radius
+n_wide.out -> n_wound.in
+p_rough.value -> n_wound.strength
+n_wound.out -> n_near.in
+n_map.out.tiles -> n_dry.tiles
+n_dry.mask -> n_where.a
+p_overWater.value -> n_where.b
+n_near.out -> n_spread.a
+n_where.out -> n_spread.b
+n_map.out -> n_fill.in
+n_spread.out -> n_fill.mask
+p_tile.value -> n_fill.fill
+n_fill.out -> n_out.map

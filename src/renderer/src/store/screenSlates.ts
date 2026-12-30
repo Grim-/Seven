@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { tileFrames, type SlateFrame } from '../lib/slateFrame'
 import type { SlateSnapZone } from '../lib/slateSnap'
 import { peekViewPlace, setViewPlace } from '../lib/viewPlace'
 import { usePlaces } from './places'
@@ -49,6 +50,10 @@ interface ScreenSlateState {
   stackOnto: (id: string, onto: string) => void
   unstack: (id: string) => void
   front: (id: string) => void
+  /** Brings every slate back, or puts every one away. */
+  showAll: (open: boolean) => void
+  /** Lays the slates on screen out side by side in this room, each in its own window. */
+  tile: (room: SlateFrame) => void
 }
 
 /**
@@ -216,6 +221,21 @@ export const useScreenSlates = create<ScreenSlateState>((set, get) => ({
       return {
         slates: slate.open ? s.slates : keep(s.slates.map((v) => (v.id === id ? { ...v, open: true } : v))),
         fronts: { ...s.fronts, [slate.stack]: id }
+      }
+    }),
+  showAll: (open) => set((s) => ({ slates: keep(s.slates.map((v) => (v.open === open ? v : { ...v, open }))) })),
+  tile: (room) =>
+    set((s) => {
+      const frames = tileFrames(s.slates.filter((v) => v.open).length, room)
+      let next = 0
+      return {
+        slates: keep(
+          s.slates.map((v) => {
+            if (!v.open) return v
+            const at = frames[next++]
+            return { ...v, x: at.x, y: at.y, w: Math.max(MIN_W, at.w), h: Math.max(MIN_H, at.h), stack: null, expanded: true, maximized: false, snapped: null, restore: null }
+          })
+        )
       }
     })
 }))

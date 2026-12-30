@@ -6,12 +6,15 @@ category = Basic
 order = 10
 size = 64
 seed = single-tile-7
-description = Every cell one Tile: Apply Mask writes the Tile everywhere, since its Mask is 1. Pick another Tile on the Tile node.
+description = Every cell one Tile: a plain ground to build on.
+
+[properties]
+tile = tile(value=grass) name="Tile" section="Ground" exposed=true
 
 [nodes]
+n_tile = value_tile property=tile at=-260,180
 n_root = root(size=[64, 64]) at=60,180
 n_all = value_float(value=1) at=340,420
-n_tile = value_tile(value=grass) at=340,600
 n_fill = fill_map at=640,180
 n_out = map_output(layerName=Ground) at=940,180
 

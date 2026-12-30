@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useSyncExternalStore } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
 import { useViewArea } from '../space/viewZoom'
 
 export interface MapLoadProgress {
@@ -108,7 +108,7 @@ export function useMapLoadProgress(tracker: MapLoadTracker | null): MapLoadProgr
   )
 }
 
-/** Placed inside `Viewport` so the load gate knows the viewport has measured its initial visible area (runs after `TileLayer` layout effects report their piece counts). */
+/** Placed inside `Viewport` so the load gate knows the viewport has measured its initial visible area (runs after child layout effects report their counts). */
 export function MapAreaReadyReporter() {
   const gate = useMapLoadGate()
   const area = useViewArea()
@@ -116,4 +116,21 @@ export function MapAreaReadyReporter() {
     if (area) gate?.setAreaReady()
   }, [area, gate])
   return null
+}
+
+/**
+ * Registers one non-tile visual asset (FarMapPicture, ImageLayer, in-view ObjectLayer PictureBox) with the active
+ * `MapLoadTracker` while the loading curtain is still up so nothing pops in after terrain. Once settled, does zero work.
+ */
+export function useMapAssetGate(gateId: string, active: boolean, ready: boolean): void {
+  const gate = useMapLoadGate()
+  useLayoutEffect(() => {
+    if (!gate || gate.settled) return
+    if (!active) {
+      gate.removeLayer(gateId)
+      return
+    }
+    gate.reportLayer(gateId, ready ? 1 : 0, 1)
+  }, [gate, gateId, active, ready])
+  useLayoutEffect(() => () => gate?.removeLayer(gateId), [gate, gateId])
 }

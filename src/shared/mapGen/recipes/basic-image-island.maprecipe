@@ -6,15 +6,26 @@ category = Basic
 order = 11
 size = 64
 seed = image-island-7
-description = An island in the exact shape of a picture: the whole map takes a Biome, then the pictureâ€™s Alpha becomes its land (opaque is land, clear is sea) and the coast follows it. Pick the picture on the Image node; its Size fits the whole picture to the map. For a picture without transparency, wire Brightness instead.
+description = An island in the exact shape of a picture: the whole map takes a Biome, then the picture’s Alpha becomes its land (opaque is land, clear is sea) and the coast follows it. Pick it as the recipe’s Picture; it fills the whole map, whatever its size. For a picture without transparency, wire Brightness instead.
+
+[properties]
+picture = image(value="") name="Picture" section="World" hint="Opaque is land, clear is sea" exposed=true
+biome = biome(value=temperate) name="Biome" section="World" exposed=true
+coast_rough = vec2(value=[0, 0], span={ min: 0, max: 1, step: 0.05 }) name="Rough Coast" section="Coast" hint="Low and high: 0 follows the picture exactly" exposed=true
+coast_width = vec2(value=[2, 5], span={ min: 1, max: 10, step: 1 }) name="Beach Width" section="Coast" hint="Low and high, in tiles" exposed=true
+min_island = vec2(value=[0, 0], span={ min: 0, max: 200, step: 4 }) name="Drop Specks Under" section="Coast" hint="Low and high: islands smaller than this many tiles are taken away" exposed=true
 
 [nodes]
+n_biome = value_biome property=biome at=-260,180
+p_coastRough = value_vec2 property=coast_rough at=-260,280
+p_coastWidth = value_vec2 property=coast_width at=-260,380
+p_minIsland = value_vec2 property=min_island at=-260,480
+p_picture = value_image property=picture at=340,520
 n_root = root(size=[64, 64]) at=60,180
 n_all = value_float(value=1) at=340,420
-n_biome = value_biome(value=temperate) at=340,600
 n_paint = fill_map at=640,180
-n_image = image_field(size=[64, 64]) at=640,520
-n_coast = coast_pass(roughness=[0, 0], minIsland=[0, 0]) at=940,180
+n_image = image_field at=640,520
+n_coast = coast_pass at=940,180
 n_out = map_output(layerName=Island) at=1240,180
 
 [wires]
@@ -22,5 +33,9 @@ n_root.out -> n_paint.in
 n_all.value -> n_paint.mask
 n_biome.value -> n_paint.fill
 n_paint.out -> n_coast.terrain
+p_picture.value -> n_image.image
 n_image.color.a -> n_coast.terrain.land
+p_coastRough.value -> n_coast.roughness
+p_coastWidth.value -> n_coast.bandWidth
+p_minIsland.value -> n_coast.minIsland
 n_coast.terrain -> n_out.map

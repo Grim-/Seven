@@ -1,9 +1,10 @@
-import { LogicNodeDef, dataIn, dataOut, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
+import { dataIn, dataOut, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue, type GraphNodeResult } from '../../../../../graphTypes'
 import { normalizeTag } from '../../../../../tags'
+import { CheckNodeDef } from '../../kinds/CheckNodeDef'
 import { strOf } from '../../read'
 
-class HasTagNode extends LogicNodeDef {
+class HasTagNode extends CheckNodeDef {
   readonly id = 'logic_has_tag'
   readonly label = 'Has Tag'
   readonly groupId = 'info'
@@ -13,6 +14,7 @@ class HasTagNode extends LogicNodeDef {
   readonly description =
     'Runs Yes or No by whether the wired thing carries Tag: a character or creature (its own tags and those its traits, classes and buffs grant), an Item, Ability, Buff, Trait, Class or World. Has gives the same answer as a Bool.'
   readonly order = 313
+  readonly conditions = ['tag']
   readonly inputs = [
     execIn(),
     dataIn('thing', 'Thing', 'tagged', { wireOnly: true, hint: 'Wire a character, Item, Ability, World…' }),
@@ -27,12 +29,6 @@ class HasTagNode extends LogicNodeDef {
     const tags = io.env.services.tagsOf(thing)
     if (!tags) io.issue('Has Tag: this kind of thing has no tags')
     return Boolean(tags?.some((t) => normalizeTag(t) === tag))
-  }
-
-  execute(io: LogicNodeIO): void {
-    const has = this.check(io)
-    io.note(`Has Tag → ${has ? 'Yes' : 'No'}`, has ? 'pass' : 'fail')
-    io.fire(has ? 'yes' : 'no', { has: numberValue('bool', [has ? 1 : 0]) })
   }
 
   evaluateData(io: LogicNodeIO): GraphNodeResult {

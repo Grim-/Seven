@@ -1,9 +1,11 @@
 import { memo, useMemo } from 'react'
 import { cn } from '../../lib/cn'
+import { pointerLight } from '../../lib/pointerLight'
 import type { ShellHandlers, ShellItem, ShellViewProps } from './shellTypes'
+import { PictureStandIn } from './PictureStandIn'
 import { Pressable } from './Pressable'
 import { VirtualGrid } from './VirtualGrid'
-import { ShellAction, ShellSweep, asideOf, draggingIndices, enterStyle, itemInteractionProps, shellState, useShellAddTiles } from './ShellParts'
+import { ShellAction, asideOf, draggingIndices, enterStyle, itemInteractionProps, shellState, useShellAddTiles } from './ShellParts'
 import { TraitChips } from './TraitChips'
 
 const TileCell = memo(function TileCell({
@@ -33,34 +35,37 @@ const TileCell = memo(function TileCell({
     <Pressable
       {...props}
       {...shellState(picked, over, dragging)}
+      {...pointerLight}
       title={item.title}
       style={enter ? enterStyle(index, props.style) : props.style}
-      className={cn('shell-slate group flex w-full cursor-pointer flex-col text-left', enter && 'shell-enter')}
+      className={cn('light group relative block aspect-[5/6] w-full cursor-pointer border text-left outline-none', picked || over ? 'border-accent' : 'border-line/40', enter && 'shell-enter')}
     >
-      <ShellSweep />
-      <span className="flex items-center justify-between gap-2 border-b border-line/40 px-2 py-1 font-label text-[9.5px] font-bold tracking-[0.16em]">
-        <span className="truncate text-accent-soft">{item.tag ?? ''}</span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {aside && <span className="font-normal text-faint">{aside}</span>}
-          {item.action && <ShellAction>{item.action}</ShellAction>}
+      <span className="absolute inset-0 overflow-hidden tone-well-60 text-accent-soft [&_img]:object-[50%_20%] [&_img]:transition-transform [&_img]:duration-300 group-hover:[&_img]:scale-[1.04]">
+        {item.thumb ?? (item.tile ? <span className="flex h-full w-full items-center justify-center pb-6">{item.tile}</span> : <PictureStandIn icon={item.icon} text={item.excerpt} />)}
+      </span>
+      {item.tag && item.tag !== item.subtitle && (
+        <span className="absolute left-1.5 top-1.5 z-[3] max-w-[60%] truncate tone-panel-85 px-1 py-0.5 font-label text-[9px] font-semibold text-dim">{item.tag}</span>
+      )}
+      {item.action && (
+        <span className="absolute right-1.5 top-1.5 z-[3]">
+          <ShellAction>{item.action}</ShellAction>
         </span>
+      )}
+      <span className="absolute inset-x-0 bottom-0 z-[3] flex flex-col gap-0.5 bg-gradient-to-t from-bg via-bg/80 to-transparent px-2.5 pb-2 pt-8">
+        <span className="truncate font-ui text-[12px] font-semibold text-ink">{item.title}</span>
+        {(item.subtitle || aside) && (
+          <span className="flex min-w-0 items-center gap-2 font-ui text-[10.5px] text-dim">
+            <span className="min-w-0 flex-1 truncate">{item.subtitle}</span>
+            {aside && <span className="shrink-0 text-faint">{aside}</span>}
+          </span>
+        )}
+        <TraitChips traits={item.traits} />
       </span>
-      <span className="shell-art aspect-[4/3] w-full">{item.thumb ?? item.tile ?? <span className="flex h-full w-full items-center justify-center [&_svg]:h-[42%] [&_svg]:w-[42%]">{item.icon}</span>}</span>
-      <span className="truncate px-2 pt-1.5 font-ui text-[11.5px] font-semibold caps-6 text-ink">
-        <span className={picked ? 'shell-cursor' : undefined}>{item.title}</span>
-      </span>
-      <span className="flex min-h-5 items-center gap-2 px-2 pb-2 pt-0.5 font-label text-[10px] caps-8 text-faint">
-        <span className="min-w-0 truncate">{item.subtitle ?? ''}</span>
-      </span>
-      {item.traits?.length ? (
-        <span className="px-2 pb-2">
-          <TraitChips traits={item.traits} />
-        </span>
-      ) : null}
     </Pressable>
   )
 })
 
+/** Each thing as its picture, edge to edge, with its name over it and light that follows the pointer. */
 export function ShellTiles({ items, adds, scroller, handlers, pickedSet, draggingSet, overKey, transitionKey, shouldEnter, now, scale }: ShellViewProps) {
   const after = useShellAddTiles(adds)
   const keepMounted = useMemo(() => draggingIndices(items, draggingSet), [items, draggingSet])
@@ -69,7 +74,7 @@ export function ShellTiles({ items, adds, scroller, handlers, pickedSet, draggin
       count={items.length}
       scroller={scroller}
       cellMin={150 * scale}
-      gap={12}
+      gap={10}
       estimateRow={Math.round(190 * scale)}
       keyOf={(i) => items[i].key}
       keepMounted={keepMounted}

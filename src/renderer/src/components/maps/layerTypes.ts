@@ -1,6 +1,12 @@
 import type { ComponentType } from 'react'
-import { childLayers, type MapLayer, type MapSpace } from '@shared/maps'
+import { childLayers, type ConditionGating, type MapLayer, type MapSpace } from '@shared/maps'
 import type { ChunkDrawer, ChunkPainter, LayerPainter, PieceTiles } from '../../game/map/paint'
+
+/** Runtime gating and flag context passed to `LayerType.resolve` when rendering a `LayerStack`. */
+export interface LayerResolveContext {
+  propGating?: Record<string, ConditionGating>
+  flags?: Record<string, string | number | boolean>
+}
 
 export interface LayerType<L extends MapLayer = MapLayer> {
   tag: string
@@ -9,6 +15,8 @@ export interface LayerType<L extends MapLayer = MapLayer> {
   /** Its layer list icon; `open` is whether its children are shown. */
   Icon: ComponentType<{ layer: L; open: boolean }>
   Layer: ComponentType<{ layer: L; map: MapSpace }>
+  /** Optional layer-kind-specific visibility and runtime state resolution; returns `null` when hidden, or `layer` unchanged to preserve memoization. */
+  resolve?: (layer: L, ctx: LayerResolveContext) => L | null
   paint?: LayerPainter<L>
   /** Paints one chunk of the layer (a layer kept in tiles): Play paints only the chunks in view, and drops the rest. */
   paintChunk?: ChunkPainter<L>

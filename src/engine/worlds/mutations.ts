@@ -1,4 +1,5 @@
 import { mapStateKey } from '@shared/game/interior'
+import { withAtmosphere, withoutOwnAtmosphere } from '@shared/game/mapWeather'
 import { placedKey } from '@shared/effects'
 import { FactionAuthority, Inventory, Item } from '@shared/game/components'
 import { partyMembers } from '@shared/game/save'
@@ -225,31 +226,17 @@ export function applyWorldMutations(
       }
 
       if (m.kind === 'set_atmosphere') {
-        saves.change(save.id, (s) => {
-          const prevEffects = s.atmosphere?.effects ?? []
-          let nextEffects = prevEffects
-          if (m.effectsMode === 'clear') {
-            nextEffects = []
-          } else if (m.effectsMode === 'replace') {
-            nextEffects = m.effects ?? []
-          } else if (m.effects?.length) {
-            const byId = new Map(prevEffects.map((e) => [e.id, e]))
-            for (const eff of m.effects) byId.set(eff.id, eff)
-            nextEffects = [...byId.values()]
-          }
-          return {
-            ...s,
-            atmosphere: {
-              weather: m.weather || 'clear',
-              ...(m.moodPreset ? { moodPreset: m.moodPreset } : {}),
-              ...(m.moodStrength !== undefined ? { moodStrength: m.moodStrength } : {}),
-              ...(m.ambientTrack ? { ambientTrack: m.ambientTrack } : {}),
-              ...(nextEffects.length ? { effects: nextEffects } : {}),
-              ...(m.note ? { note: m.note } : {}),
-              updatedAt: s.clock.time
-            }
-          }
-        })
+        const spot = m.mapId ? { map: m.mapId, layer: m.mapLayer } : null
+        const change = {
+          weather: m.weather || 'clear',
+          ...(m.moodPreset ? { moodPreset: m.moodPreset } : {}),
+          ...(m.moodStrength !== undefined ? { moodStrength: m.moodStrength } : {}),
+          ...(m.ambientTrack ? { ambientTrack: m.ambientTrack } : {}),
+          ...(m.note ? { note: m.note } : {}),
+          effects: m.effects,
+          effectsMode: m.effectsMode
+        }
+        saves.change(save.id, (s) => (spot && m.followWorld ? withoutOwnAtmosphere(s, spot) : withAtmosphere(s, change, spot)))
         applied++
         log.push(describeMutation(m))
         continue

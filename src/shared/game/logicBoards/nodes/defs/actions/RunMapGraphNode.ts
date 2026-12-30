@@ -1,7 +1,10 @@
-import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
+import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, runPath, waitFor, type LogicNodeIO, type LogicSteps } from '../../../../../extensions/logicBoards/nodes'
 import { mapRecipeRegistry } from '../../../../../extensions/mapGen/recipes'
 import { inlineKey, numberValue, propertyInputs, type GraphValue, type MapInputSpec } from '../../../../../graphTypes'
 import { numOf, strOf } from '../../read'
+
+/** The graph type Biome Override fills in. */
+const BIOME = 'biome'
 
 const mapPropPort = (property: string) => `set:${property}`
 
@@ -19,7 +22,7 @@ class RunMapGraphNode extends LogicNodeDef {
     execIn(),
     dataIn('targetMap', 'Target Map', 'mapRef', { hint: 'Wire Current Map or pick a specific World Map' }),
     dataIn('graph', 'Map Graph', 'mapGraph', { hint: 'Which Map Generator or Map Mutator to run' }),
-    dataIn('biomeOverride', 'Biome Override', 'biome', { optional: true, section: 'Overrides' }),
+    dataIn('biomeOverride', 'Biome Override', BIOME, { optional: true, section: 'Overrides', hint: 'Given to every Biome property of the graph' }),
     dataIn('weatherOverride', 'Weather Override', 'weather', { optional: true, section: 'Overrides' }),
     dataIn('layer', 'Map Layer', 'string', { optional: true, section: 'Overrides', hint: 'Map layer generated into; left out, uses the map’s main layer' }),
     dataIn('seed', 'Seed', 'int', { optional: true, section: 'Overrides', default: numberValue('int', [0]), span: { min: 0, max: 99999, step: 1 } })
@@ -44,29 +47,30 @@ class RunMapGraphNode extends LogicNodeDef {
     }))
   }
 
-  execute(io: LogicNodeIO): void {
+  *execute(io: LogicNodeIO): LogicSteps {
     const targetMap = strOf(io.input('targetMap'), io.env.activeMapRef)
     const graphId = strOf(io.input('graph'))
-    const biomeOverride = strOf(io.input('biomeOverride')) || undefined
+    const biome = io.input('biomeOverride')
     const weatherOverride = strOf(io.input('weatherOverride')) || undefined
     const seedVal = io.input('seed')
     const seed = seedVal ? Math.round(numOf(seedVal, 0)) : undefined
     const inputs: Record<string, GraphValue> = {}
-    for (const p of this.graphPropertiesOf(graphId)) {
-      const value = io.input(mapPropPort(p.id))
+    const properties = this.graphPropertiesOf(graphId)
+    for (const p of properties) {
+      const value = (p.type.type === BIOME && biome) || io.input(mapPropPort(p.id))
       if (value) inputs[p.id] = value
     }
-    const res = io.env.services.runMapGraph({
+    if (biome && !properties.some((p) => p.type.type === BIOME)) io.issue('Run Map Graph has a Biome Override, but its graph has no Biome property to take it')
+    const res = yield* waitFor(io.env.services.runMapGraph({
       targetMap,
       layer: strOf(io.input('layer')),
       graphId,
-      biomeOverride,
       weatherOverride,
       seed,
       ...(Object.keys(inputs).length > 0 ? { inputs } : {})
-    })
+    }))
     io.note(res.summary, res.ok ? 'pass' : 'fail')
-    io.fire(res.ok ? 'done' : 'failed')
+    yield* runPath(res.ok ? 'done' : 'failed')
   }
 }
 

@@ -61,6 +61,16 @@ export function useMapGenRun(graph: MapGraph | null, { maxSide, given, givenMap,
   keep.current = keepIds
   const shown = useRef(area)
   shown.current = area
+  const givenRef = useRef(given)
+  givenRef.current = given
+  const givenMapRef = useRef(givenMap)
+  givenMapRef.current = givenMap
+  const budgetRef = useRef(perf.cacheBudgetMb)
+  budgetRef.current = perf.cacheBudgetMb
+  const subjectRef = useRef(subject)
+  subjectRef.current = subject
+  const givenKey = given?.key ?? ''
+  const givenMapKey = givenMap?.reader.key ?? ''
   const areaKey = area ? `${area.column},${area.row},${area.columns},${area.rows}` : ''
   const [run, setRun] = useState<GraphRun | null>(null)
   const [ranOver, setRanOver] = useState<GridArea | null>(null)
@@ -94,10 +104,21 @@ export function useMapGenRun(graph: MapGraph | null, { maxSide, given, givenMap,
         if (!current) return
         const out = outputNodeOf(current)?.id
         const over = shown.current ?? null
+        const curGiven = givenRef.current
+        const curGivenMap = givenMapRef.current
+        const curSubject = subjectRef.current
         setRunning(true)
         setStale(false)
         runner.current
-          .run(current, { maxSide, given, ...(givenMap ? { givenMap } : {}), ...(over ? { window: over } : {}), budgetMb: perf.cacheBudgetMb, keepIds: [...(out ? [out] : []), ...keep.current], ...(subject ? { subject } : {}) })
+          .run(current, {
+            maxSide,
+            ...(curGiven ? { given: curGiven } : {}),
+            ...(curGivenMap ? { givenMap: curGivenMap } : {}),
+            ...(over ? { window: over } : {}),
+            budgetMb: budgetRef.current,
+            keepIds: [...(out ? [out] : []), ...keep.current],
+            ...(curSubject ? { subject: curSubject } : {})
+          })
           .then((res) => {
             if (cancelled) return
             // Stopped from elsewhere (its work's Cancel): it waits to be run again.
@@ -123,7 +144,7 @@ export function useMapGenRun(graph: MapGraph | null, { maxSide, given, givenMap,
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [evalKey, maxSide, given, givenMap, areaKey, live, asked, perf.cacheBudgetMb, subject])
+  }, [evalKey, maxSide, givenKey, givenMapKey, areaKey, live, asked])
 
   const stop = useCallback(() => {
     runner.current.cancel()

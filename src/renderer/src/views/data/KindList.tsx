@@ -2,9 +2,9 @@ import { useMemo, useRef } from 'react'
 import { Plus } from 'lucide-react'
 import type { LibrarySection } from '@shared/types'
 import { KindShell, type ShellItem } from '../../components/ui'
-import { kindItem } from '../../lib/kindItem'
+import { ENTRY_LAYOUTS, kindItem } from '../../lib/kindItem'
 import type { DataSelection } from '../../store/data'
-import { kindUi, presentOf } from '../../registries/kinds'
+import { kindUi } from '../../registries/kinds'
 import { KindSelectionBar, openEntryMenu, openIn, openMultiEntryMenu } from './entryMenu'
 import { useKindEntries } from './useKindEntries'
 
@@ -13,7 +13,6 @@ export { openIn }
 export function KindList({ section, selected, select }: { section: LibrarySection; selected: DataSelection | null; select: (s: DataSelection | null) => void }) {
   const list = useKindEntries(section.kind)
   const ui = kindUi(section.kind)
-  const { Thumb } = presentOf(section.kind)
   const add = ui.add?.(section.kind, select)
   const itemCacheRef = useRef<{ kind: string; map: Map<string, { at: number | undefined; title: string; item: ShellItem }> }>({
     kind: section.kind,
@@ -51,7 +50,7 @@ export function KindList({ section, selected, select }: { section: LibrarySectio
     <KindShell
       id={`kind-${section.kind}`}
       pickable
-      layouts={Thumb ? ['tiles', 'cards', 'deck', 'list'] : ['cards', 'deck', 'list']}
+      layouts={ENTRY_LAYOUTS}
       items={items}
       selectionBar={(picked, { selectAll, clear }) => (
         <KindSelectionBar

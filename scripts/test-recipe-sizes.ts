@@ -21,7 +21,7 @@ async function make(graph: MapGraph, side: { width: number; height: number }, se
 }
 
 /** Recipes that need something from the user first: a picture, or a map to change. */
-const needsInput = (graph: MapGraph) => graph.nodes.some((n) => n.kind === 'map_input' || n.kind === 'image_field')
+const needsInput = (graph: MapGraph) => graph.nodes.some((n) => n.kind === 'map_in' || n.kind === 'image_field')
 const recipes = () => mapRecipeRegistry.list().filter((r) => !needsInput(r.graph))
 const sized = (kind: string) => mapNodeRegistry.get(kind)?.inputs.find((i) => i.id === SIZE)
 

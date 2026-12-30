@@ -8,7 +8,8 @@ registerLogicNodeGroup(
     subgroups: [
       { id: 'arithmetic', label: 'Arithmetic' },
       { id: 'random', label: 'Random & Dice' },
-      { id: 'vectors', label: 'Vectors' }
+      { id: 'vectors', label: 'Vectors' },
+      { id: 'text', label: 'Text' }
     ]
   },
   'builtin'

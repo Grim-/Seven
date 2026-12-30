@@ -1,0 +1,40 @@
+[meta]
+id = on_and_off
+name = "On and Off Switch"
+tags = switch, lever, flag, signal
+category = blocks
+dmCallable = true
+description = "A lever that remembers: on, off, on again. Each way has its own message and Signal, and other boards can check its flag."
+order = 84
+
+[properties]
+flag = string(value=lever) name="Flag" section="Switch" hint="The flag it is kept in; give each lever its own" exposed=true
+on_message = string(value="Gears begin to turn.") name="Message When On" section="Turned On" hint="Shown as it goes on" exposed=true
+on_signal = signal(value=lever_on) name="Signal When On" section="Turned On" hint="Heard by every board listening for it" exposed=true
+off_message = string(value="The gears grind to a halt.") name="Message When Off" section="Turned Off" hint="Shown as it goes off" exposed=true
+off_signal = signal(value=lever_off) name="Signal When Off" section="Turned Off" hint="Heard by every board listening for it" exposed=true
+
+[nodes]
+root: logic_root "On Pull"
+v_flag: logic_string "Flag" property=flag
+v_on_msg: logic_string "Message When On" property=on_message
+v_on_sig: logic_signal_ref "Signal When On" property=on_signal
+v_off_msg: logic_string "Message When Off" property=off_message
+v_off_sig: logic_signal_ref "Signal When Off" property=off_signal
+pull: logic_toggle_flag "Pull It"
+say_on: piece:world.cue "Say It Is On"
+tell_on: logic_emit_signal "On"
+say_off: piece:world.cue "Say It Is Off"
+tell_off: logic_emit_signal "Off"
+
+[edges]
+root.exec -> pull.exec
+v_flag.value -> pull.key
+pull.on -> say_on.exec
+v_on_msg.value -> say_on.message
+say_on.next -> tell_on.exec
+v_on_sig.value -> tell_on.signal
+pull.off -> say_off.exec
+v_off_msg.value -> say_off.message
+say_off.next -> tell_off.exec
+v_off_sig.value -> tell_off.signal

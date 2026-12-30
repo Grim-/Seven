@@ -255,6 +255,7 @@ export function BrowsePick({
       <Popover
         align={align}
         disabled={disabled}
+        triggerSurface="field"
         className={cn('w-[min(30rem,92vw)] p-3', popoverClassName)}
         rootClassName="min-w-0 flex-1"
         triggerClassName={cn(

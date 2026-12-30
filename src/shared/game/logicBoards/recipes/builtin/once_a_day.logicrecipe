@@ -1,0 +1,36 @@
+[meta]
+id = once_a_day
+name = "Once a Day"
+tags = cooldown, time, signal
+category = blocks
+dmCallable = true
+description = "Lets something happen, then holds it back until enough time has passed, saying how long is left. What happens is up to the boards that hear its Signal."
+order = 83
+
+[properties]
+minutes = int(value=1440, span={ min: 1, max: 10080, step: 5 }) name="Wait" section="Time" hint="Minutes on the World's clock; 1440 is a day" exposed=true
+too_soon = string(value="Not yet. Minutes left:") name="Message When Too Soon" section="Time" hint="Shown with the minutes left after it" exposed=true
+ready_signal = signal(value=daily_ready) name="Signal When Ready" section="After" hint="Heard by every board listening for it" exposed=true
+memory = string(value="") name="Remembered As" section="After" hint="Give each its own name when several triggers share this board; empty: the board's own" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_minutes: logic_int "Wait" property=minutes
+v_soon: logic_string "Message When Too Soon" property=too_soon
+v_signal: logic_signal_ref "Signal When Ready" property=ready_signal
+v_memory: logic_string "Remembered As" property=memory
+wait: logic_cooldown "Long Enough?"
+words: logic_join_text "With the Minutes" in:between=" "
+say: piece:world.cue "Too Soon"
+tell: logic_emit_signal "Tell Other Boards"
+
+[edges]
+root.exec -> wait.exec
+v_minutes.value -> wait.minutes
+v_memory.value -> wait.key
+wait.ready -> tell.exec
+v_signal.value -> tell.signal
+wait.cooling -> say.exec
+v_soon.value -> words.a
+wait.left -> words.b
+words.text -> say.message

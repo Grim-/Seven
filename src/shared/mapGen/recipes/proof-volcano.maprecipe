@@ -11,14 +11,19 @@ description = A Volcanic island whose height is a radial cone, sunk into a calde
 [properties]
 crater_radius = float(value=0.12, span={ min: 0, max: 1, step: 0.01 }) name="Crater Radius" section="Crater" exposed=true
 fill = tile(value=lava) name="Fill" section="Crater" exposed=true
+biome = biome(value=volcanic) name="Biome" section="Mountain" exposed=true
+peak = float(value=22, span={ min: 0, max: 32, step: 1 }) name="Height" section="Mountain" exposed=true
+spread = float(value=0.45, span={ min: 0.1, max: 1.5, step: 0.05 }) name="Width" section="Mountain" hint="How far its slopes reach, as a share of the map" exposed=true
 
 [nodes]
+p_biome = value_biome property=biome at=60,360
+p_spread = value_float property=spread at=340,420
 n_root = root(size=[64, 64]) at=60,180
 n_craterRadius = value_float property=crater_radius at=640,840
 n_fill = value_tile property=fill at=1840,180
-n_land = shaper_stamped(biome=volcanic) at=340,180
-n_cone = gradient_radial(radius=0.45, power=1.5) at=640,420
-n_peak = value_float(value=22) at=640,660
+n_land = shaper_stamped at=340,180
+n_cone = gradient_radial(power=1.5) at=640,420
+n_peak = value_float property=peak at=640,660
 n_coneH = math_multiply at=940,480
 n_crater = gradient_radial label="Crater" at=940,840
 n_rim = math_step(edge=0.05) label="Caldera" expose=[out] at=1240,840
@@ -29,6 +34,8 @@ n_lava = fill_map at=2140,180
 n_out = map_output(layerName=Volcano) at=2740,320
 
 [wires]
+p_biome.value -> n_land.biome
+p_spread.value -> n_cone.radius
 n_root.out -> n_land.in
 n_cone.out -> n_coneH.a
 n_peak.value -> n_coneH.b

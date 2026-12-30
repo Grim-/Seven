@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { GraphProperty } from '@shared/graphTypes'
 import type { MenuItem } from '../ui'
 
 /** One recipe a studio can start something new from. */
@@ -8,6 +9,8 @@ export interface StudioRecipe {
   description?: string
   category?: string
   tags: readonly string[]
+  /** Its graph's properties; the card lists the exposed ones. */
+  properties?: readonly GraphProperty[]
   badge?: string
   thumb?: (live: boolean) => ReactNode
   icon?: ReactNode
@@ -28,6 +31,8 @@ export interface StudioNewEntries {
   starts: StudioStart[]
   recipes: StudioRecipe[]
   options?: ReactNode
+  /** What picking a recipe does, in its menu; "Create" when not given. */
+  pickLabel?: string
   create: (recipeId: string) => Promise<unknown> | void
   recipeMenu?: (recipe: StudioRecipe) => MenuItem[]
 }
@@ -46,6 +51,8 @@ export interface StudioItem {
   name: string
   description?: string
   tags: readonly string[]
+  /** Its graph's properties; the card lists the exposed ones. */
+  properties?: readonly GraphProperty[]
   facts?: ReactNode
   thumb?: (live: boolean) => ReactNode
   icon?: ReactNode

@@ -23,7 +23,7 @@ import { MapView } from '../map/MapView'
 import { PlaceLabel } from './PlaceLabel'
 import { PlaceAreas } from './PlaceAreas'
 import { RegionEdges } from './RegionEdges'
-import { TokenView, type TokenBar, type TokenRole } from './TokenView'
+import { TokenView, redrawTokens, type TokenBar, type TokenRole } from './TokenView'
 import { MapHold } from './MapHold'
 import { PLAY_WORK_AREA } from '@shared/game/playWork'
 import { windowWork } from '../../store/work'
@@ -288,6 +288,26 @@ export class ExploreScene implements Scene {
     if (skip) this.hold?.look(this.lastArea, skip).catch(noteFailure('play', 'Could not read the map'))
   }
 
+  /** Reads the chunks on screen `view` needs the tiles of; the map counts as read once they are. */
+  private readChunks(view: MapView | null, area: Bounds): void {
+    this.hold
+      ?.look(area, view?.pictured())
+      .then(() => {
+        if (!view || view !== this.mapView || this.gone) return
+        this.readView = view
+        this.showHeld()
+        this.finishMap()
+      })
+      .catch(noteFailure('play', 'Could not read the map'))
+  }
+
+  /** Chunks shown from afar have no saved picture: they are drawn from their tiles, so those are read. */
+  private tilesNeeded(view: MapView): void {
+    if (this.gone || view !== this.mapView || !this.lastArea) return
+    if (!this.drawn) this.readView = null
+    this.readChunks(view, this.lastArea)
+  }
+
   /** Part of the map in view was painted; once `all` of it is, the drawing it replaces goes. */
   private mapPainted(view: MapView, all: boolean): void {
     if (this.gone || view !== this.mapView) return
@@ -356,6 +376,7 @@ export class ExploreScene implements Scene {
     for (const old of new Set([this.leavingView, was])) if (old && !(same && old === before)) old.destroy()
     this.leavingView = same ? before : null
     view.onPainted = (all) => this.mapPainted(view, all)
+    view.onTilesNeeded = () => this.tilesNeeded(view)
     this.mapView = view
     this.root.addChildAt(view.root, 0)
   }
@@ -1005,7 +1026,8 @@ export class ExploreScene implements Scene {
       this.events.emit('camera', cam)
     }
     const zoom = this.engine.camera.zoom
-    if (zoom !== this.zoom) {
+    const zooming = zoom !== this.zoom
+    if (zooming) {
       this.zoom = zoom
       this.mapView?.zoomed(zoom)
       this.marker?.layout(zoom)
@@ -1019,19 +1041,11 @@ export class ExploreScene implements Scene {
       this.regionEdges?.show(area)
       this.insideViews?.look(this.data.insides ?? [], area, cam.zoom)
       this.shownMap = this.mapView
-      const view = this.mapView
-      this.hold
-        ?.look(area, view?.pictured())
-        .then(() => {
-          if (!view || view !== this.mapView || this.gone) return
-          this.readView = view
-          this.showHeld()
-          this.finishMap()
-        })
-        .catch(noteFailure('play', 'Could not read the map'))
+      this.readChunks(this.mapView, area)
     }
-    for (const t of this.tokens.values()) t.layout(zoom)
-    for (const m of this.markers.values()) m.layout(zoom)
+    const views = [...this.tokens.values(), ...this.markers.values()]
+    for (const view of views) view.layout(zoom)
+    if (!redrawTokens(views, zooming)) this.engine.invalidate()
   }
 
   exit(): void {

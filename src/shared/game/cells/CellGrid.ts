@@ -187,6 +187,38 @@ export class CellGrid {
   }
 
   /**
+   * Nearest grabbable point on a cell border within `within`: prefers an existing corner vertex, falling back to the
+   * closest projected point along a border segment (so dragging an edge inserts and pulls a new bend).
+   */
+  borderPoint(at: Point, within: number): { point: Point; isCorner: boolean } | null {
+    const existing = this.corner(at, within)
+    if (existing) return { point: existing, isCorner: true }
+    let best: Point | null = null
+    let bestDistance = within
+    for (const cell of this.around(at, within)) {
+      for (const ring of [cell.outline, ...cell.holes]) {
+        for (let i = 0; i < ring.length; i++) {
+          const p = ring[i]
+          const q = ring[(i + 1) % ring.length]
+          const dx = q.x - p.x
+          const dy = q.y - p.y
+          const len2 = dx * dx + dy * dy
+          if (len2 < 1) continue
+          const rawT = ((at.x - p.x) * dx + (at.y - p.y) * dy) / len2
+          const t = Math.max(0.08, Math.min(0.92, rawT))
+          const proj = { x: p.x + dx * t, y: p.y + dy * t }
+          const distance = Math.hypot(proj.x - at.x, proj.y - at.y)
+          if (distance <= bestDistance) {
+            best = proj
+            bestDistance = distance
+          }
+        }
+      }
+    }
+    return best ? { point: best, isCorner: false } : null
+  }
+
+  /**
    * Where a line from `a` to `b` crosses cell borders (holes and narrow pieces included), as fractions of the way
    * along it, in order, 0 and 1 included; none with no cells.
    */

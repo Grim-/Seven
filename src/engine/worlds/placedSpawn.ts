@@ -2,8 +2,10 @@ import { placedKey } from '@shared/effects'
 import { createComponent, GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
 import { mapStateKey } from '@shared/game/interior'
 import type { GameSave } from '@shared/game/save'
+import type { MapData } from '@shared/maps'
 import { effectCatalog } from '../effects/catalog'
-import { placedThings, type PlacedThing } from '../effects/placed'
+import { placedThings, thingsPlacedOn, type PlacedThing } from '../effects/placed'
+import { noteFailure } from '../util/report'
 import { saves } from './saves'
 import { worlds } from './store'
 
@@ -53,4 +55,27 @@ export function spawnPlaced(save: GameSave): GameSave {
   return placed === save.placed ? save : { ...save, placed }
 }
 
+/** `save` with everything on the maps someone stands on spawned, written when any of it was new. */
+export function spawnedNow(save: GameSave): GameSave {
+  const next = spawnPlaced(save)
+  return next === save ? save : saves.write(next)
+}
+
 saves.shapeWith(spawnPlaced)
+
+// Something new on a map already in play joins the saves standing on it at once, not when they next happen to be written.
+worlds.on('mapSaved', (world: string, instance: MapData) => {
+  const things = thingsPlacedOn(instance)
+  for (const save of saves.all()) {
+    if (save.world !== world || !Object.keys(save.stand[instance.id] ?? {}).length) continue
+    const map = mapStateKey(save, instance.id)
+    // What was looked at so far may have been the map before this change.
+    spawnedAt.delete(`${save.id}|${map}`)
+    if (saves.isEarlier(save.id) || things.every((t) => save.placed[placedKey({ map, id: t.id })])) continue
+    try {
+      spawnedNow(save)
+    } catch (err) {
+      noteFailure(err, 'worlds', `Could not put what is new on "${instance.name}" into the save "${save.name}"`)
+    }
+  }
+})

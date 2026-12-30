@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { showInData } from './library'
-import { useDataStudio } from './openDataStudio'
+import { showDataStudio } from './openDataStudio'
 
 export const useCharacterStudioTarget = create<{ id: string | null }>(() => ({ id: null }))
 
@@ -9,6 +9,6 @@ export const useCharacterStudioTarget = create<{ id: string | null }>(() => ({ i
  * studio, beside the list of kinds. With no id it opens the list of characters.
  */
 export function openCharacterStudio(sheetId?: string): void {
-  useDataStudio.setState({ studio: null })
+  showDataStudio(null)
   showInData({ kind: 'sheet', id: sheetId ?? 'all' })
 }

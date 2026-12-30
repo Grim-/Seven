@@ -1,6 +1,6 @@
 import { CONDITIONS, type EffectGroup } from '../../effectGroups'
 import { registerComponent, type GameEntity } from '../../core'
-import { ActionPiece, type ActionEvent } from '../Action'
+import { ActionPiece, type ActionEvent, type EffectSide } from '../Action'
 import { Buffs } from '../Buffs'
 import { BUFF_MATCH_PARAMS, buffLinks, matchedBuffs } from './buffMatch'
 
@@ -22,6 +22,7 @@ export class MoveBuff extends ActionPiece {
   static readonly GROUP: EffectGroup | null = CONDITIONS
   static readonly ICON: string = 'ArrowLeftRight'
   static readonly AIMS: boolean = false
+  static readonly NEEDS: readonly EffectSide[] = ['user', 'target']
 
   handle(event: ActionEvent): void {
     const [from, to] = (WAYS[String(this.params.way)] ?? WAYS.steal)(event)

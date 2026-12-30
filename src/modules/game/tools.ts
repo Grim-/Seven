@@ -582,7 +582,7 @@ export const gameTools: ToolDef[] = [
       type: 'object',
       properties: {
         world: { type: 'string', description: 'World id' },
-        mapId: { type: ['string', 'null'], description: 'Optional map id (defaults to first map in world)' },
+        mapId: { type: ['string', 'null'], description: 'Optional map id (defaults to the World’s main map)' },
         layerId: { type: 'string', description: 'Layer id' },
         mode: { enum: ['show', 'hide', 'open', 'block'], description: 'Layer state change' }
       },
@@ -593,7 +593,7 @@ export const gameTools: ToolDef[] = [
       const layerId = str(params.layerId)
       const mode = str(params.mode)
       const save = currentSave(world)
-      const targetMap = str(params.mapId) || worlds.outlineUses(world)[0]?.map || ''
+      const targetMap = str(params.mapId) || worlds.mainMap(world) || ''
       if (!targetMap || !layerId) throw new ToolError('mapId and layerId are required')
 
       const prevMap = save.mapLayers?.[targetMap] ?? {}
@@ -675,7 +675,7 @@ export const gameTools: ToolDef[] = [
       const mapId =
         str(params.mapId) ||
         Object.keys(save.stand).find((m) => Boolean(save.stand[m]?.[initiatorId])) ||
-        worlds.outlineUses(world)[0]?.map ||
+        worlds.mainMap(world) ||
         ''
       if (!mapId) throw new ToolError('No map found for battle.')
       const updated = startBattle({ world, map: mapId, initiatorId, targetIds })
@@ -809,6 +809,24 @@ export const gameTools: ToolDef[] = [
     },
     async execute(params) {
       return describeWorldLayers(str(params.world))
+    }
+  },
+  {
+    name: 'set_main_map',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Make one of a world\'s maps its main map: the one used wherever no map is named.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        map: { type: 'string', description: 'Map id' }
+      },
+      required: ['world', 'map']
+    },
+    async execute(params) {
+      const { name, mainMap } = worlds.setMainMap(str(params.world), str(params.map))
+      return `The main map of ${name} is ${mainMap}.`
     }
   },
   {

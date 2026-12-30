@@ -1,5 +1,7 @@
 import { memo, useMemo } from 'react'
 import { cn } from '../../lib/cn'
+import { pointerLight } from '../../lib/pointerLight'
+import { PointerGlow } from './PointerGlow'
 import { Pressable } from './Pressable'
 import { VirtualList } from './VirtualList'
 import { useColumnResize, type ResizableCol } from './useColumnResize'
@@ -53,9 +55,11 @@ const ManifestRow = memo(function ManifestRow({
     <Pressable
       {...props}
       {...shellState(picked, over, dragging)}
-      className={cn('shell-row grid w-full min-w-0 cursor-pointer items-center px-2 text-left', enter && 'shell-enter')}
+      {...pointerLight}
+      className={cn('shell-row lit grid w-full min-w-0 cursor-pointer items-center px-2 text-left', enter && 'shell-enter')}
       style={enter ? enterStyle(index, baseStyle) : baseStyle}
     >
+      <PointerGlow />
       <span className="pr-2.5 text-faint">{String(index + 1).padStart(3, '0')}</span>
       <span className="min-w-0 truncate pl-2 pr-2.5">{item.tag && <span className="shell-tag">{item.tag}</span>}</span>
       <span className="flex min-w-0 items-center gap-2.5 pl-2 pr-2.5">

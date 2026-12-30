@@ -4,10 +4,11 @@ import type { Catalog, ComponentDef, ComponentRecord, EntityRecord } from '../sr
 import type { GameSave } from '../src/shared/game/save'
 import type { MapData } from '../src/shared/maps'
 import './support/viteGlob'
+import { thingsIn, traits } from './support/gameThing'
 
 // Loaded after the glob hook: the game pieces and defs load their folders.
 const { Body, remainsOf } = await import('../src/shared/game/components')
-const { createComponent, GameEntity } = await import('../src/shared/game/core')
+const { GameEntity } = await import('../src/shared/game/core')
 const { catalogData, catalogFrom, defTypes, starterDefs } = await import('../src/shared/game/defs')
 const { TRAIT_TEMPLATES } = await import('../src/shared/game/templateKinds')
 const { convertBodyPieces, moveObjectHealth } = await import('../src/engine/conversions/trees/bodyPieces')
@@ -16,16 +17,7 @@ type GameEntity = InstanceType<typeof GameEntity>
 const cat: Catalog = catalogFrom(catalogData(Object.fromEntries(defTypes().map((t) => [t.type, starterDefs(t)]))))
 const resistOf = (t: string): string => cat.damageType(t)?.resistedBy || `${t}_resist`
 
-function thing(name: string, defs: ComponentDef[]): GameEntity {
-  const entity = new GameEntity(name, { kind: 'character_template', id: '' }, name, cat)
-  for (const def of defs) {
-    const made = createComponent(def)
-    assert.ok(made, `could not build ${def.type}`)
-    entity.add(made)
-  }
-  entity.start()
-  return entity
-}
+const thing = thingsIn(cat)
 
 const hit = (type: string) => ({ type, cause: 'test', source: null })
 
@@ -82,7 +74,7 @@ describe('Flammable trait', () => {
   it('burns from fire damage and not from other damage', () => {
     const trait = cat.template(TRAIT_TEMPLATES, 'flammable')
     assert.ok(trait, 'the Flammable trait ships built in')
-    const door = thing('door', [{ type: 'body', stat: 'health', base: { health: 30 } }, trait])
+    const door = thing('door', [{ type: 'body', stat: 'health', base: { health: 30 } }, traits(trait)])
     const sent: { kind: string; data: Record<string, unknown> }[] = []
     const view = (event: { kind: string; data: Record<string, unknown> }) => void sent.push(event)
     door.comp(Body)!.damage(3, hit('slashing'), { view })

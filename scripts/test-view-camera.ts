@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { easeOut, fitView, heldInEdge, panSpeed, pinchedView, pinchOf, viewBetween, withinZoom } from '../src/renderer/src/components/space/viewMotion'
+import { easedZoom, easeOut, fitView, heldInEdge, panSpeed, pinchedView, pinchOf, viewBetween, withinZoom, ZoomMotion, zoomOutgrown } from '../src/renderer/src/components/space/viewMotion'
 import { ViewCamera, type CameraDriver, type View } from '../src/renderer/src/components/space/ViewCamera'
 import { MapCamera } from '../src/renderer/src/components/play/worldMap/MapCamera'
 import { LIVE_VIEW_TILES, LiveMapCamera } from '../src/renderer/src/components/maps/LiveMapCamera'
 import { areaFrom0 } from '../src/shared/mapLayers/area'
-import { chunksInView } from '../src/shared/mapLayers/chunk'
+import { chunkCountInView, chunksInView } from '../src/shared/mapLayers/chunk'
 
 const frame = { w: 400, h: 300 }
 const size = { x: 0, y: 0, w: 1000, h: 500 }
@@ -145,4 +145,93 @@ test('the world map zooms out to the whole map layer and in to a few tiles acros
   assert.equal(new ViewCamera().holdsEdge, false)
   const tiny = new MapCamera({ w: 4000, h: 4000 })
   assert.equal(tiny.limits(fit, frame).max, fit.scale, 'never nearer than the whole when a tile outgrows the frame')
+})
+
+test("a studio's map zooms out until the map and the stamp held beside it fit, never less far than without", () => {
+  const tile = { w: 32, h: 32 }
+  const screen = { w: 1600, h: 820 }
+  const box = (columns: number, rows: number) => ({ x: 0, y: 0, w: columns * tile.w, h: rows * tile.h })
+  const camera = new LiveMapCamera(tile)
+  const map = box(128, 128)
+  const plain = camera.limits(fitView(map, screen), screen)
+  assert.ok(screen.h / plain.min / tile.h < 500, 'a 500 tile stamp did not fit')
+  camera.whole = { w: (128 + 500) * tile.w, h: (128 + 500) * tile.h }
+  const roomy = camera.limits(fitView(map, screen), screen)
+  assert.ok(screen.h / roomy.min / tile.h >= 628 && screen.w / roomy.min / tile.w >= 628)
+  assert.equal(roomy.max, plain.max)
+  camera.whole = map
+  assert.equal(camera.limits(fitView(map, screen), screen).min, plain.min, 'a small map keeps the room it had')
+  const huge = box(4096, 4096)
+  camera.whole = huge
+  const whole = fitView(huge, screen)
+  assert.equal(camera.limits(whole, screen).min, whole.scale)
+})
+
+test('the chunks in view are counted as they are listed', () => {
+  const tile = { w: 32, h: 32 }
+  const area = { column: -40, row: 0, columns: 700, rows: 300 }
+  for (const view of [null, { x: -9000, y: 100, w: 20000, h: 5000 }, { x: 500000, y: 0, w: 10, h: 10 }, { x: 5000, y: 5000, w: 300, h: 300 }]) {
+    assert.equal(chunkCountInView(area, tile, view), chunksInView(area, tile, view).length)
+  }
+})
+
+test('an eased zoom closes in on its goal, never past it, the point under the pointer staying there', () => {
+  const at = { x: 120, y: 80 }
+  let v: View = { scale: 1, x: 30, y: -20 }
+  const under = { x: (at.x - v.x) / v.scale, y: (at.y - v.y) / v.scale }
+  let frames = 0
+  while (v.scale !== 1.6) {
+    const next = easedZoom(v, 1.6, at, 1000 / 60)
+    assert.ok(next.scale > v.scale && next.scale <= 1.6)
+    v = next
+    assert.ok(Math.abs((at.x - v.x) / v.scale - under.x) < 1e-6 && Math.abs((at.y - v.y) / v.scale - under.y) < 1e-6)
+    assert.ok(++frames < 60, 'there within a second')
+  }
+  assert.ok(frames > 5, 'over several frames, not in one jump')
+  assert.equal(easedZoom({ scale: 2, x: 0, y: 0 }, 2, at, 16).scale, 2, 'already there (at a limit) it ends at once')
+})
+
+test('a zoom goes all the way from its first frame, whatever time that frame has, and stops only there or at a limit', () => {
+  const free = (v: View) => v
+  const run = (zoom: ZoomMotion, times: number[], hold = free, from: View = { scale: 1, x: 0, y: 0 }) => {
+    const seen = [from]
+    for (const now of times) {
+      const { view, done } = zoom.step(now, seen[seen.length - 1], hold)
+      seen.push(view)
+      if (done) break
+    }
+    return seen
+  }
+  const frames = (from: number) => Array.from({ length: 90 }, (_, i) => from + (i * 1000) / 60)
+  const at = { x: 10, y: 10 }
+  // A display frame's time is often before the wheel turned that started the zoom: its first step still moves.
+  for (const goal of [1.5, 0.6]) {
+    const seen = run(new ZoomMotion(goal, at), frames(1000))
+    assert.notEqual(seen[1].scale, 1, 'it moves on its first frame')
+    assert.equal(seen[seen.length - 1].scale, goal)
+  }
+  assert.equal(run(new ZoomMotion(1.5, at), [1000, 1000, 990, ...frames(1016)]).at(-1)!.scale, 1.5, 'a frame with no time passed does not end it')
+  const zoom = new ZoomMotion(1.5, at)
+  const part = zoom.step(1000, { scale: 1, x: 0, y: 0 }, free)
+  zoom.to(3, at)
+  assert.equal(run(zoom, frames(1016), free, part.view).at(-1)!.scale, 3, 'turned further, it goes on')
+  const held = run(new ZoomMotion(3, at), frames(1000), (v) => withinZoom(v, { min: 0.1, max: 2 }, at))
+  assert.equal(held.at(-1)!.scale, 2)
+  assert.ok(held.length < 60, 'held back, it ends')
+})
+
+test('what is drawn is only drawn again mid-zoom once the zoom has outgrown it, in or out', () => {
+  assert.equal(zoomOutgrown(1, 1.1), false)
+  assert.equal(zoomOutgrown(1, 0.9), false)
+  assert.equal(zoomOutgrown(1, 1.3), true)
+  assert.equal(zoomOutgrown(1, 0.75), true)
+  let [view, drawn, redraws, frames]: [View, number, number, number] = [{ scale: 1, x: 0, y: 0 }, 1, 0, 0]
+  while (view.scale !== 4) {
+    view = easedZoom(view, 4, { x: 0, y: 0 }, 1000 / 60)
+    frames++
+    if (!zoomOutgrown(drawn, view.scale)) continue
+    drawn = view.scale
+    redraws++
+  }
+  assert.ok(redraws < frames / 3, `${redraws} redraws over ${frames} frames`)
 })

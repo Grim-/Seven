@@ -1,5 +1,7 @@
 import { memo, useMemo } from 'react'
 import { cn } from '../../lib/cn'
+import { pointerLight } from '../../lib/pointerLight'
+import { PointerGlow } from './PointerGlow'
 import type { ShellHandlers, ShellItem, ShellViewProps } from './shellTypes'
 import { Pressable } from './Pressable'
 import { VirtualGrid } from './VirtualGrid'
@@ -35,9 +37,11 @@ const CardCell = memo(function CardCell({
     <Pressable
       {...props}
       {...shellState(picked, over, dragging)}
+      {...pointerLight}
       style={enter ? enterStyle(index, props.style) : props.style}
-      className={cn('shell-slate group flex w-full cursor-pointer gap-3 p-2.5 text-left', enter && 'shell-enter')}
+      className={cn('shell-slate lit group flex w-full cursor-pointer gap-3 p-2.5 text-left', enter && 'shell-enter')}
     >
+      <PointerGlow />
       <ShellSweep />
       {item.thumb ? (
         <span className="shell-art shrink-0" style={{ width: `${4 * scale}rem`, height: `${4 * scale}rem` }}>

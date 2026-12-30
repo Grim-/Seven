@@ -1,7 +1,7 @@
 import { useRef, type MouseEvent, type PointerEvent } from 'react'
 import { Skull, Compass } from 'lucide-react'
 import type { CreatureSpawner } from '@shared/maps'
-import type { Point } from '@shared/shapes'
+import type { Point, Size } from '@shared/shapes'
 import { cn } from '../../lib/cn'
 import { useViewZoom } from '../space/viewZoom'
 import { useSpaceDrag } from '../space/useSpaceDrag'
@@ -9,6 +9,7 @@ import { useSpaceDrag } from '../space/useSpaceDrag'
 interface SpawnerLayerProps {
   spawners: CreatureSpawner[]
   selectedId: string | null
+  snapTile?: Size
   onSelect: (spawner: CreatureSpawner) => void
   onMove: (id: string, at: Point) => void
   onMenu?: (spawner: CreatureSpawner, e: MouseEvent) => void
@@ -60,15 +61,28 @@ export function SpawnerPinFace({ spawner, selected = false }: { spawner: Pick<Cr
   )
 }
 
+function snapSpawnerPoint(raw: Point, snapTile: Size | undefined, alt: boolean): Point {
+  const snap = Boolean(snapTile) !== alt
+  const w = snapTile?.w ?? 32
+  const h = snapTile?.h ?? 32
+  if (!snap) return { x: Math.round(raw.x), y: Math.round(raw.y) }
+  return {
+    x: Math.round((Math.floor(raw.x / w) + 0.5) * w),
+    y: Math.round((Math.floor(raw.y / h) + 0.5) * h)
+  }
+}
+
 function SpawnerToken({
   spawner,
   selected,
+  snapTile,
   onSelect,
   onMove,
   onMenu
 }: {
   spawner: CreatureSpawner
   selected: boolean
+  snapTile?: Size
   onSelect: (s: CreatureSpawner) => void
   onMove: (id: string, at: Point) => void
   onMenu?: (s: CreatureSpawner, e: MouseEvent) => void
@@ -80,17 +94,27 @@ function SpawnerToken({
     true,
     (d) => {
       onSelect(spawner)
-      onMove(spawner.id, {
-        x: Math.round(spawner.at.x + d.delta.x / zoom),
-        y: Math.round(spawner.at.y + d.delta.y / zoom)
-      })
+      onMove(
+        spawner.id,
+        snapSpawnerPoint(
+          { x: spawner.at.x + d.delta.x / zoom, y: spawner.at.y + d.delta.y / zoom },
+          snapTile,
+          d.alt
+        )
+      )
     },
     () => onSelect(spawner)
   )
 
-  const shift = drag.live ? { x: drag.live.delta.x / zoom, y: drag.live.delta.y / zoom } : { x: 0, y: 0 }
-  const posX = spawner.at.x + shift.x
-  const posY = spawner.at.y + shift.y
+  const livePt = drag.live
+    ? snapSpawnerPoint(
+        { x: spawner.at.x + drag.live.delta.x / zoom, y: spawner.at.y + drag.live.delta.y / zoom },
+        snapTile,
+        drag.live.alt
+      )
+    : spawner.at
+  const posX = livePt.x
+  const posY = livePt.y
   const radius = spawner.triggerRadius ?? 128
 
   return (
@@ -117,11 +141,11 @@ function SpawnerToken({
         ref={boxRef}
         data-hit
         onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
-          onSelect(spawner)
           drag.begin('move', boxRef)(e)
         }}
         onPointerMove={drag.move}
         onPointerUp={drag.end}
+        onPointerCancel={drag.cancel}
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -147,6 +171,7 @@ function SpawnerToken({
 export function SpawnerLayer({
   spawners,
   selectedId,
+  snapTile,
   onSelect,
   onMove,
   onMenu
@@ -160,6 +185,7 @@ export function SpawnerLayer({
           key={spawner.id}
           spawner={spawner}
           selected={selectedId === spawner.id}
+          snapTile={snapTile}
           onSelect={onSelect}
           onMove={onMove}
           onMenu={onMenu}

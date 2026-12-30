@@ -3,7 +3,7 @@ import type { EventName } from '@shared/protocol'
 import { surfaceDefaults } from './surfaceDefaults'
 import type { MenuItem } from '../components/ui'
 import type { DataSelection } from '../store/data'
-import { isPageTypeKind, type LibrarySection } from '@shared/types'
+import { isPageTypeKind, type LibraryHit, type LibrarySection } from '@shared/types'
 import type { ModuleEntry, ModuleList } from '@shared/moduleList'
 import { entryWidget, registerWidgetUi, setDefaultEntryWidgetUi, type WidgetUi } from './widgets'
 
@@ -83,6 +83,8 @@ export interface KindUi {
   picker?: ComponentType<KindPickerProps>
   /** Chooses one entry of the kind in a field, in place of the searchable list; `world` is the world it belongs to, '' while that isn't chosen. */
   Choose?: ComponentType<{ world?: string; value: string; onChange: (id: string) => void; placeholder?: string }>
+  /** Every one there is, for things that aren't library entries (`entriesOfKind` asks the library for the rest). */
+  entries?: () => Promise<LibraryHit[]>
   showsAs?: string
   railUnder?: { kind: string; count: boolean }
   rail?: { label?: string; icon?: string }

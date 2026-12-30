@@ -196,29 +196,30 @@ export function AddPicker({ dashboard, onClose }: { dashboard: Dashboard; onClos
   return (
     <Modal
       open
+      glass
       wide
       title={`Add to ${dashboard.name}`}
       onClose={onClose}
-      bodyClassName="flex h-[72vh] min-h-0 flex-col p-3"
-      footer={
-        <>
-          <Button variant="ghost" icon={<Import />} disabled={busy} onClick={() => void importFiles()}>
-            Files from disk…
-          </Button>
-          <span className="flex-1 font-ui text-[11px] text-dim">
-            {clickToPlace
-              ? `Select any item, then click on ${dashboard.name} where you want to place it.`
-              : `Click any card, tile, or row to place it on ${dashboard.name}, or drag items straight onto the board.`}
-          </span>
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        </>
-      }
     >
       <KindExplorer
         id="board.addExplorer"
         onPick={pickEntry}
+        onClose={onClose}
+        footer={
+          <>
+            <Button variant="ghost" icon={<Import />} disabled={busy} onClick={() => void importFiles()}>
+              Files from disk…
+            </Button>
+            <span className="flex-1 font-ui text-[11px] text-dim">
+              {clickToPlace
+                ? `Select any item, then click on ${dashboard.name} where you want to place it.`
+                : `Click any card, tile, or row to place it on ${dashboard.name}, or drag items straight onto the board.`}
+            </span>
+            <Button variant="primary" onClick={onClose}>
+              Done
+            </Button>
+          </>
+        }
         tabs={[
           {
             id: '__glances',

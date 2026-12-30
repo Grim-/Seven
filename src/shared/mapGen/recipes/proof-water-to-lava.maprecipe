@@ -6,29 +6,41 @@ category = Proof
 order = 105
 size = 64
 seed = water-to-lava-7
-description = Select Tile finds the sea and the rivers in the mapâ€™s own tiles; Max joins them and Apply Mask turns all of it to Lava.
+description = Select Tile finds the sea and the rivers in the map’s own tiles; Max joins them and Apply Mask turns all of it to Lava.
+
+[properties]
+biome = biome(value=temperate) name="Biome" section="World" exposed=true
+first = tile(value=sea_water) name="Turn This" section="Tiles" exposed=true
+second = tile(value=fresh_water) name="And This" section="Tiles" exposed=true
+tile = tile(value=lava) name="Into This" section="Tiles" exposed=true
 
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_tile = value_tile property=tile at=-260,280
 n_root = root(size=[64, 64]) at=60,180
-n_land = shaper_stamped(biome=temperate) at=340,180
+n_land = shaper_stamped at=340,180
 n_elev = elevation_pass at=640,180
-n_seaTile = value_tile(value=sea_water) at=640,520
-n_riverTile = value_tile(value=fresh_water) at=640,680
+n_flow = carve_path(fill=fresh_water, count=[2, 4]) at=790,180
+n_seaTile = value_tile property=first at=640,520
+n_riverTile = value_tile property=second at=640,680
 n_sea = select_tile at=940,420
 n_river = select_tile at=940,640
 n_water = math_max at=1240,520
-n_lava = fill_map(fill=lava) at=1540,180
+n_lava = fill_map at=1540,180
 n_out = map_output(layerName="Water to Lava") at=1840,180
 
 [wires]
+p_biome.value -> n_land.biome
+p_tile.value -> n_lava.fill
 n_root.out -> n_land.in
 n_land.terrain -> n_elev.terrain
-n_elev.terrain.tiles -> n_sea.tiles
+n_elev.terrain -> n_flow.in
+n_flow.map.tiles -> n_sea.tiles
 n_seaTile.value -> n_sea.tile
-n_elev.terrain.tiles -> n_river.tiles
+n_flow.map.tiles -> n_river.tiles
 n_riverTile.value -> n_river.tile
 n_sea.mask -> n_water.a
 n_river.mask -> n_water.b
-n_elev.terrain -> n_lava.in
+n_flow.map -> n_lava.in
 n_water.out -> n_lava.mask
 n_lava.out -> n_out.map

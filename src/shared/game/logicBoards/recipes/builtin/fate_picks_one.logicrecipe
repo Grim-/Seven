@@ -1,0 +1,58 @@
+[meta]
+id = fate_picks_one
+name = "Fate Picks One"
+tags = random, party, curse, blessing
+category = blocks
+dmCallable = true
+signals = fate_calls
+description = "One of the party, nobody knows who, is blessed or cursed. For an idol, a card drawn, a wish made carelessly."
+order = 85
+
+[properties]
+good_chance = float(value=50, span={ min: 0, max: 100, step: 5 }) name="Chance of Good Luck" section="Fate" hint="In percent; the rest is bad luck" exposed=true
+good_buff = buff(value=shielded) name="Blessing" section="Good Luck" hint="The Buff they get" exposed=true
+good_words = string(value="is smiled upon.") name="Words When Blessed" section="Good Luck" hint="Shown after their name" exposed=true
+bad_buff = buff(value=poisoned) name="Curse" section="Bad Luck" hint="The Buff they get" exposed=true
+bad_words = string(value="feels a cold hand close.") name="Words When Cursed" section="Bad Luck" hint="Shown after their name" exposed=true
+rounds = int(value=10, span={ min: 0, max: 100, step: 1 }) name="Rounds" section="Fate" hint="0: as long as the Buff itself says" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_chance: logic_float "Chance of Good Luck" property=good_chance
+v_good: logic_buff_ref "Blessing" property=good_buff
+v_good_w: logic_string "Words When Blessed" property=good_words
+v_bad: logic_buff_ref "Curse" property=bad_buff
+v_bad_w: logic_string "Words When Cursed" property=bad_words
+v_rounds: logic_int "Rounds" property=rounds
+party: logic_get_party "The Party"
+one: logic_pick_from_group "One of Them"
+who: logic_get_entity_info "Who It Is"
+luck: logic_chance "Good or Bad?"
+bless: logic_modify_buff "Blessed"
+curse: logic_modify_buff "Cursed"
+good_line: logic_join_text "Name and Words" in:between=" "
+bad_line: logic_join_text "Name and Words" in:between=" "
+say_good: piece:world.cue "Say Who"
+say_bad: piece:world.cue "Say Who"
+
+[edges]
+root.exec -> luck.exec
+v_chance.value -> luck.percent
+party.entities -> one.list
+one.picked -> who.target
+luck.yes -> bless.exec
+one.picked -> bless.target
+v_good.value -> bless.buff
+v_rounds.value -> bless.rounds
+bless.next -> say_good.exec
+who.name -> good_line.a
+v_good_w.value -> good_line.b
+good_line.text -> say_good.message
+luck.no -> curse.exec
+one.picked -> curse.target
+v_bad.value -> curse.buff
+v_rounds.value -> curse.rounds
+curse.next -> say_bad.exec
+who.name -> bad_line.a
+v_bad_w.value -> bad_line.b
+bad_line.text -> say_bad.message

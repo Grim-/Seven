@@ -84,6 +84,7 @@ export class RevokeGrant extends ActionPiece {
   static readonly type: string = 'action.revokeGrant'
   static readonly DESCRIPTION: string = 'Takes back every trait and ability this granted to the target.'
   static readonly PARAMS = { ...ActionPiece.PARAMS_BASE }
+  static readonly HOLDER_ONLY: boolean = true
   static readonly SENTENCE: string = 'Take back what this granted from the {who}'
   static readonly GROUP: EffectGroup | null = CONDITIONS
   static readonly ICON: string = 'Eraser'

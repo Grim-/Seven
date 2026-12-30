@@ -4,7 +4,6 @@ import type { ReactNode } from 'react'
 export function MapReviewStrip({ children }: { children: ReactNode }) {
   return (
     <div
-      data-slate-avoid="top"
       className="pointer-events-auto absolute left-1/2 top-11 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 border border-accent/45 tone-panel-95 px-2 py-1 shadow-panel phone:w-max phone:max-w-[calc(100vw-1rem)]"
     >
       {children}

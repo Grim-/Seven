@@ -36,6 +36,8 @@ export interface DrawContext {
   image(asset: string): CanvasImageSource | undefined
   /** Where the layer's tiles are read. */
   reader: LayerReader
+  /** The same object while the tilesets and their pictures are the same, loaded here yet or not: what a chunk's saved picture is known to be drawn with. */
+  look?: object
 }
 
 /**

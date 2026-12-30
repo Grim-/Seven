@@ -1,0 +1,39 @@
+[meta]
+id = announce
+name = "Announce Something"
+tags = message, notice, almanac, signal
+category = blocks
+dmCallable = true
+description = "Tells the World one thing everywhere at once: on screen, on the World Board, in the Almanac, and to every board listening."
+order = 82
+
+[properties]
+message = string(value="The bells ring out across the city.") name="Message" section="On Screen" hint="Shown to the player" exposed=true
+faction = faction(value=town_guard) name="Posted By" section="World Board" hint="Whose notice it is" exposed=true
+notice = string(value="By order of the watch, the gates close at dusk.") name="Notice" section="World Board" hint="What it says" exposed=true
+entry = string(value="The city closed its gates.") name="Almanac Entry" section="Almanac" hint="Written down for good" exposed=true
+after_signal = signal(value=news_spreads) name="Signal" section="Other Boards" hint="Heard by every board listening; the message goes with it as its Payload" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_message: logic_string "Message" property=message
+v_faction: logic_faction_ref "Posted By" property=faction
+v_notice: logic_string "Notice" property=notice
+v_entry: logic_string "Almanac Entry" property=entry
+v_signal: logic_signal_ref "Signal" property=after_signal
+say: piece:world.cue "Show the Message"
+post: logic_faction_shift "Post the Notice" in:powerDelta=0
+log: logic_log_almanac "Record It"
+tell: logic_emit_signal "Tell Other Boards"
+
+[edges]
+root.exec -> say.exec
+v_message.value -> say.message
+say.next -> post.exec
+v_faction.value -> post.faction
+v_notice.value -> post.notice
+post.next -> log.exec
+v_entry.value -> log.text
+log.next -> tell.exec
+v_signal.value -> tell.signal
+v_message.value -> tell.payload

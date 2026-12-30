@@ -1,5 +1,7 @@
 import { memo, useMemo } from 'react'
 import { cn } from '../../lib/cn'
+import { pointerLight } from '../../lib/pointerLight'
+import { PointerGlow } from './PointerGlow'
 import type { ShellHandlers, ShellItem, ShellViewProps } from './shellTypes'
 import { FaceCount, ShellAction, asideOf, draggingIndices, enterStyle, itemInteractionProps, shellState, useShellAddTiles } from './ShellParts'
 import { ShellFace } from './ShellFace'
@@ -32,9 +34,10 @@ const DeckCell = memo(function DeckCell({
     <Pressable
       {...props}
       {...shellState(picked, over, dragging)}
+      {...pointerLight}
       title={item.title}
       style={enter ? enterStyle(index, props.style) : props.style}
-      className={cn('group relative block min-w-0 w-full cursor-pointer text-left', enter && 'shell-enter')}
+      className={cn('lit group block min-w-0 w-full cursor-pointer text-left', enter && 'shell-enter')}
     >
       {item.face ?? (
         <ShellFace
@@ -47,6 +50,7 @@ const DeckCell = memo(function DeckCell({
           body={item.excerpt}
         />
       )}
+      <PointerGlow className="shell-cut rounded-[var(--radius-panel)]" />
       <FaceCount count={item.count} />
       {item.action && <ShellAction className="absolute right-2 top-2 z-10">{item.action}</ShellAction>}
     </Pressable>

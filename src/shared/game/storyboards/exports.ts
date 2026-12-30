@@ -219,6 +219,7 @@ export const MUTATIONS_EXPORTS: ExportSpec = {
       grant_faction_authority: { factionId: 'faction', actorSheet: SHEET },
       revoke_faction_authority: { factionId: 'faction', actorSheet: SHEET },
       toggle_map_layer: { mapId: 'map' },
+      set_atmosphere: { mapId: 'map' },
       set_object_flag: { mapId: 'map' },
       move_npc: { mapId: 'map' }
     }

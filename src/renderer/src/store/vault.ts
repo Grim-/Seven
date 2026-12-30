@@ -7,6 +7,7 @@ import { useData } from './data'
 import { useDashboards } from './dashboards'
 import { useWindows } from './windows'
 import { useImageHost } from './image'
+import { leaveEverything } from './unsaved'
 
 interface VaultState {
   status: VaultStatus
@@ -27,9 +28,8 @@ export const useVault = create<VaultState>((set) => ({
     await main('vault.unlock', { passphrase })
     set({ asking: false })
   },
-  lock: async () => {
-    await main('vault.lock')
-  },
+  // Locking closes everything open, so what is not saved is asked about first; cancelled, it stays unlocked.
+  lock: () => new Promise((done, fail) => leaveEverything(() => void main('vault.lock').then(() => done(), fail))),
   setup: async (passphrase) => {
     await main('vault.setup', { passphrase })
   }

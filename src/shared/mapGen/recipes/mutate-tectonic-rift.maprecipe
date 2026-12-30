@@ -15,23 +15,63 @@ depth = float(value=0.65, span={ min: 0.1, max: 1, step: 0.01 }) name="Rift Dept
 meander = float(value=0.28, span={ min: 0, max: 0.8, step: 0.01 }) name="Meander" section="Fault Line" exposed=true
 bridges = int(value=1, span={ min: 0, max: 4, step: 1 }) name="Land Bridges" section="Crossings" exposed=true
 
+bridge_width = float(value=0.08, span={ min: 0.01, max: 0.4, step: 0.01 }) name="Bridge Width" section="Crossings" exposed=true
+rift_tile = tile(value=sea_water) name="Rift" section="Tiles" hint="Water for a strait, Chasm or Lava for a crack in the ground" exposed=true
+bank_tile = tile(value=rock) name="Banks" section="Tiles" exposed=true
+repaint = bool(value=false) name="Repaint as One Biome" section="Repaint" hint="Off, every place keeps its own Biome" exposed=true
+biome = biome(value=temperate) name="Biome" section="Repaint" hint="Used when Repaint is on" exposed=true
+
 [nodes]
+n_angle = value_float property=angle at=-260,180
+n_width = value_unit property=width at=-260,280
+n_depth = value_unit property=depth at=-260,380
+n_meander = value_unit property=meander at=-260,480
+n_bridges = value_int property=bridges at=-260,580
+p_bridgeWidth = value_unit property=bridge_width at=-260,680
+p_rift = value_tile property=rift_tile at=-260,780
+p_bank = value_tile property=bank_tile at=-260,880
+p_repaint = value_bool property=repaint at=-260,980
+p_biome = value_biome property=biome at=-260,1080
 n_map = map_in at=60,180
-n_angle = value_float property=angle at=60,360
-n_width = value_unit property=width at=60,460
-n_depth = value_unit property=depth at=60,560
-n_meander = value_unit property=meander at=60,660
-n_bridges = value_int property=bridges at=60,760
 n_split = mod_tectonic_split at=420,260
-n_fill = fill_map(fill=temperate, invert=false) at=780,180
-n_out = map_output(layerName="Tectonic Rift", goBetween=true) at=1100,180
+n_full = value_float(value=32) at=420,900
+n_drop = math_multiply at=780,700
+n_lower = math_subtract at=1080,700
+n_solid = select_tile(match=liquid, invert=true) at=420,1160
+n_nearLand = shape_grow(radius=[3, 3]) at=420,1400
+n_carveLand = math_multiply at=780,960
+n_bankLand = math_multiply at=1080,960
+n_fill = fill_map at=1080,180
+n_banks = fill_map at=1380,180
+n_rift = fill_map at=1680,180
+n_out = map_output(layerName="Tectonic Rift", goBetween=true) at=1980,180
 
 [wires]
+p_bridgeWidth.value -> n_split.bridgeWidth
+n_split.carve -> n_carveLand.a
+n_solid.mask -> n_nearLand.in
+n_nearLand.out -> n_carveLand.b
+n_carveLand.out -> n_drop.a
+n_full.value -> n_drop.b
+n_map.out.height -> n_lower.a
+n_drop.out -> n_lower.b
+n_lower.out -> n_fill.in.height
+p_biome.value -> n_fill.fill
+p_repaint.value -> n_fill.mask
+n_map.out.tiles -> n_solid.tiles
+n_split.banks -> n_bankLand.a
+n_solid.mask -> n_bankLand.b
+n_fill.out -> n_banks.in
+n_bankLand.out -> n_banks.mask
+p_bank.value -> n_banks.fill
+n_banks.out -> n_rift.in
+n_carveLand.out -> n_rift.mask
+p_rift.value -> n_rift.fill
+n_rift.out -> n_out.map
 n_map.out -> n_split.in
 n_angle.value -> n_split.angle
 n_width.value -> n_split.width
 n_depth.value -> n_split.depth
 n_meander.value -> n_split.meander
 n_bridges.value -> n_split.bridges
-n_split.out -> n_fill.in
-n_fill.out -> n_out.map
+n_map.out -> n_fill.in

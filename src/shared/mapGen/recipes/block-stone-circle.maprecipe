@@ -1,0 +1,118 @@
+[meta]
+id = builtin:block:stone-circle
+name = Stone Circle
+tags = block, stamp, stones, shrine
+category = Building Blocks
+order = 216
+size = 32
+seed = block-stone-circle
+description = Standing stones in a ring around an altar, on worn ground, to stamp onto a map: a shrine, a burial site, a ritual ground.
+
+[properties]
+stone_tile = tile(value=cave_wall) name="Stones" section="Tiles" exposed=true
+ground_tile = tile(value=dirt) name="Ground" section="Tiles" exposed=true
+altar_tile = tile(value=stone_floor) name="Altar" section="Tiles" exposed=true
+stones = int(value=8, span={ min: 1, max: 16, step: 1 }) name="Stone Count" section="Stones" exposed=true
+ring = float(value=0.34, span={ min: 0.1, max: 0.45, step: 0.01 }) name="Ring Size" section="Stones" hint="From the middle, as a share of the piece" exposed=true
+stone_width = float(value=0.09, span={ min: 0.03, max: 0.4, step: 0.01 }) name="Stone Width" section="Stones" hint="Its share of the piece: high joins them into a wall" exposed=true
+stone_depth = float(value=0.09, span={ min: 0.03, max: 0.3, step: 0.01 }) name="Stone Depth" section="Stones" hint="Its share of the piece" exposed=true
+altar = float(value=0.2, span={ min: 0, max: 0.8, step: 0.05 }) name="Altar Size" section="Ground" hint="Its share of the piece: 0 has none" exposed=true
+fills = float(value=0.95, span={ min: 0.2, max: 1, step: 0.05 }) name="Ground Size" section="Ground" hint="Its share of the piece" exposed=true
+roughness = float(value=0.25, span={ min: 0, max: 0.8, step: 0.05 }) name="Rough Edges" section="Ground" hint="0 is a clean circle" exposed=true
+
+[nodes]
+p_stone = value_tile property=stone_tile at=-260,180
+p_ground = value_tile property=ground_tile at=-260,280
+p_altar = value_tile property=altar_tile at=-260,380
+p_stones = value_int property=stones at=-260,480
+p_ring = value_unit property=ring at=-260,580
+p_width = value_unit property=stone_width at=-260,680
+p_depth = value_unit property=stone_depth at=-260,780
+p_altarSize = value_unit property=altar at=-260,880
+p_fills = value_unit property=fills at=-260,980
+p_rough = value_unit property=roughness at=-260,1080
+n_root = root(size=[32, 32]) at=60,180
+n_half = value_float(value=0.5) at=60,420
+n_radius = math_multiply at=340,420
+n_round = gradient_radial at=620,420
+n_noise = noise_mask(scale=[0.1, 0.18]) at=340,700
+n_bumps = math_multiply at=620,700
+n_uneven = math_subtract at=900,420
+n_shape = math_step(edge=0.08) at=1180,420
+n_circle = gradient_radial(radius=0.5) at=60,960
+n_ringWide = math_add at=60,1200
+n_ringAt = math_invert at=340,1200
+n_offRing = math_difference at=620,960
+n_pastRing = math_step at=900,960
+n_band = math_invert at=1180,960
+n_altarFrom = math_invert at=620,1200
+n_altarAt = math_step at=900,1200
+n_halfTurn = value_float(value=180) at=60,1440
+n_quarter = value_float(value=90) at=60,1660
+n_first = math_divide at=340,1440
+n_side = math_add at=340,1700
+n_ahead = gradient_linear at=620,1440
+n_across = gradient_linear at=620,1700
+n_front = math_step(edge=0.5) at=900,1440
+n_off = math_difference at=900,1700
+n_twice = math_add at=1180,1700
+n_beside = math_step at=1460,1700
+n_strip = math_invert at=1740,1700
+n_ray = math_multiply at=1460,1440
+n_rays = transform_symmetry(kaleidoscope=false) at=1740,1440
+n_standing = math_multiply at=1740,960
+n_ground = fill_map at=1180,180
+n_altar = fill_map at=1460,180
+n_stones = fill_map at=1740,180
+n_out = map_output(layerName="Stone Circle", goBetween=false) at=2020,180
+
+[wires]
+p_fills.value -> n_radius.a
+n_half.value -> n_radius.b
+n_radius.out -> n_round.radius
+n_noise.noise -> n_bumps.a
+p_rough.value -> n_bumps.b
+n_round.out -> n_uneven.a
+n_bumps.out -> n_uneven.b
+n_uneven.out -> n_shape.in
+p_ring.value -> n_ringWide.a
+p_ring.value -> n_ringWide.b
+n_ringWide.out -> n_ringAt.in
+n_circle.out -> n_offRing.a
+n_ringAt.out -> n_offRing.b
+n_offRing.out -> n_pastRing.in
+p_depth.value -> n_pastRing.edge
+n_pastRing.out -> n_band.in
+p_altarSize.value -> n_altarFrom.in
+n_circle.out -> n_altarAt.in
+n_altarFrom.out -> n_altarAt.edge
+n_halfTurn.value -> n_first.a
+p_stones.value -> n_first.b
+n_first.out -> n_ahead.angle
+n_first.out -> n_side.a
+n_quarter.value -> n_side.b
+n_side.out -> n_across.angle
+n_ahead.out -> n_front.in
+n_across.out -> n_off.a
+n_half.value -> n_off.b
+n_off.out -> n_twice.a
+n_off.out -> n_twice.b
+n_twice.out -> n_beside.in
+p_width.value -> n_beside.edge
+n_beside.out -> n_strip.in
+n_front.out -> n_ray.a
+n_strip.out -> n_ray.b
+n_ray.out -> n_rays.in
+p_stones.value -> n_rays.radialFolds
+n_rays.out -> n_standing.a
+n_band.out -> n_standing.b
+n_root.out -> n_ground.in
+n_shape.out -> n_ground.mask
+p_ground.value -> n_ground.fill
+n_ground.out -> n_altar.in
+n_altarAt.out -> n_altar.mask
+p_altar.value -> n_altar.fill
+n_altar.out -> n_stones.in
+n_standing.out -> n_stones.mask
+p_stone.value -> n_stones.fill
+n_stones.out -> n_out.map

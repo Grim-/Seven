@@ -10,6 +10,15 @@ registerGraphConversion({
   convert: (value) => ({ kind: 'entity', id: value.kind === 'ref' ? value.id : '' })
 })
 
+// Someone, something or a Group -> Targets (each stays what it is; a named character becomes that character)
+registerGraphConversion({
+  id: 'to-targets',
+  order: 58,
+  applies: (from, to) => to.type === 'targets' && ['entity', 'entityList', 'character'].includes(from.type),
+  resolve: (from) => ({ result: { type: from.type === 'character' ? 'entity' : from.type } }),
+  convert: (value) => (value.kind === 'ref' ? { kind: 'entity', id: value.id } : value)
+})
+
 // Any reference -> Text (its id, for logs, notices and keys)
 registerGraphConversion({
   id: 'ref-to-string',

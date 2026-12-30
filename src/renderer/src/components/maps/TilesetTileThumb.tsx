@@ -7,6 +7,7 @@ import { blendTable, plainTileAt, type BlendTable } from '@shared/tilesetBlend'
 import { acquireAtlasImage } from '../../lib/atlasTexturePool'
 import { assetUrl, useAsset } from '../../store/data'
 import { cn } from '../../lib/cn'
+import { drawTilesetTile } from './tilesetTile'
 
 export interface TerrainCatalogTile {
   id: string
@@ -141,14 +142,8 @@ export const TilesetTileThumb = memo(function TilesetTileThumb({
     let alive = true
     const release = loadImageCached(url, (img) => {
       if (!alive) return
-      const local = Math.max(0, gid - tileset.first)
-      const cols = Math.max(1, tileset.columns)
-      const sx = tileset.margin + (local % cols) * (tileset.tile.w + tileset.spacing)
-      const sy = tileset.margin + Math.floor(local / cols) * (tileset.tile.h + tileset.spacing)
-      const inset = Math.max(0, Math.min(2, tileset.bleedInset ?? 0))
       ctx.clearRect(0, 0, size, size)
-      ctx.imageSmoothingEnabled = false
-      ctx.drawImage(img, sx + inset, sy + inset, tileset.tile.w - inset * 2, tileset.tile.h - inset * 2, 0, 0, size, size)
+      drawTilesetTile(ctx, tileset, img, gid, 0, 0, size, size)
     })
     return () => {
       alive = false

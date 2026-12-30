@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { FileUp, Map as MapIcon, Sparkles, Upload } from 'lucide-react'
 import type { MapData, MapMeta } from '@shared/maps'
-import type { MapRecipeDef } from '@shared/extensions/mapGen/recipes'
 import { outlineEdit, type MapOutline } from '@shared/mapLayers'
 import { completeMapLayer } from '@shared/mapLayers/completeMap'
 import type { LibrarySection } from '@shared/types'
@@ -18,6 +17,7 @@ import { Button } from '../ui'
 import { MapImporter } from './MapImporter'
 import { MapThumb } from './MapSurfaces'
 import { MapGeneratorSlateBody, type GeneratedGraph } from './MapGeneratorSlateBody'
+import { MAP_RECIPE_WORK, closeMapRecipeDraft, editMapRecipeDraft, useMapRecipeDraft } from './generator/mapRecipeDraft'
 import { MAP_CELL, mapStudioSources } from './mapNewSource'
 
 interface MapItem extends StudioItem {
@@ -44,10 +44,10 @@ export function MapHome({
   const maps = useLive<MapMeta[]>(() => engine('maps.list'), 'maps.changed', []) ?? EMPTY_MAPS
   const [creating, setCreating] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  const [previewRecipe, setPreviewRecipe] = useState<MapRecipeDef | null>(null)
+  const recipe = useMapRecipeDraft((s) => s.draft)
 
   const [activeSource, setActiveSource] = useState<'map' | 'mutator'>('map')
-  const sources = useMemo(() => mapStudioSources({ open: (m) => select({ kind: 'map', id: m.id }), onInspect: setPreviewRecipe }), [select])
+  const sources = useMemo(() => mapStudioSources({ open: (m) => select({ kind: 'map', id: m.id }), show: () => select({ kind: 'map', id: 'all' }) }), [select])
 
   const items = useMemo<MapItem[]>(
     () =>
@@ -107,7 +107,7 @@ export function MapHome({
       const tileset = await graphTileset(created, graph)
       const made = await engine('maps.applyGraph', { target: { kind: 'blueprint', map: created.id }, graph, label: graph.name || fallbackName, ...(tileset ? { tileset } : {}) })
       await engine('maps.dropChange', { id: made.undo })
-      setPreviewRecipe(null)
+      closeMapRecipeDraft()
       select({ kind: 'map', id: created.id })
       toast.success('Map Created', `Created "${created.name}"`)
     } catch (err) {
@@ -117,17 +117,22 @@ export function MapHome({
     }
   }
 
-  if (previewRecipe) {
+  if (recipe) {
     return (
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
         <MapGeneratorSlateBody
-          key={previewRecipe.id}
-          initialRecipeId={previewRecipe.id}
-          initialGraph={previewRecipe.graph}
+          key={recipe.opened}
+          initialGraph={recipe.graph}
           applyLabel="Create Map"
-          onGenerate={(cfg) => createFromGenerated(cfg, previewRecipe.name)}
+          backLabel="Map Studio"
+          backTitle="Back to Map Studio, making no map"
+          onGenerate={(cfg) => createFromGenerated(cfg, recipe.graph.name)}
+          onGraph={editMapRecipeDraft}
           onArmStamp={() => toast.info('Open a Map to Stamp', 'Click Create Map to save this graph into a new map first.')}
-          onClose={() => setPreviewRecipe(null)}
+          workKey={MAP_RECIPE_WORK}
+          openedFrom={recipe.from}
+          onDiscard={closeMapRecipeDraft}
+          onClose={closeMapRecipeDraft}
         />
       </div>
     )

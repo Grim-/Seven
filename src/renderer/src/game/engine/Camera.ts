@@ -14,7 +14,8 @@ const SMOOTH = 14
 
 /** The stage's camera. It can be watched and steered from outside the stage (a minimap) as a `SteeredCamera`. */
 export class Camera implements SteeredCamera {
-  readonly world = new Container()
+  /** A render group: the graphics card moves everything in it at once, so a pan or zoom never works out each tile's place again. */
+  readonly world = new Container({ isRenderGroup: true })
   private now: View = { x: 0, y: 0, zoom: 1 }
   private target: View | null = null
   /** What there is to look over, in the world's pixels; it may start left of or above 0,0. */

@@ -16,6 +16,8 @@ export interface GraphSaveBarProps {
   primaryWhenUpdatable?: boolean
   /** Custom label for the dropdown trigger (defaults to "Save" when updatable, "Save As" otherwise). */
   label?: string
+  /** Singular noun describing what is being saved (defaults to "recipe", e.g. "map", "world"). */
+  noun?: string
   busy?: boolean
   onUpdate?: () => void
   onSaveCopy: (name: string) => void
@@ -32,6 +34,7 @@ export function GraphSaveBar({
   isBuiltin = false,
   primaryWhenUpdatable = false,
   label,
+  noun = 'recipe',
   busy = false,
   onUpdate,
   onSaveCopy
@@ -42,7 +45,8 @@ export function GraphSaveBar({
   const triggerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const defaultNew = (suggestedNewName?.trim() || (canUpdate || isBuiltin ? `${current} (Copy)` : current)).trim() || 'New Recipe'
+  const titleNoun = noun.charAt(0).toUpperCase() + noun.slice(1)
+  const defaultNew = (suggestedNewName?.trim() || (canUpdate || isBuiltin ? `${current} (Copy)` : current)).trim() || `New ${titleNoun}`
   const triggerLabel = label ?? (canUpdate && onUpdate ? 'Save' : 'Save As')
 
   const openMenuPopover = (startNaming = false) => {
@@ -68,9 +72,9 @@ export function GraphSaveBar({
   }
 
   const overwriteTitle = canUpdate && onUpdate
-    ? `Overwrite saved "${current}" with current changes`
+    ? `Save changes to "${current}"`
     : isBuiltin
-      ? `"${current}" is a built-in recipe — save as new instead`
+      ? `"${current}" is a built-in ${noun} — save as new instead`
       : 'Not saved yet — save as new first'
 
   return (
@@ -82,7 +86,7 @@ export function GraphSaveBar({
           ...(onUpdate
             ? [
                 {
-                  label: canUpdate ? `Overwrite "${current}"` : 'Overwrite Recipe',
+                  label: canUpdate ? `Save "${current}"` : `Save ${titleNoun}`,
                   icon: <Save className="h-3.5 w-3.5" />,
                   disabled: !canUpdate || busy,
                   hint: overwriteTitle,
@@ -94,7 +98,7 @@ export function GraphSaveBar({
             label: 'Save as New…',
             icon: <CopyPlus className="h-3.5 w-3.5" />,
             disabled: busy,
-            hint: 'Save as a brand-new recipe in your vault',
+            hint: `Save as a brand-new ${noun} in your vault`,
             onSelect: () => openMenuPopover(true)
           }
         ])
@@ -105,7 +109,7 @@ export function GraphSaveBar({
         variant={primaryWhenUpdatable ? 'primary' : 'secondary'}
         icon={<Save className="h-3.5 w-3.5" />}
         disabled={busy}
-        title={canUpdate && onUpdate ? `Save "${current}" (overwrite or save as new)` : 'Save as a new recipe'}
+        title={canUpdate && onUpdate ? `Save "${current}" or save a copy` : `Save as a new ${noun}`}
         onClick={() => (open ? setOpen(false) : openMenuPopover(!canUpdate || !onUpdate))}
       >
         <span>{triggerLabel}</span>
@@ -143,10 +147,10 @@ export function GraphSaveBar({
               <Save className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-ui text-[11.5px] font-semibold">
-                  {canUpdate ? `Overwrite "${current}"` : 'Overwrite Current'}
+                  {canUpdate ? `Save "${current}"` : 'Save Current'}
                 </span>
                 <span className="block text-[10px] text-dim">
-                  {canUpdate ? 'Update the saved recipe in place' : isBuiltin ? 'Built-in recipe (read-only)' : 'Not saved to vault yet'}
+                  {canUpdate ? `Update this ${noun} in place` : isBuiltin ? `Built-in ${noun} (read-only)` : 'Not saved to vault yet'}
                 </span>
               </span>
             </button>
@@ -162,7 +166,7 @@ export function GraphSaveBar({
               <CopyPlus className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block font-ui text-[11.5px] font-semibold">Save as New…</span>
-                <span className="block text-[10px] text-dim">Keep a separate recipe under a new name</span>
+                <span className="block text-[10px] text-dim">Create a separate copy under a new name</span>
               </span>
             </button>
           ) : (

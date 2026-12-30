@@ -1,0 +1,44 @@
+[meta]
+id = builtin:block:maze
+name = Maze
+tags = block, stamp, maze
+category = Building Blocks
+order = 206
+size = 48
+seed = block-maze
+description = A maze that fills its whole piece, to stamp onto a map: hedges, ruins or caves. Every path can be reached.
+
+[properties]
+wall_tile = tile(value=forest_grass) name="Walls" section="Tiles" exposed=true
+path_tile = tile(value=dirt) name="Paths" section="Tiles" exposed=true
+columns = int(value=9, span={ min: 3, max: 32, step: 1 }) name="Columns" section="Maze" hint="Keep it under a quarter of the piece's width" exposed=true
+path_width = float(value=0.5, span={ min: 0.2, max: 0.85, step: 0.05 }) name="Path Width" section="Maze" hint="Its share of a column" exposed=true
+loops = float(value=0.2, span={ min: 0, max: 1, step: 0.05 }) name="Loops" section="Maze" hint="0 has one way through, 1 has no dead ends" exposed=true
+wobble = float(value=0.1, span={ min: 0, max: 1, step: 0.05 }) name="Crooked Paths" section="Maze" hint="0 is square" exposed=true
+
+[nodes]
+p_wall = value_tile property=wall_tile at=-260,180
+p_path = value_tile property=path_tile at=-260,280
+p_columns = value_int property=columns at=-260,380
+p_pathWidth = value_unit property=path_width at=-260,480
+p_loops = value_unit property=loops at=-260,580
+p_wobble = value_unit property=wobble at=-260,680
+n_root = root(size=[48, 48]) at=60,180
+n_all = value_float(value=1) at=60,420
+n_maze = gen_organic_maze at=60,640
+n_walls = fill_map at=400,180
+n_paths = fill_map at=700,180
+n_out = map_output(layerName=Maze, goBetween=false) at=1000,180
+
+[wires]
+p_columns.value -> n_maze.cols
+p_pathWidth.value -> n_maze.pathWidth
+p_loops.value -> n_maze.braid
+p_wobble.value -> n_maze.warp
+n_root.out -> n_walls.in
+n_all.value -> n_walls.mask
+p_wall.value -> n_walls.fill
+n_walls.out -> n_paths.in
+n_maze.paths -> n_paths.mask
+p_path.value -> n_paths.fill
+n_paths.out -> n_out.map

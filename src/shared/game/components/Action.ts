@@ -13,6 +13,9 @@ export interface EffectBranch {
   always?: boolean
 }
 
+/** Who an effect comes from, and who it is done to. */
+export type EffectSide = 'user' | 'target'
+
 export interface EffectLane {
   event: string
   label: string
@@ -36,6 +39,8 @@ export interface UseContext {
   grantMovement?: (feet: number) => void
   /** The concentration cast this use keeps going, for whatever it leaves behind. */
   upheld?: UpholdingCast | null
+  /** Uses given the same one roll the same dice. */
+  diceSeed?: string
 }
 
 export interface ActionEvent extends UseContext {
@@ -148,6 +153,14 @@ export abstract class ActionPiece extends Component implements Handles<ActionEve
     who: { kind: 'choice' as const, choices: Object.keys(WHO), default: 'target', description: 'Who it acts on: the target, or the caster.' }
   }
   static readonly AIMS: boolean = true
+  /** Whom it cannot do without, besides the one it aims at. */
+  static readonly NEEDS: readonly EffectSide[] = []
+  /** Asks or does something that is only right for one target, so a Logic Board does not take a whole Group for it. */
+  static readonly ONE_AT_A_TIME: boolean = false
+  /** Acts on the buff, trait or item that holds it, so it does nothing where nothing does (a Logic Board). */
+  static readonly HOLDER_ONLY: boolean = false
+  /** The condition kind that asks the same thing, for a piece that only asks: a Logic Board has that condition's check instead. */
+  static readonly ASKS: string = ''
   static readonly SENTENCE: string = ''
   static readonly GROUP: EffectGroup | null = null
   static readonly ICON: string = 'Sparkles'
@@ -190,6 +203,8 @@ export abstract class ActionPiece extends Component implements Handles<ActionEve
   }
 
   seed(event: ActionEvent): string {
+    // A piece is made anew for each run, so between runs only its place in the action is the same.
+    if (event.diceSeed) return `${event.diceSeed}:${event.action.pieces().indexOf(this)}`
     return `${event.action.id}:${event.action.uses}:${this.uid}`
   }
 

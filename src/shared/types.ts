@@ -1545,12 +1545,17 @@ export interface WidgetLayout {
   h: number
 }
 
-export interface Widget {
-  id: string
+/** What a widget shows and how, wherever it is held. */
+export interface WidgetContent {
   title: string
   source: WidgetSource
   view: string
   options: ViewOptions
+}
+
+/** A widget on a dashboard. */
+export interface Widget extends WidgetContent {
+  id: string
   layout: WidgetLayout
 }
 

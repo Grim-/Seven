@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import type { Catalog, ComponentDef } from '../src/shared/game/core'
 import type { ActionEvent } from '../src/shared/game/components/Action'
 import './support/viteGlob'
+import { thingsIn, traits } from './support/gameThing'
 
 // Loaded after the glob hook: the game pieces and defs load their folders.
 const { Body, ActionPiece } = await import('../src/shared/game/components')
@@ -14,16 +15,7 @@ type GameEntity = InstanceType<typeof GameEntity>
 
 const cat: Catalog = catalogFrom(catalogData(Object.fromEntries(defTypes().map((t) => [t.type, starterDefs(t)]))))
 
-function thing(name: string, defs: ComponentDef[]): GameEntity {
-  const entity = new GameEntity(name, { kind: 'character_template', id: '' }, name, cat)
-  for (const def of defs) {
-    const made = createComponent(def)
-    assert.ok(made, `could not build ${def.type}`)
-    entity.add(made)
-  }
-  entity.start()
-  return entity
-}
+const thing = thingsIn(cat)
 
 interface Run {
   lines: string[]
@@ -87,7 +79,7 @@ describe('Undo', () => {
   it('cleanses burned through the Flammable trait\'s own undo', () => {
     const trait = cat.template(TRAIT_TEMPLATES, 'flammable')
     assert.ok(trait)
-    const door = thing('door', [{ type: 'body', stat: 'health', base: { health: 30 } }, trait])
+    const door = thing('door', [{ type: 'body', stat: 'health', base: { health: 30 } }, traits(trait)])
     const listed = door.all(isReversible).flatMap((r) => r.reversals())
     assert.deepEqual(listed.map((r) => [r.label, r.reason]), [['burned', 'Set by Flammable']])
     const done = run({ type: 'action.cleanse' }, door)
@@ -97,14 +89,14 @@ describe('Undo', () => {
   it('cleanses only the named state', () => {
     const trait = cat.template(TRAIT_TEMPLATES, 'flammable')
     assert.ok(trait)
-    const door = thing('door', [{ type: 'body', stat: 'health', base: { health: 30 } }, trait])
+    const door = thing('door', [{ type: 'body', stat: 'health', base: { health: 30 } }, traits(trait)])
     const none = run({ type: 'action.cleanse', state: 'frozen' }, door)
     assert.equal(none.sent.length, 0)
     assert.deepEqual(none.lines, ['door has frozen to cleanse.'])
   })
 
   it('does not count effects aimed at someone else as its holder\'s to undo', () => {
-    const thorns = thing('bush', [{ type: 'trait', id: 'thorns', label: 'Thorns', comps: [{ type: 'reaction', signal: 'OnHurt', target: 'source', comps: [{ type: 'world.setFlag', on: 'OnUse', flag: 'scratched', value: 'true', scope: 'own' }] }] }])
+    const thorns = thing('bush', [traits({ type: 'trait', id: 'thorns', label: 'Thorns', comps: [{ type: 'reaction', signal: 'OnHurt', target: 'source', comps: [{ type: 'world.setFlag', on: 'OnUse', flag: 'scratched', value: 'true', scope: 'own' }] }] })])
     assert.deepEqual(thorns.all(isReversible).flatMap((r) => r.reversals()), [])
   })
 })

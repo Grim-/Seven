@@ -1,0 +1,77 @@
+[meta]
+id = trainer
+name = "Trainer"
+tags = training, ability, stat, level, gold
+category = people
+dmCallable = true
+description = "Teaches each comer one lesson, if they are experienced enough and can pay: an Ability, and a Stat raised for good. It takes time."
+order = 64
+
+[properties]
+level = float(value=2, span={ min: 1, max: 20, step: 1 }) name="Level Needed" section="Who" hint="Anyone below it is sent away" exposed=true
+too_green = string(value="You're not ready. Come back when you've seen more of the world.") name="Message When Not Ready" section="Who" hint="Shown to anyone below the level" exposed=true
+price = int(value=50, span={ min: 0, max: 5000, step: 5 }) name="Price" section="Price" hint="Gold for the lesson; 0 is free" exposed=true
+too_poor = string(value="My time isn't free. Come back with coin.") name="Message When They Can't Pay" section="Price" hint="Shown to whoever is short of it" exposed=true
+ability = ability(value=cleave) name="Ability" section="Lesson" hint="What they learn" exposed=true
+stat = stat(value=str) name="Stat" section="Lesson" hint="What gets better for good" exposed=true
+amount = dice(value="1") name="Raised By" section="Lesson" hint="A number or dice" exposed=true
+minutes = int(value=240, span={ min: 5, max: 10080, step: 5 }) name="Time It Takes" section="Lesson" hint="Minutes on the World's clock" exposed=true
+taught = string(value="Good. Again. Good. There's nothing more I can teach you.") name="Message When Taught" section="After" hint="Shown at the end of the lesson" exposed=true
+done = string(value="You've had all I can give.") name="Message Ever After" section="After" hint="Shown to whoever had the lesson" exposed=true
+flag = string(value=trained) name="Taught Flag" section="After" hint="Set on whoever is taught; give each trainer their own" exposed=true
+
+[nodes]
+root: logic_root "On Talk"
+v_level: logic_float "Level Needed" property=level
+v_green: logic_string "Message When Not Ready" property=too_green
+v_price: logic_int "Price" property=price
+v_poor: logic_string "Message When They Can't Pay" property=too_poor
+v_ability: logic_ability_ref "Ability" property=ability
+v_stat: logic_stat_ref "Stat" property=stat
+v_amount: logic_dice "Raised By" property=amount
+v_minutes: logic_int "Time It Takes" property=minutes
+v_taught: logic_string "Message When Taught" property=taught
+v_done: logic_string "Message Ever After" property=done
+v_flag: logic_string "Taught Flag" property=flag
+fit: condition:level "Ready for It?"
+green: piece:world.cue "Not Ready"
+known: logic_get_flag "Taught Before?"
+after: piece:world.cue "Nothing More"
+pay: logic_pay "Pay for It"
+poor: piece:world.cue "Can't Pay"
+mark: logic_set_flag "Remember Them"
+time: logic_advance_clock "Train"
+learn: piece:action.grantAbility "Learn the Ability"
+raise: piece:action.modifyStat "Raise the Stat" in:mode=add
+praise: piece:world.cue "Taught"
+
+[edges]
+root.exec -> fit.exec
+root.triggerer -> fit.target
+v_level.value -> fit.min
+fit.no -> green.exec
+v_green.value -> green.message
+fit.yes -> known.exec
+v_flag.value -> known.key
+root.triggerer -> known.of
+known.on -> after.exec
+v_done.value -> after.message
+known.off -> pay.exec
+root.triggerer -> pay.target
+v_price.value -> pay.gold
+pay.short -> poor.exec
+v_poor.value -> poor.message
+pay.paid -> mark.exec
+v_flag.value -> mark.key
+root.triggerer -> mark.of
+mark.next -> time.exec
+v_minutes.value -> time.minutes
+time.next -> learn.exec
+root.triggerer -> learn.target
+v_ability.value -> learn.ability
+learn.next -> raise.exec
+root.triggerer -> raise.target
+v_stat.value -> raise.stat
+v_amount.value -> raise.amount
+raise.next -> praise.exec
+v_taught.value -> praise.message

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { Code } from 'lucide-react'
-import { Field, Textarea } from '../ui'
+import { AlertBox, Field, Textarea } from '../ui'
 import { PagePick } from '../data/PagePick'
+import { useHostedPage } from '../../lib/hostedPage'
 import { usePage } from '../../store/data'
 import { registerWidgetUi, type WidgetBodyProps, type WidgetEditorProps } from '../../registries/widgets'
 
@@ -9,7 +10,9 @@ function HtmlWidgetBody({ dashboard, widget }: WidgetBodyProps) {
   const frame = useRef<HTMLIFrameElement>(null)
   const collectionId = typeof widget.source.collectionId === 'string' ? widget.source.collectionId : null
   const collection = usePage(collectionId)
-  const src = `seven-widget://${dashboard.id}/${widget.id}?v=${dashboard.version}`
+  const html = typeof widget.source.html === 'string' ? widget.source.html : ''
+  const hosted = useHostedPage(dashboard ? null : html, widget.options.network === true)
+  const src = dashboard ? `seven-widget://${dashboard.id}/${widget.id}?v=${dashboard.version}` : hosted.src
 
   const post = () => {
     if (!collection || !frame.current?.contentWindow) return
@@ -20,6 +23,9 @@ function HtmlWidgetBody({ dashboard, widget }: WidgetBodyProps) {
   }
 
   useEffect(post, [collection])
+
+  if (!dashboard && hosted.error) return <AlertBox>{hosted.error}</AlertBox>
+  if (!src) return null
 
   return (
     <iframe

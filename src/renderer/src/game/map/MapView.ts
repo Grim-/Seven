@@ -1,4 +1,4 @@
-import { Container, Rectangle, Sprite, Texture } from 'pixi.js'
+import { CanvasSource, Container, Rectangle, Sprite, Texture } from 'pixi.js'
 import { mapPictureIds, showsAt, spaceArea, tilesetOfTile, type MapLayer, type MapSpace, type ObjectLayerData } from '@shared/maps'
 import { DEFAULT_PIVOT, findSpriteSlice, insetSliceRect, parseSpriteRef } from '@shared/spriteAtlas'
 import { useData } from '../../store/data'
@@ -6,11 +6,15 @@ import { layerTypeOf } from '../../components/maps/layerTypes'
 import '../../components/maps/layers'
 import type { AssetManager } from '../engine/AssetManager'
 import type { ChunkDrawer, ChunkPainter, DrawContext, PaintContext, PictureSprite, PieceTiles } from './paint'
-import { chunkPictureSize, chunksInView, piecesInView, type ChunkSkip, type HeldMap, type TileChunk } from '@shared/mapLayers'
+import { chunkIn } from '@shared/mapLayers/chunk'
+import { chunkPictureSize, chunksInView, mapResidencyBudget, orderChunksByDistance, piecesInView, viewportChunkCenter, type ChunkSkip, type HeldMap, type TileChunk } from '@shared/mapLayers'
+import { useGameplaySettings } from '../../components/play/settings/gameplaySettingsStore'
+import { pictureZoomFactor } from '@shared/mapLayers/picture'
 import type { Bounds, Point } from '@shared/shapes'
 import { ChunkPictures, type ChunkPicture } from './ChunkPictures'
+import { SavedPictures } from './SavedPictures'
 import { drawableImage } from './drawableImage'
-import { frameDraws } from './FrameDraws'
+import { frameDraws, type FrameDraw } from './FrameDraws'
 import { GID_MASK } from '@shared/mapLayers/tileLayers'
 
 /** A chunk on screen: what is drawn for it, and from what (a read of its tiles, or its far picture). */
@@ -52,24 +56,37 @@ export class MapView {
   private frames = new Map<number, Texture | null>()
   private spriteFrames = new Map<string, PictureSprite | null>()
   private zoned: { layer: MapLayer; view: Container }[] = []
+  private zoomScaled: { zoomScale: number; view: Container; baseX: number; baseY: number; cx: number; cy: number }[] = []
   /** Where the layers being painted sit on the map (the layers holding them added up). */
   private at: Point = { x: 0, y: 0 }
   private chunked: ChunkedLayer[] = []
   private zoom = 1
-  /** Far out, each chunk is drawn once as a picture about its size on screen, and shown from it. */
-  private readonly pictures = new ChunkPictures()
+  /** Far out, each chunk is drawn once as a picture good for every zoom that far, and shown from it. */
+  private readonly pictures = new ChunkPictures(mapResidencyBudget(useGameplaySettings.getState().settings.chunkRing))
+  /** Brings the pictures the map was saved with into `pictures`, as the studios do. */
+  private readonly saved: SavedPictures
+  private readonly stopSaved: (() => void)[]
+  /** Chunks shown from their saved pictures once those come, by what they wait as (`waiting`). */
+  private readonly expecting = new Map<string, { held: ChunkedLayer; chunk: TileChunk }>()
+  /** How often chunks were refused their saved picture, as last told (`onTilesNeeded`). */
+  private refusals = 0
+  /** The chunk in the middle of the view, by layer, as the chunks around it were last made ready. */
+  private readonly warmed = new Map<string, string>()
+  private stopSettings: () => void
   private draw: DrawContext
   private stopRefresh: () => void
   /** The map's own picture of itself, shown far out. */
   private far: Sprite | null = null
-  /** Draws waiting their turn (`frameDraws`), by what they draw, so a big stretch coming into view never stalls the stage. */
-  private readonly waiting = new Map<string, object>()
+  /** What is still to be drawn (each with how to stop it), by what it draws: draws waiting their turn (`frameDraws`), so a big stretch coming into view never stalls the stage, and saved pictures on their way. */
+  private readonly waiting = new Map<string, () => void>()
   /** What the view being shown still waits for; the rest of `waiting` is dropped. */
   private wanting = new Set<string>()
   /** Draws that failed (each told to Problems once), never tried again from the same read. */
   private readonly broken = new Set<string>()
   /** Told as waiting draws are done; `all` once none is left. */
   onPainted: (all: boolean) => void = () => {}
+  /** Told when chunks left out by `pictured` need their tiles read after all: they have no saved picture. */
+  onTilesNeeded: () => void = () => {}
 
   private constructor(
     /** The space drawn: one map layer of a map, at its own 0,0. */
@@ -80,7 +97,15 @@ export class MapView {
     textures: Map<string, Texture>
   ) {
     this.draw = { tilesets: map.tilesets, tile: map.tile, image: (asset) => drawableImage(textures.get(asset)?.source.resource), reader: held }
-    this.stopRefresh = held.listenRefresh((_areas, chunks) => this.pictures.markStale(chunks))
+    this.stopRefresh = held.listenRefresh((_areas, chunks) => {
+      this.pictures.markStale(chunks)
+      this.warmed.clear()
+    })
+    this.saved = new SavedPictures(held, this.pictures)
+    this.stopSaved = [this.saved.follow(), this.saved.listen(() => this.savedChanged())]
+    this.stopSettings = useGameplaySettings.subscribe((state) => {
+      this.pictures.setBudget(mapResidencyBudget(state.settings.chunkRing))
+    })
   }
 
   static async load(map: MapSpace, assets: AssetManager, held: HeldMap, object: (target: Container, layer: ObjectLayerData) => void): Promise<MapView> {
@@ -189,6 +214,16 @@ export class MapView {
         this.at = parent
       }
       if (layer.zoom.min !== null || layer.zoom.max !== null) this.zoned.push({ layer, view })
+      if ('zoomScale' in layer && layer.zoomScale && 'size' in layer && 'scale' in layer) {
+        this.zoomScaled.push({
+          zoomScale: layer.zoomScale,
+          view,
+          baseX: layer.offset.x,
+          baseY: layer.offset.y,
+          cx: (layer.size.w * layer.scale) / 2,
+          cy: (layer.size.h * layer.scale) / 2
+        })
+      }
       root.addChild(view)
     }
     return root
@@ -203,7 +238,7 @@ export class MapView {
     this.wanting = new Set()
     const tile = this.map.tile
     const within = spaceArea(this.map)
-    const size = chunkPictureSize(this.zoom, tile)
+    const afar = chunkPictureSize(this.zoom, tile) !== null
     const farShown = this.farShown()
     if (this.far) this.far.visible = farShown
     for (const held of this.chunked) {
@@ -221,25 +256,23 @@ export class MapView {
       }
       const from = { ...area, x: area.x - held.origin.x, y: area.y - held.origin.y }
       const seen = chunksInView(within, tile, from)
-      this.pictures.keepOnly(held.layer.id, new Set(seen.map((c) => c.key)))
-      const drawer = size === null ? undefined : held.drawChunk
+      const centre = viewportChunkCenter(from, tile)
+      this.pictures.keepOnly(held.layer.id, new Set(seen.map((c) => c.key)), centre)
+      if (held.drawChunk) this.warmAround(held.layer, centre)
+      const drawer = afar ? held.drawChunk : undefined
       const wanted = new Set<string>()
       /** Chunks with no picture yet, which keep showing the squares painted before. */
       const waiting = new Set<string>()
-      const pictured = (chunk: TileChunk, at: number, readable: boolean, draws: ChunkDrawer | undefined): void => {
-        this.showPicture(held, chunk, at, readable, draws)
+      const pictured = (chunk: TileChunk, readable: boolean): void => {
+        this.showPicture(held, chunk, readable)
         if (held.live.has(chunk.key)) wanted.add(chunk.key)
         else waiting.add(chunk.key)
       }
       for (const chunk of seen) {
         const readable = this.held.holds(held.layer.id, chunk.key)
-        if (drawer && size !== null) {
-          pictured(chunk, size, readable, drawer)
-          continue
-        }
-        if (!readable) {
-          // Zooming in: the chunk shows its far picture until its tiles are read.
-          pictured(chunk, Number.POSITIVE_INFINITY, false, held.drawChunk)
+        // Zooming in, a chunk shows its far picture until its tiles are read.
+        if (drawer || !readable) {
+          pictured(chunk, readable)
           continue
         }
         const reads = this.held.reads(held.layer.id, chunk.key)
@@ -262,11 +295,40 @@ export class MapView {
         held.live.delete(key)
       }
     }
-    for (const [id, owner] of this.waiting) {
+    for (const [id, stop] of this.waiting) {
       if (this.wanting.has(id)) continue
-      frameDraws.cancel(owner)
+      stop()
       this.waiting.delete(id)
+      this.expecting.delete(id)
     }
+  }
+
+  /** Has the chunks around the view ready from their saved pictures, nearest first, asked again as the view's middle enters another chunk. */
+  private warmAround(layer: MapLayer, centre: { col: number; row: number }): void {
+    const at = `${Math.floor(centre.col)},${Math.floor(centre.row)}`
+    if (this.warmed.get(layer.id) === at) return
+    this.warmed.set(layer.id, at)
+    const budget = mapResidencyBudget(useGameplaySettings.getState().settings.chunkRing)
+    const nearest = orderChunksByDistance(new Set(this.held.kept(layer)), centre.col, centre.row, undefined, budget.maxOffscreenPictures)
+    this.saved.warm(layer.id, nearest.flatMap((key) => chunkIn(key) ?? []), this.map.tile, this.draw)
+  }
+
+  /** Saved pictures came, or were refused: the chunks waiting for them follow. */
+  private savedChanged(): void {
+    let done = false
+    for (const [id, { held, chunk }] of this.expecting) {
+      const layer = held.layer.id
+      if (this.saved.expects(layer, chunk.key) && this.pictures.wants(layer, chunk.key, this.held.reads(layer, chunk.key), this.draw)) continue
+      this.waiting.get(id)?.()
+      this.waiting.delete(id)
+      this.expecting.delete(id)
+      this.placePicture(held, chunk)
+      done = true
+    }
+    const refused = this.saved.refusals !== this.refusals
+    this.refusals = this.saved.refusals
+    if (refused) this.onTilesNeeded()
+    if (done) this.onPainted(this.painted)
   }
 
   /** Whether everything the view shows is drawn (nothing waits its turn). */
@@ -274,23 +336,27 @@ export class MapView {
     return this.waiting.size === 0
   }
 
-  /** Has `draw` done in its turn; `id` names what is drawn and from which read of it. */
-  private ask(id: string, draw: () => void): void {
+  /** Has `draw` done in its turn, a part at a time while it says more is left; `id` names what is drawn and from which read of it. */
+  private ask(id: string, draw: FrameDraw): void {
     if (this.broken.has(id)) return
     this.wanting.add(id)
     if (this.waiting.has(id)) return
     const owner = {}
-    this.waiting.set(id, owner)
+    this.waiting.set(id, () => frameDraws.cancel(owner))
     frameDraws.ask(owner, () => {
-      this.waiting.delete(id)
+      let more = false
       try {
-        draw()
+        more = draw() === true
       } catch (err) {
         this.broken.add(id)
         throw err
       } finally {
-        this.onPainted(this.painted)
+        if (!more) {
+          this.waiting.delete(id)
+          this.onPainted(this.painted)
+        }
       }
+      return more
     })
   }
 
@@ -311,18 +377,37 @@ export class MapView {
     held.view.addChild(painted)
   }
 
-  /** Shows a chunk from its far picture, having it drawn when its tiles can be read and it needs drawing. */
-  private showPicture(held: ChunkedLayer, chunk: TileChunk, size: number, readable: boolean, drawer: ChunkDrawer | undefined): void {
-    const reads = this.held.reads(held.layer.id, chunk.key)
-    if (drawer && readable && this.pictures.wants(held.layer.id, chunk.key, size, reads, this.draw)) {
-      this.ask(`${held.layer.id}|${chunk.key}|${reads}|${size}`, () => {
-        if (!this.held.holds(held.layer.id, chunk.key)) return
-        this.pictures.make(held.layer.id, chunk, this.map.tile, size, reads, this.draw, (g) => drawer(g, held.layer, chunk, this.draw))
+  /** Has a chunk shown from its saved picture once that comes (`savedChanged`). */
+  private expect(held: ChunkedLayer, chunk: TileChunk): void {
+    const id = `${held.layer.id}|${chunk.key}|saved`
+    this.wanting.add(id)
+    if (this.waiting.has(id)) return
+    this.expecting.set(id, { held, chunk })
+    this.waiting.set(id, this.saved.ask(held.layer.id, chunk, this.map.tile, this.draw))
+  }
+
+  /** Shows a chunk from its far picture: the one it was saved with, else one drawn when its tiles can be read and it needs drawing. */
+  private showPicture(held: ChunkedLayer, chunk: TileChunk, readable: boolean): void {
+    const drawer = held.drawChunk
+    const layer = held.layer.id
+    const reads = this.held.reads(layer, chunk.key)
+    const wants = Boolean(drawer) && this.pictures.wants(layer, chunk.key, reads, this.draw)
+    if (wants && this.saved.expects(layer, chunk.key)) this.expect(held, chunk)
+    else if (drawer && readable && wants) {
+      const bake = this.pictures.bake(
+        layer,
+        chunk,
+        this.map.tile,
+        reads,
+        this.draw,
+        (g, rows) => drawer(g, held.layer, rows, this.draw),
+        () => this.held.holds(layer, chunk.key) && this.held.reads(layer, chunk.key) === reads
+      )
+      this.ask(`${layer}|${chunk.key}|${reads}`, () => {
+        if (bake()) return true
         this.placePicture(held, chunk)
+        return false
       })
-    } else {
-      const was = this.pictures.find(held.layer.id, chunk.key)
-      if (was && was.size > size * 2) this.pictures.shrink(held.layer.id, chunk.key, size)
     }
     this.placePicture(held, chunk)
   }
@@ -334,7 +419,8 @@ export class MapView {
     const live = held.live.get(chunk.key)
     if (!picture || live?.picture === picture) return
     if (live) destroyLive(live)
-    const texture = Texture.from(picture.canvas)
+    // Smaller copies made on the graphics card keep it smooth however far out it is shown.
+    const texture = new Texture({ source: new CanvasSource({ resource: picture.canvas, autoGenerateMipmaps: true }) })
     const sprite = new Sprite(texture)
     sprite.position.set(chunk.column * this.map.tile.w, chunk.row * this.map.tile.h)
     sprite.width = chunk.columns * this.map.tile.w
@@ -343,24 +429,32 @@ export class MapView {
     held.view.addChild(sprite)
   }
 
-  /** Far out, the chunks drawn from a picture big enough for this zoom, which need not be held; undefined while chunks are painted in full. */
+  /** Far out, the chunks drawn from their pictures, which need not be held; undefined while chunks are painted in full. */
   pictured(): ChunkSkip | undefined {
-    const size = chunkPictureSize(this.zoom, this.map.tile)
-    if (size === null) return undefined
+    if (chunkPictureSize(this.zoom, this.map.tile) === null) return undefined
     const farShown = this.farShown()
     const afar = new Set(this.chunked.filter((c) => c.drawChunk).map((c) => c.layer.id))
-    return (layer, key) => (farShown && afar.has(layer)) || this.pictures.covers(layer, key, size)
+    return (layer, key) => (farShown && afar.has(layer)) || this.pictures.covers(layer, key) || this.saved.expects(layer, key)
   }
 
   zoomed(zoom: number): void {
     this.zoom = zoom
     for (const z of this.zoned) z.view.visible = showsAt(z.layer, zoom)
+    for (const s of this.zoomScaled) {
+      const f = pictureZoomFactor(s.zoomScale, zoom)
+      s.view.scale.set(f)
+      s.view.position.set(s.baseX + s.cx * (1 - f), s.baseY + s.cy * (1 - f))
+    }
   }
 
   destroy(): void {
     this.stopRefresh()
-    for (const owner of this.waiting.values()) frameDraws.cancel(owner)
+    this.stopSettings()
+    for (const stop of this.stopSaved) stop()
+    this.pictures.clear()
+    for (const stop of this.waiting.values()) stop()
     this.waiting.clear()
+    this.expecting.clear()
     for (const held of this.chunked) for (const live of held.live.values()) destroyLive(live)
     const releaseCaches = (node: Container): void => {
       if (node.isCachedAsTexture) node.cacheAsTexture(false)

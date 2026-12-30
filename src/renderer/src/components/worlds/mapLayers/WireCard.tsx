@@ -10,7 +10,7 @@ import { BrowsePick } from '../../ui/BrowsePick'
 import { StoryboardBindingEditor } from '../StoryboardBindingEditor'
 
 interface Props {
-  world: string
+  world?: string
   initial: Wire
   name: (key: string) => string
   piecesOf: (key: string) => ComponentDef[]
@@ -36,7 +36,7 @@ export function wireLabel(wire: Wire, name: Props['name'], piecesOf: Props['piec
   return name(wire.from) + ' · ' + signal + ' → ' + target + ' · ' + action
 }
 
-export function WireCard({ world, initial, name, piecesOf, save, close }: Props) {
+export function WireCard({ world = '', initial, name, piecesOf, save, close }: Props) {
   const [wire, set] = useState(initial)
   const { from, to, signal, act } = wire
   const options = choices(piecesOf(to), name(to))

@@ -13,6 +13,7 @@ import { removePath } from '../util/fs'
 import { noteFailure } from '../util/report'
 import { readPng } from '../util/png'
 import type { ChunkedMapRead } from './chunkFiles'
+import { ChunkPictureFiles } from './chunkPictures'
 
 /** The folder beside a map's chunk folder its overview is kept in. */
 export const OVERVIEW_FOLDER = '.overview'
@@ -87,6 +88,9 @@ function colourer(map: MapData): (gid: number) => ArrayLike<number> | null {
  * above it.
  */
 export class MapOverviews {
+  /** The pictures its chunks are drawn from closer in, made and kept with the overview. */
+  readonly chunkPictures = new ChunkPictureFiles((space) => this.spaceDir(space))
+
   constructor(private readonly dir: string) {}
 
   private spaceDir(space: string): string {
@@ -171,6 +175,7 @@ export class MapOverviews {
     if (fs.existsSync(this.dir)) {
       for (const entry of fs.readdirSync(this.dir, { withFileTypes: true })) if (entry.isDirectory() && !kept.has(entry.name)) removePath(path.join(this.dir, entry.name))
     }
+    this.chunkPictures.rebuild(read, keys)
     if (whole) this.markReady()
   }
 
@@ -189,11 +194,8 @@ export class MapOverviews {
       this.keep(space, 0, key, pixels)
       changed.add(key)
     })
-    if (!visited) {
-      removePath(this.spaceDir(space))
-      return
-    }
-    const levels = overviewLevels(spaceArea(map))
+    // With no ground there is no overview at any level.
+    const levels = visited ? overviewLevels(spaceArea(map)) : 0
     for (let level = 1; level < levels; level++) {
       const above = new Set([...changed].map((k) => overviewKeyOf(k, level)))
       // A level the map had no need of until it grew is made from every picture under it: a few, as each level is a quarter of the last.
@@ -270,12 +272,14 @@ export function allChunks(read: ChunkedMapRead): SpaceKeys {
   return keys
 }
 
-/** Makes again what a save changed of a map's overview; a failure leaves the overview as it was and goes to Problems. */
+/** Makes again what a save changed of a map's overview and its chunks' pictures; a failure leaves them as they were and goes to Problems. */
 export function keepOverview(overviews: MapOverviews, before: ChunkedMapRead | null, after: ChunkedMapRead, parts: Record<string, Record<string, unknown>>): void {
   try {
     const { keys, whole } = overviewChanges(before, after, parts)
     // A map kept from before its overview was made gets one only all at once (its conversion), never a part of one.
+    // Its chunks' pictures each stand on their own.
     if (overviews.ready || !before) overviews.rebuild(after, keys, whole)
+    else overviews.chunkPictures.rebuild(after, keys)
   } catch (err) {
     if (isVaultLocked(err)) throw err
     noteFailure(err, 'maps', `Could not draw the overview of ${after.outline.name}`)

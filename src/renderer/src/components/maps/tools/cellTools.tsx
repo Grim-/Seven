@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import type { CellChange } from '@shared/game/cellEdits'
 import type { CellLoss } from '@shared/game/cellLosses'
 import { mergeMapCells, type MapCellEdit } from '@shared/game/cells/mapCellEdits'
-import { makeMissingCells } from '@shared/game/cells/missingCells'
+import { makeMissingCells, missingCellAreas } from '@shared/game/cells/missingCells'
 import { regenerateMapCells } from '@shared/mapBake'
 import type { TerrainSource } from '@shared/game/mapTerrain'
 import { requireTerrain } from '../useTerrainSource'
@@ -11,7 +12,7 @@ import { MapCells, type CellArea } from '@shared/game/cells/MapCells'
 import { collisionLayersIn } from '@shared/mapLayers'
 import type { MapSpace } from '@shared/maps'
 import type { Point } from '@shared/shapes'
-import type { ToolProps } from '../../canvasEditor/toolRegistry'
+import type { ToolFix, ToolProps } from '../../canvasEditor/toolRegistry'
 import { Button, NamedIcon, type MenuItem } from '../../ui'
 import type { HeldSpace } from '../useHeldDraft'
 import { LossChip } from './LossChip'
@@ -26,8 +27,8 @@ export interface CellEditHost extends ToolSurfaceHost {
    * Throws if the edit can't be applied.
    */
   applyCellEdit(edit: MapCellEdit, label: string): void
-  /** What goes with the cells `removed` (each region on them), for the editor's map. */
-  lossesOf(removed: string[]): Promise<CellLoss[]>
+  /** Each region that loses cells to a change of the editor's map (`cellLosses`). */
+  lossesOf(change: CellChange): Promise<CellLoss[]>
   /** When what's listed by `lossesOf` goes (now, or when worlds update from this map). */
   lossNote: string
   /** Where the tiles' terrain types come from, for making cells; null until it loads. */
@@ -60,7 +61,7 @@ export const REGENERATE_CELLS = {
   id: 'regenerate-cells',
   label: 'Regenerate cells',
   icon: 'RefreshCcw',
-  description: 'Make cells for ground that has none, or remake those of a dragged area or the whole map; whatever is on replaced cells goes with them.',
+  description: 'Make cells for ground that has none, or remake those of a dragged area or the whole map; regions stay in place.',
   status: 'Drag an area to remake its cells',
   picture: <RegenerateCellsPicture />
 } as const
@@ -73,9 +74,45 @@ export const MOVE_BORDER = {
   picture: <MoveBorderPicture />
 } as const
 
-/** The cell tools' notice: a map with no cells has nothing for them to work on until Regenerate cells makes them. */
+/** True when loaded ground on `host.map` has painted tiles with no Voronoi cells yet. */
+export function hasBareGroundWithoutCells(host: CellEditHost): boolean {
+  if (!MapCells.of(host.map).any) return true
+  if (!host.terrainSource) return false
+  return missingCellAreas(host.map, host.terrainSource).length > 0
+}
+
+/** Makes cells for any ground that has none, keeping 100% of existing cell IDs and regions intact. */
+export async function applyMissingCellsNow(host: CellEditHost): Promise<void> {
+  const terrain = requireTerrain(host.terrainSource)
+  const { map, release } = await host.holdMap(null)
+  try {
+    const edit = makeMissingCells(map, terrain)
+    if (!edit) {
+      toast.info('All of the ground already has cells')
+      return
+    }
+    host.applyCellEdit(edit, 'Make cells')
+  } finally {
+    release()
+  }
+}
+
+/** The cell tools' notice: flags maps with no cells yet, or newly painted ground that has no cells yet. */
 export function cellsNotice(host: CellEditHost): string | null {
-  return MapCells.of(host.map).any ? null : 'This map has no cells: Regenerate cells → Make cells makes them'
+  if (!MapCells.of(host.map).any) return 'This map has no cells yet'
+  if (host.terrainSource && missingCellAreas(host.map, host.terrainSource).length > 0) {
+    return 'Newly painted ground has no cells yet'
+  }
+  return null
+}
+
+/** One-click fix for `cellsNotice`: runs `makeMissingCells` without touching existing cell IDs. */
+export function cellsFix(host: CellEditHost): ToolFix | null {
+  if (!host.terrainSource || !hasBareGroundWithoutCells(host)) return null
+  return {
+    label: 'Make cells',
+    run: () => void applyMissingCellsNow(host).catch(failed('Could not make the cells'))
+  }
 }
 
 /** A cell tool's status line, or that the map has no cells to work on. */
@@ -186,7 +223,7 @@ export function previewMissing(host: CellEditHost, setOpts: SetRegenerate): void
 }
 
 /** When a map template's old cells go from the worlds using it. */
-export const TEMPLATE_LOSS_NOTE = 'Worlds using this map lose these cells when they next update from it.'
+export const TEMPLATE_LOSS_NOTE = 'These regions lose the cells when their world next updates from this map.'
 
 /** When a world's own map loses cells: its regions lose them as soon as the change is applied. */
 export const WORLD_LOSS_NOTE = 'These regions lose the cells when you apply.'
@@ -217,7 +254,7 @@ export function RegenerateCellsBar({ host, opts, setOpts }: { host: CellEditHost
   useEffect(() => {
     if (!edit) return
     let live = true
-    host.lossesOf(edit.removed).then((list) => {
+    host.lossesOf(edit).then((list) => {
       if (live) setLosses({ edit, list })
     }, failed('Could not check what goes with the old cells'))
     return () => {
@@ -235,7 +272,7 @@ export function RegenerateCellsBar({ host, opts, setOpts }: { host: CellEditHost
     }
   }
   return (
-    <div className="flex items-center gap-1.5 phone:flex-wrap">
+    <div className="flex flex-wrap items-center gap-1.5 p-2">
       <Button size="sm" variant="secondary" onClick={() => previewMissing(host, setOpts)} title="Make cells only for ground that has none; the others stay as they are">
         Make cells
       </Button>
@@ -263,7 +300,7 @@ export function RegenerateCellsBar({ host, opts, setOpts }: { host: CellEditHost
 /** The merge tool's controls: how many cells are picked, Merge and Clear. */
 export function MergeCellsBar({ picked, onMerge, onClear }: { picked: string[]; onMerge(): void; onClear(): void }) {
   return (
-    <div className="flex items-center gap-1.5 phone:flex-wrap">
+    <div className="flex flex-wrap items-center gap-1.5 p-2">
       <span className="font-data text-[11px] text-dim">{picked.length} picked</span>
       <Button size="sm" variant="primary" disabled={picked.length < 2} onClick={onMerge} title="Merge the picked cells (Enter)">
         Merge

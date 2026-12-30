@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useMemo, type ReactNode } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { ANY_STATE, keybindLabel, undoKeys, useKeyActions, type KeyAction } from '../../store/keybinds'
 import { commandKeys } from './commandKeys'
 import { useViewPlace } from '../../lib/viewPlace'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
 import type { GraphSlateCorner, GraphSlateDock } from '../nodeGraph/GraphCanvasSlate'
-import { Button } from '../ui'
+import { Button, Popover } from '../ui'
 import {
   CanvasStoreContext,
   createCanvasStore,
@@ -24,6 +24,15 @@ export interface CanvasStudioSlateContext {
 
 export type StudioButtonTone = 'accent' | 'cyan'
 
+export interface StudioSlateMenuGroup {
+  id: string
+  label: string
+  icon?: ReactNode
+  /** Clear tooltip telling the user exactly which panels live inside this dropdown. */
+  title?: string
+  tone?: StudioButtonTone
+}
+
 export interface StudioSlateButtonItem {
   id: string
   label: string
@@ -36,12 +45,25 @@ export interface StudioSlateButtonItem {
   tone?: StudioButtonTone
   /** Optional category group name — adjacent items with different groups get a crisp vertical divider. */
   group?: string
+  /** Optional dropdown group — items sharing `menuGroup.id` collapse into one labeled dropdown button. */
+  menuGroup?: StudioSlateMenuGroup
   onClick: () => void
 }
 
+/** The frame every group of a studio's floating top bar sits in (tool rail, history, slate buttons). */
+export const STUDIO_BAR_FRAME = 'flex items-center border border-line/60 tone-panel-90 p-0.5 shadow-panel'
+
+/** A button label inside a studio's floating top bar: hidden, leaving the icon, while the bar is too crowded for one row. */
+export const STUDIO_BAR_LABEL = 'group-data-[compact]/studiobar:hidden'
+
+type ButtonEntry =
+  | { kind: 'item'; group?: string; item: StudioSlateButtonItem }
+  | { kind: 'menu'; group?: string; menu: StudioSlateMenuGroup; items: StudioSlateButtonItem[] }
+
 /**
  * Shared categorized `h-6` studio slate/toggle button row used by BOTH Map Studio and World Studio
- * (exact compact active-filled toolbar language from Map Studio, with automatic category dividers).
+ * (exact compact active-filled toolbar language from Map Studio, with automatic category dividers
+ * and optional grouped dropdown buttons via `menuGroup`).
  */
 export function StudioSlateButtonRow({
   items,
@@ -51,11 +73,117 @@ export function StudioSlateButtonRow({
   className?: string
 }) {
   if (!items.length) return null
+
+  const entries: ButtonEntry[] = []
+  const menuById = new Map<string, Extract<ButtonEntry, { kind: 'menu' }>>()
+  for (const item of items) {
+    if (!item.menuGroup) {
+      entries.push({ kind: 'item', group: item.group, item })
+      continue
+    }
+    const existing = menuById.get(item.menuGroup.id)
+    if (existing) {
+      existing.items.push(item)
+    } else {
+      const entry: Extract<ButtonEntry, { kind: 'menu' }> = {
+        kind: 'menu',
+        group: item.group,
+        menu: item.menuGroup,
+        items: [item]
+      }
+      menuById.set(item.menuGroup.id, entry)
+      entries.push(entry)
+    }
+  }
+
   return (
     <div className={cn('flex flex-wrap items-center gap-1', className)}>
-      {items.map((item, idx) => {
-        const prev = idx > 0 ? items[idx - 1] : null
-        const needsDivider = Boolean(prev && item.group && prev.group && item.group !== prev.group)
+      {entries.map((entry, idx) => {
+        const prev = idx > 0 ? entries[idx - 1] : null
+        const needsDivider = Boolean(prev && entry.group && prev.group && entry.group !== prev.group)
+
+        if (entry.kind === 'menu') {
+          const { menu, items: grouped } = entry
+          const openCount = grouped.filter((i) => i.active).length
+          const anyOpen = openCount > 0
+          const activeTone =
+            menu.tone === 'cyan'
+              ? 'border-tint-cyan bg-tint-cyan text-on-accent'
+              : 'border-accent bg-accent text-on-accent'
+          const idleHover =
+            menu.tone === 'cyan'
+              ? 'hover:border-tint-cyan hover:text-ink'
+              : 'hover:border-accent hover:text-ink'
+          const listNames = grouped.map((i) => i.label).join(', ')
+          const tooltip = menu.title ?? `Grouped panels: ${listNames}`
+          return (
+            <Fragment key={`menu:${menu.id}`}>
+              {needsDivider && <span aria-hidden className="mx-0.5 h-4 w-px bg-line/50" />}
+              <Popover
+                align="end"
+                side="bottom"
+                className="w-56 p-1.5"
+                title={tooltip}
+                trigger={
+                  <span
+                    className={cn(
+                      'inline-flex h-6 cursor-pointer items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel transition-colors',
+                      anyOpen ? activeTone : cn('border-line/55 tone-panel-90 text-dim', idleHover)
+                    )}
+                  >
+                    {menu.icon && (
+                      <span className="flex h-3 w-3 shrink-0 items-center justify-center [&>svg]:h-3 [&>svg]:w-3">
+                        {menu.icon}
+                      </span>
+                    )}
+                    <span className={cn(menu.icon && STUDIO_BAR_LABEL)}>{menu.label}</span>
+                    {anyOpen && <span className="font-data text-[9px] opacity-90">{openCount}</span>}
+                    <ChevronDown className="h-3 w-3 opacity-75" />
+                  </span>
+                }
+              >
+                {(close) => (
+                  <div className="flex flex-col gap-1 font-ui select-none">
+                    <div className="flex items-center justify-between border-b border-line/40 px-1.5 pb-1">
+                      <span className="font-label text-[9.5px] font-bold caps-10 text-dim">{menu.label}</span>
+                      <span className="font-data text-[9px] text-faint">{grouped.length} panels</span>
+                    </div>
+                    {grouped.map((sub) => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        title={sub.title ?? (sub.shortcut ? `${sub.label} (${sub.shortcut})` : sub.label)}
+                        onClick={() => {
+                          sub.onClick()
+                          close()
+                        }}
+                        className={cn(
+                          'flex w-full cursor-pointer items-center gap-2 border px-2 py-1.5 text-left text-[11px] font-semibold transition-colors',
+                          sub.active
+                            ? 'border-accent/60 bg-accent/15 text-accent'
+                            : 'border-transparent tone-well-50 text-ink hover:border-line/60 hover:text-accent'
+                        )}
+                      >
+                        {sub.icon && (
+                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center [&>svg]:h-3.5 [&>svg]:w-3.5">
+                            {sub.icon}
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1 truncate">{sub.label}</span>
+                        {sub.badge !== undefined && sub.badge !== 0 && sub.badge !== '' && (
+                          <span className="font-data text-[9.5px] text-dim">{sub.badge}</span>
+                        )}
+                        {sub.active && <Check className="h-3 w-3 shrink-0 text-accent" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Popover>
+            </Fragment>
+          )
+        }
+
+        const { item } = entry
         const activeTone =
           item.tone === 'cyan'
             ? 'border-tint-cyan bg-tint-cyan text-on-accent'
@@ -83,7 +211,7 @@ export function StudioSlateButtonRow({
                   {item.icon}
                 </span>
               )}
-              <span>{item.label}</span>
+              <span className={cn(item.icon && STUDIO_BAR_LABEL)}>{item.label}</span>
               {item.badge !== undefined && item.badge !== 0 && item.badge !== '' && (
                 <span className="font-data text-[9px] opacity-85">{item.badge}</span>
               )}
@@ -108,6 +236,8 @@ export interface CanvasStudioSlateDef {
   tag?: string
   /** Category group name for visual dividers in `StudioSlateButtonRow`. */
   group?: string
+  /** Optional dropdown group — slates sharing `menuGroup.id` collapse into one labeled dropdown button. */
+  menuGroup?: StudioSlateMenuGroup
   /** Optional accent tone for the toggle button (`accent` or `cyan`). */
   tone?: StudioButtonTone
   /** Icon shown on the top-bar toggle button. */
@@ -275,6 +405,7 @@ export function CanvasStudio({
         shortcut: slate.keybind ? keybindLabel(slate.keybind) : undefined,
         tone: slate.tone,
         group: slate.group,
+        menuGroup: slate.menuGroup,
         active: isSlateOpen(slate.id),
         onClick: () => toggleSlate(slate.id)
       })),

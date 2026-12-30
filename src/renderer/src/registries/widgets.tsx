@@ -1,14 +1,22 @@
 import type { ComponentType, ReactNode } from 'react'
-import type { Dashboard, Widget, WidgetProviderInfo, WidgetSource } from '@shared/types'
+import type { Dashboard, Widget, WidgetContent, WidgetProviderInfo, WidgetSource } from '@shared/types'
 import { surfaceDefaults } from './surfaceDefaults'
 import { EmptyState } from '../components/ui'
 import type { EntrySurfaceProps } from './kinds'
 
+/** Saves changes to a widget wherever it is held: on its dashboard, or in the slate that owns it. */
+export type WidgetSave = (patch: Partial<WidgetContent>) => Promise<void>
+
 export interface WidgetBodyProps {
-  dashboard: Dashboard
-  widget: Widget
+  /** The dashboard the widget is on; null when a slate holds it by itself. */
+  dashboard: Dashboard | null
+  widget: WidgetOnShow
   compact: boolean
+  save: WidgetSave
 }
+
+/** A widget as its body sees it: its contents and an id, wherever it is held. */
+export type WidgetOnShow = WidgetContent & { id: string }
 
 export interface WidgetEditorProps {
   source: WidgetSource

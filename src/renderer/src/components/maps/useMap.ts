@@ -73,7 +73,8 @@ export function useHeldBlueprint(outline: MapOutline | false | null): HeldMap | 
             outline.layers,
             (want) => engine('maps.chunks', { id: outline.map.id, want }),
             outline.overview ? (layer, level, keys) => engine('maps.overview', { id: outline.map.id, layer, level, keys }) : null,
-            windowWork
+            windowWork,
+            (want) => engine('maps.chunkPictures', { id: outline.map.id, want })
           )
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one held map per stored map (made again once it gets an overview); a newer outline refreshes it below
@@ -94,7 +95,8 @@ export const heldWorldMap = (world: string, outline: WorldMapOutline): HeldMap =
     outline.layers,
     (want) => engine('worlds.mapChunks', { id: world, map: outline.use.map, want }),
     outline.overview ? (layer, level, keys) => engine('worlds.mapOverview', { id: world, map: outline.use.map, layer, level, keys }) : null,
-    windowWork
+    windowWork,
+    (want) => engine('worlds.mapChunkPictures', { id: world, map: outline.use.map, want })
   )
 
 /** The world's maps held a chunk at a time, each made when first asked for, by map id; null for a map it doesn't have. */
@@ -130,10 +132,11 @@ export function useHeldMap(world: string, outline: WorldMapOutline | null | unde
   return held
 }
 
-/** A held map with the chunks it holds now (painted collision and cells put in), following as chunks are read and let go. */
+/** A held map with the chunks it holds now (painted collision and cells put in), ignoring tile-only background streaming. */
 export function useHeldView(held: HeldMap | null): MapData | null {
-  return useSyncExternalStore(
-    (changed) => held?.listen(changed) ?? (() => undefined),
-    () => held?.map() ?? null
+  useSyncExternalStore(
+    (changed) => held?.listenMap(changed) ?? (() => undefined),
+    () => held?.mapVersion ?? 0
   )
+  return held?.map() ?? null
 }

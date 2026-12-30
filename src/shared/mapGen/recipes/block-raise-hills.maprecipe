@@ -1,0 +1,74 @@
+[meta]
+id = builtin:block:raise-hills
+name = Raise Hills
+tags = block, change, hills, mountain
+category = Building Blocks
+order = 222
+size = 96
+seed = block-raise-hills
+description = Raises rocky hills on the land of the map you give it. The ground, rivers and sea between them stay as they are.
+
+[properties]
+hill_tile = tile(value=rock) name="Hills" section="Tiles" exposed=true
+top_tile = tile(value=pale_rock) name="Hilltops" section="Tiles" exposed=true
+amount = float(value=0.4, span={ min: 0, max: 1, step: 0.05 }) name="How Many" section="Hills" hint="0 has none, 1 covers the land" exposed=true
+tops = float(value=0.4, span={ min: 0, max: 1, step: 0.05 }) name="Top Size" section="Hills" hint="The share of a hill its top takes" exposed=true
+spacing = vec2(value=[0.05, 0.09], span={ min: 0.01, max: 0.3, step: 0.005 }) name="Hill Spacing" section="Hills" hint="Low and high: smaller is broader hills" exposed=true
+
+[nodes]
+p_hill = value_tile property=hill_tile at=-260,180
+p_top = value_tile property=top_tile at=-260,280
+p_amount = value_unit property=amount at=-260,380
+p_tops = value_unit property=tops at=-260,480
+p_spacing = value_vec2 property=spacing at=-260,580
+n_map = map_in at=60,180
+n_ground = select_tile(match=walkable) at=60,700
+n_noise = noise_mask at=60,940
+n_landNoise = math_multiply at=340,940
+n_even = remap at=620,940
+n_from = math_invert at=340,420
+n_rest = math_invert at=340,560
+n_topFrom = math_lerp at=620,560
+n_one = value_float(value=1) at=340,700
+n_hillAt = math_step at=900,420
+n_topAt = math_step at=900,700
+n_hillIn = math_multiply at=1180,420
+n_topIn = math_multiply at=1180,700
+n_rise = value_float(value=16) at=900,940
+n_higher = math_multiply at=1180,940
+n_height = math_add at=1460,940
+n_hills = fill_map at=1460,180
+n_peaks = fill_map at=1740,180
+n_out = map_output(layerName=Hills, goBetween=true) at=2020,180
+
+[wires]
+n_map.out.tiles -> n_ground.tiles
+p_spacing.value -> n_noise.scale
+n_noise.noise -> n_landNoise.a
+n_ground.mask -> n_landNoise.b
+n_landNoise.out -> n_even.in
+p_amount.value -> n_from.in
+p_tops.value -> n_rest.in
+n_from.out -> n_topFrom.a
+n_one.value -> n_topFrom.b
+n_rest.out -> n_topFrom.t
+n_even.out -> n_hillAt.in
+n_from.out -> n_hillAt.edge
+n_even.out -> n_topAt.in
+n_topFrom.out -> n_topAt.edge
+n_hillAt.out -> n_hillIn.a
+n_ground.mask -> n_hillIn.b
+n_topAt.out -> n_topIn.a
+n_ground.mask -> n_topIn.b
+n_hillIn.out -> n_higher.a
+n_rise.value -> n_higher.b
+n_map.out.height -> n_height.a
+n_higher.out -> n_height.b
+n_map.out -> n_hills.in
+n_height.out -> n_hills.in.height
+n_hillIn.out -> n_hills.mask
+p_hill.value -> n_hills.fill
+n_hills.out -> n_peaks.in
+n_topIn.out -> n_peaks.mask
+p_top.value -> n_peaks.fill
+n_peaks.out -> n_out.map

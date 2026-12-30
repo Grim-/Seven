@@ -32,7 +32,12 @@ export interface IpcContext {
   gateway: Gateway
   problems: Problems
   showApp: (sessionId: string | null) => void
+  /** Quits at once. */
   quit: () => void
+  /** Quits, once the window has asked about what is not saved. */
+  askQuit: () => void
+  /** Whether the window has anything not saved. */
+  setUnsaved: (any: boolean) => void
 }
 
 async function pick(win: BrowserWindow | null, options: Electron.OpenDialogOptions): Promise<string | null> {
@@ -80,9 +85,9 @@ export function registerIpc(ctx: IpcContext): MainDispatch {
         : await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] })
       return result.canceled ? [] : result.filePaths
     },
-    'present.page': async (_win, { html }) => {
+    'present.page': async (_win, { html, network }) => {
       if (typeof html !== 'string' || html.length > 200 * 1024) throw new Error('That page is too big')
-      return hostPage(html)
+      return hostPage(html, network === true)
     },
     'folder.open': async (_win, { path: target }) => {
       const error = await shell.openPath(target)
@@ -119,7 +124,8 @@ export function registerIpc(ctx: IpcContext): MainDispatch {
     'settings.set': (win, patch) => settings.set(win ? patch : remoteSettingsIn(patch)),
     'app.info': () => ({ version: app.getVersion(), dataDir, platform: process.platform, vaultMissing: missingVault }),
     'app.show': (_win, { sessionId }) => ctx.showApp(sessionId),
-    'app.quit': () => ctx.quit(),
+    'app.quit': () => ctx.askQuit(),
+    'app.unsaved': (_win, { any }) => ctx.setUnsaved(any === true),
     'data.backup': async (win) => {
       const target = await askSavePath(win, `seven-backup-${new Date().toISOString().slice(0, 10)}.sevenbackup`, [{ name: 'Seven backup', extensions: ['sevenbackup'] }])
       return target ? { path: target, ...(await writeBackup(target)) } : null
@@ -150,7 +156,7 @@ export function registerIpc(ctx: IpcContext): MainDispatch {
         clearAll(keepSettings)
       } finally {
         app.relaunch()
-        app.quit()
+        ctx.quit()
       }
     },
     'engine.status': () => ctx.engine.status(),

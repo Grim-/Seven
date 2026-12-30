@@ -12,7 +12,7 @@ export class PlaceStampNode extends MapNodeDef {
     'Puts a stamp (any number type at its own size) onto the map at a position: the Map with Fill where the stamp is 0.5 or more, and the placed stamp on its own (its values where it lands, 0 elsewhere).'
   readonly inputs: readonly MapInputSpec[] = [
     new MapPort('base', 'Map', { hint: 'Map to stamp onto', optional: true }),
-    new PolyPort('mask', 'Stamp', { hint: 'What to place, at its own size.' }),
+    new PolyPort('mask', 'Stamp', { hint: 'What to place, at its own size.', ownSize: true }),
     fillPort(),
     new Vec2Port('offset', 'Position', { default: [0, 0], span: { min: -256, max: 256, step: 1 }, hint: 'X and Y in tiles.' }),
     new BoolPort('center', 'Center Stamp on Map', { default: true })

@@ -1,5 +1,6 @@
-import { LogicNodeDef, dataOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
+import { LogicNodeDef, dataIn, dataOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue, type GraphNodeResult } from '../../../../../graphTypes'
+import { strOf } from '../../read'
 
 class WorldTimeNode extends LogicNodeDef {
   readonly id = 'logic_get_world_time'
@@ -8,8 +9,9 @@ class WorldTimeNode extends LogicNodeDef {
   readonly subgroupId = 'world'
   readonly icon = 'Clock'
   readonly tone = 'ok' as const
-  readonly description = 'Outputs current day phase (dawn/day/dusk/night), weather, and total minutes.'
+  readonly description = 'The part of day (dawn, day, dusk, night), the weather on Map, and the minutes the World has run.'
   readonly order = 323
+  readonly inputs = [dataIn('map', 'Map', 'mapRef', { optional: true, hint: 'Whose weather; left out, the map this board runs on' })]
   readonly outputs = [
     dataOut('dayPhase', 'Day Phase', 'string'),
     dataOut('weather', 'Weather', 'weather'),
@@ -17,7 +19,7 @@ class WorldTimeNode extends LogicNodeDef {
   ]
 
   evaluateData(io: LogicNodeIO): GraphNodeResult {
-    const t = io.env.services.getWorldTime()
+    const t = io.env.services.getWorldTime(strOf(io.input('map'), io.env.activeMapRef))
     return {
       dayPhase: { kind: 'string', value: t.dayPhase },
       weather: { kind: 'ref', refType: 'weather', id: t.weather },

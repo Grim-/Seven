@@ -2,7 +2,7 @@ import { CAST_TOOLS } from '../toolFamilies'
 import { StampPicture } from '../toolPictures'
 import { Skull, Users } from 'lucide-react'
 import { showName } from '@shared/ids'
-import { registerCanvasTool, type ToolProps } from '../../../canvasEditor/toolRegistry'
+import { registerCanvasTool, type ToolProps, type ToolSlate } from '../../../canvasEditor/toolRegistry'
 import { SheetPortrait } from '../../../data/SheetPortrait'
 import { CountStepper, Segmented } from '../../../ui'
 import { DISPOSITION_OPTS, type StampBrush } from '../../AtlasToolDock'
@@ -18,7 +18,7 @@ import { BrushPaletteBody } from '../brushes/BrushPaletteBody'
 type StampOptions = CastBrushOptions
 type Props = ToolProps<AtlasToolContext, StampOptions>
 
-/** Stamps World NPCs or bestiary creatures with the cast brush at every click; its palette opens at its button. */
+/** Stamps World NPCs or bestiary creatures with the cast brush at every click; its palette opens in its Slate. */
 export class StampTool extends AtlasTool<StampOptions> {
   readonly id = 'stamp'
   readonly label = 'Stamp'
@@ -31,6 +31,13 @@ export class StampTool extends AtlasTool<StampOptions> {
   readonly shortcut = 'S'
   readonly description = 'Stamp NPCs or Bestiary tokens onto the map.'
   readonly order = 80
+  readonly optionsSlate: ToolSlate | null = { tag: 'STAMP', storage: 'active-tool', width: 380, corner: 'top-right' }
+
+  get brush() {
+    return CAST_BRUSH
+  }
+  readonly keeps: readonly (keyof StampOptions)[] = ['count', 'disposition']
+  readonly keepsHere: readonly (keyof StampOptions)[] = ['brush']
 
   defaultOptions(): StampOptions {
     return { brush: null, count: 1, disposition: 'neutral' }
@@ -49,9 +56,9 @@ export class StampTool extends AtlasTool<StampOptions> {
     )
   }
 
-  /** Its palette, at its button the moment it is picked, so nothing opens where you stamp. */
+  /** Its palette, in its own Slate the moment it is picked, so nothing opens where you stamp. */
   options(props: Props) {
-    return <BrushPaletteBody brush={CAST_BRUSH} props={props} />
+    return <BrushPaletteBody brush={CAST_BRUSH} props={props} pickedRow={this.optionsSlate !== null} />
   }
 
   status({ ctx, opts }: Props) {
@@ -73,8 +80,18 @@ export class StampTool extends AtlasTool<StampOptions> {
       order: 10,
       controls: (
         <div className="flex items-center gap-2">
-          <CountStepper value={opts.count} min={1} max={12} small onChange={(count) => setOpts({ count })} />
-          <Segmented value={opts.disposition} onChange={(disposition) => setOpts({ disposition })} options={DISPOSITION_OPTS} />
+          <CountStepper
+            value={opts.count}
+            min={1}
+            max={12}
+            small
+            onChange={(count) => setOpts({ count, ...(opts.brush ? { brush: { ...opts.brush, count } } : {}) })}
+          />
+          <Segmented
+            value={opts.disposition}
+            onChange={(disposition) => setOpts({ disposition, ...(opts.brush ? { brush: { ...opts.brush, disposition } } : {}) })}
+            options={DISPOSITION_OPTS}
+          />
         </div>
       ),
       items: [
@@ -114,7 +131,7 @@ export class StampTool extends AtlasTool<StampOptions> {
           ),
           onPick: () =>
             ctx.pickTool(this.id, {
-              brush: { source: 'bestiary', id: m.id, name: m.name, count: opts.count, faction: null, disposition: 'hostile' }
+              brush: { source: 'bestiary', id: m.id, name: m.name, count: opts.count, faction: null, disposition: opts.disposition }
             })
         }))
       ]

@@ -16,6 +16,24 @@ const SNAP = 12
 const KEEP = 72
 const HEADER = 36
 
+/** The workspace slates snap and tile inside: everything between the title bar and the taskbar. */
+export function workspaceRect(): DOMRect {
+  return document.getElementById('seven-main-workspace')?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight)
+}
+
+/** Even frames side by side that fill a rectangle, for this many slates. */
+export function tileFrames(count: number, room: SlateFrame, gap = 8): SlateFrame[] {
+  const cols = Math.ceil(Math.sqrt(count))
+  const rows = Math.ceil(count / Math.max(1, cols))
+  const h = (room.h - gap * (rows + 1)) / Math.max(1, rows)
+  return Array.from({ length: count }, (_, i) => {
+    const row = Math.floor(i / cols)
+    const inRow = row === rows - 1 ? count - row * cols : cols
+    const w = (room.w - gap * (inRow + 1)) / inRow
+    return { x: room.x + gap + (i % cols) * (w + gap), y: room.y + gap + row * (h + gap), w, h }
+  })
+}
+
 /** Pulls a slate back far enough onto the window that its header can always be reached. */
 export function onScreen<T extends SlateFrame>(frame: T): T {
   const vw = window.innerWidth

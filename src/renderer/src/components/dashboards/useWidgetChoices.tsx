@@ -7,6 +7,9 @@ import { useWidgetInfo } from '../../store/widgetInfo'
 /** One thing that can be put on a board or kept on top: a glance or a widget from a provider. */
 export interface WidgetChoice {
   key: string
+  /** The provider it comes from, and the view it opens in. */
+  kind: string
+  view: string
   title: string
   heading: string
   tag: string
@@ -36,7 +39,7 @@ export function useWidgetChoices(only: 'glances' | 'widgets'): { choices: Widget
       if (!ui) continue
       for (const c of p.choices ?? []) {
         if (c.module && !modules.some((m) => m.id === c.module && m.state === 'on')) continue
-        choices.push({ key: `${p.kind}:${c.id}`, title: c.label, heading: ui.heading, tag: ui.meta.toUpperCase(), icon: ui.icon, source: () => ui.source(c.id) ?? null })
+        choices.push({ key: `${p.kind}:${c.id}`, kind: p.kind, view: p.defaultView, title: c.label, heading: ui.heading, tag: ui.meta.toUpperCase(), icon: ui.icon, source: () => ui.source(c.id) ?? null })
       }
     }
     const creates: WidgetCreate[] = scoped.filter((p) => p.create).map((p) => ({ kind: p.kind, label: p.create as string, icon: widgetUiOf(p.kind)?.createIcon }))

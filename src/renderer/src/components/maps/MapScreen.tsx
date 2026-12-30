@@ -1,9 +1,11 @@
 import { StudioWork } from '../work/StudioWork'
-import { windowWork } from '../../store/work'
-import { useEffect, useRef, useState, useMemo, type MouseEvent } from 'react'
+import { GraphSaveBar } from '../nodeGraph/GraphSaveBar'
+import { openEntry } from '../../lib/library'
+import { useEffect, useState, useMemo, type MouseEvent } from 'react'
 import { useStore } from 'zustand'
 import {
   Box,
+  Cable,
   Check,
   Compass,
   FileUp,
@@ -19,14 +21,16 @@ import {
   Skull,
   Sparkles,
   Trash2,
-  Waves
+  Waves,
+  Workflow,
+  Zap
 } from 'lucide-react'
 import {
-  ANY_ZOOM,
   changeLayer,
   findLayer,
   mapBounds,
   mapObjects,
+  mapThingOf,
   moveLayer,
   newGroup,
   mapCenter,
@@ -34,21 +38,24 @@ import {
   mapThingKey,
   PROP_THING,
   SPAWNER_THING,
+  TRIGGER_THING,
+  withoutThingLinks,
   type MapData,
   type MapLayer,
   type MapLayerData,
   type MapMeta,
   type MapSpace,
   type ObjectLayerData,
-  type TileLayerData,
-  type CreatureSpawner
+  type CreatureSpawner,
+  type Wire
 } from '@shared/maps'
-import type { Point } from '@shared/shapes'
+import { movedForm, type Point } from '@shared/shapes'
+import type { ComponentDef } from '@shared/game/core'
+import { newTrigger, triggerSignalDef } from '@shared/game/triggers'
 import { showName } from '@shared/ids'
-import { useTerrainSource } from './useTerrainSource'
 import { TerrainShareBar, TerrainShareText } from './TerrainShares'
 import type { StoredMapObject } from '@shared/game/mapObjects'
-import { useCollisionTypeDefs, useCollisionTypes } from '../game/useCollisionTypes'
+import { useCollisionTypes } from '../game/useCollisionTypes'
 import { useGameCatalog } from '../game/useGameCatalog'
 import { withCellEdit } from '@shared/game/cells/mapCellEdits'
 import type { KindScreenProps } from '../../registries/kinds'
@@ -57,7 +64,6 @@ import {
   EmptyState,
   EntryHeader,
   LoadingScreen,
-  SaveState,
   askText,
   openMenu,
   Popover,
@@ -82,15 +88,13 @@ import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { StudioItemHeader } from '../studio/StudioItemHeader'
 import { tagSuggestions } from '../studio/tagCounts'
-import { useViewPlace } from '../../lib/viewPlace'
-import { useData } from '../../store/data'
 import { entryMenuAt } from '../../views/data/entryMenu'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { OnLiveMap } from './HeldLayers'
 import { PicturePanel } from './PicturePanel'
 import { pickObjectLayer, pickPictureLayer } from './addImageLayer'
 import { placedPropActions, type PlacedPropOps } from './placedPropActions'
-import { deleteKeys, undoKeys, useKeyActions } from '../../store/keybinds'
+import { ANY_STATE, deleteKeys, SAVE_KEY, undoKeys, useKeyActions } from '../../store/keybinds'
 import { ObjectPanel } from './ObjectPanel'
 import { EntranceOverlay, type EntranceCanvas } from './EntrancePointPicker'
 import { PassageEditor, PassagePickBar, withReturnPassageObject } from './PassageEditor'
@@ -104,62 +108,59 @@ import { useMapPictures } from './useMapPictures'
 import { useHeldMapOf } from './useMap'
 import { trimmedTo } from '@shared/mapLayers/trim'
 import { MAP_LENS, useHeldDraft } from './useHeldDraft'
+import { useUnsavedMap } from './useUnsavedMap'
 import { LiveMapCanvas } from './studio/LiveMapCanvas'
-import { MapMutatorSlate } from './studio/MapMutatorSlate'
+import { ChunkGridOverlay } from './studio/ChunkGridOverlay'
+import { MapRecipeSlate } from './studio/MapRecipeSlate'
+import { MapOverviewEditor } from './studio/MapOverviewEditor'
 import { MapSizeSlate } from './studio/MapSizeSlate'
 import { StudioMapGenerator } from './studio/StudioMapGenerator'
-import { StudioMapReadout } from './studio/StudioMapReadout'
+import { DraftSaveState, StudioMapHistory, StudioMapReadout } from './studio/StudioMapReadout'
+import { StudioMapTopBar } from './studio/StudioMapTopBar'
+import { MapBusyOverlay } from './studio/MapBusyOverlay'
 import { studioMapButtons } from './studio/studioMapButtons'
 import { useStudioMap } from './studio/useStudioMap'
 import type { HeldMap } from '@shared/mapLayers'
-import { chunkKeysNear } from '@shared/mapLayers/chunk'
 import { mapImageContext, useRegisterImageContext } from '../../lib/imagePromptContext'
-import { paintMade } from '@shared/mapGen/paintMade'
-import { reportProblem } from '../../store/problems'
 import { ReplacedCellMarks } from './tools/layers/ReplacedCellMarks'
-import { consumeOpenGeneratorForMap } from './mapNewSource'
 import { MapOutliner } from './outliner/MapOutliner'
 import type { OutlineGroup } from './outliner/useSpaceOutline'
 import { TilesetManagerPanel } from './TilesetManagerModal'
 import type { MapStudioToolContext } from './tools/MapStudioTool'
-import { changeSpaceLayers, mapLayerHolding, mapSpace, mapSpaces, withMapSpace, withTilesEdited } from '@shared/mapLayers/completeMap'
+import { changeSpaceLayers, mapLayerHolding, mapSpace, mapSpaces, withMapSpace } from '@shared/mapLayers/completeMap'
 import { grownToHold } from '@shared/mapLayers/grownToHold'
 import { MapLayerSwitcher } from './MapLayerSwitcher'
-import { MAP_STUDIO_TOOLS, placedProp, type AnyMapTool } from './tools/MapTool'
+import { MAP_STUDIO_TOOLS, placedProp, stampSize, type AnyMapTool } from './tools/MapTool'
 import { PropThumb } from './PropThumb'
 import { mergeToolPalettes } from './tools/toolPalette'
+import type { CellChange } from '@shared/game/cellEdits'
 import { cellMenuItems, TEMPLATE_LOSS_NOTE } from './tools/cellTools'
 import { ImportCellReviewBar, useImportCellReview } from './ImportCellReview'
 import { MapReviewStrip } from './MapReviewStrip'
-import { MapChangeReviewBar } from './tools/MapChangeReviewBar'
 import { MapCellsDrawing } from './cells/MapCellsDrawing'
-import { tileLayersIn } from '@shared/mapLayers/tileLayers'
 import { AddPredefinedObjectPanel } from './AddPredefinedObjectModal'
 import { PlaceSpawnerPanel } from './PlaceSpawnerModal'
 import { SpawnerInspector } from './SpawnerInspector'
-import { groupActions, removeThings } from './things'
+import { WorldTriggerInspector } from './WorldTriggerInspector'
+import { WireCard, wireLabel, outputs } from '../worlds/mapLayers/WireCard'
+import { wiringTabs } from '../worlds/mapLayers/ThingWiring'
+import { groupActions, linkableThing, removeThings } from './things'
 import {
   BuildPaletteDock,
   type BuildPaletteCategory,
-  type BuildPaletteItem,
-  type PaletteDockHeight
+  type BuildPaletteItem
 } from './BuildPaletteDock'
-import { buildTerrainCatalog } from './TilesetTileThumb'
-
-/** How many tiles a large edit makes a frame. */
-const EDIT_BATCH = 1500
 
 /** Map Studio on one map, held a chunk at a time (`held`); `source` is the map without its chunks. */
 function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
-  const terrainSource = useTerrainSource()
   const saved = useHeldDraft(source, held, MAP_LENS, (_map, edit) => engine('maps.saveParts', { edit }))
   const mapList = useLive<MapMeta[]>(() => engine('maps.list'), 'maps.changed', [])
   const mapTagSuggestions = useMemo(() => tagSuggestions(mapList ?? []), [mapList])
   const [importFile, setImportFile] = useState<string | null>(null)
   const review = importFile !== null
   const draft = saved.draft
-  const [generating] = useState(() => consumeOpenGeneratorForMap(source.id))
-  const cellLossesOf = (removed: string[]) => engine('maps.cellLosses', { map: source.id, removed })
+  useUnsavedMap(saved, { name: draft.name, partOf: [{ kind: 'map', id: source.id }] })
+  const cellLossesOf = ({ removed, made, keepsOwners, parentOf }: CellChange) => engine('maps.cellLosses', { map: source.id, change: { removed, made, keepsOwners, parentOf } })
   // Everything Map Studio shares with World Studio; here it edits the map template itself.
   const studio = useStudioMap<MapData>({
     saved,
@@ -167,21 +168,37 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
     lens: MAP_LENS,
     place: `map.${source.id}`,
     target: { kind: 'blueprint', map: source.id },
-    chunks: (want) => engine('maps.chunks', { id: source.id, want }),
-    grown: grownToHold,
-    lossesOf: cellLossesOf,
-    generating
+    grown: grownToHold
   })
-  const { space, spaceId, latestSpace, begin, live, change, commit, history, changeReview } = studio
+  const {
+    space,
+    spaceId,
+    latestSpace,
+    begin,
+    live,
+    change,
+    commit,
+    history,
+    activeTileLayer,
+    activeTilesetId,
+    setActiveLayerId,
+    addTileLayer,
+    pickTileset,
+    terrainCatalog,
+    tilesetsOpen,
+    setTilesetsOpen
+  } = studio
   /** The space worked on changed, as an undo step. */
   const changeSpace = (edit: (space: MapSpace) => MapSpace) => change((current) => studio.inSpace(current, edit))
+  /** The space worked on changed as its own distinct undo step. */
+  const commitSpace = (edit: (space: MapSpace) => MapSpace, label?: string) => commit((current) => studio.inSpace(current, edit), label)
   /** The space worked on changed, joining the undo step begun last. */
   const liveSpace = (edit: (space: MapSpace) => MapSpace) => live((current) => studio.inSpace(current, edit))
   const [selected, setSelected] = useState<string | null>(null)
 
-  // Bottom Expandable Sims-style Visual Build Catalog state
+  // Visual Build Catalog slate category & ToolOptionsSlate reopen counter
   const [paletteCat, setPaletteCat] = useState<string | null>(null)
-  const [paletteHeight, setPaletteHeight] = useViewPlace<PaletteDockHeight>('mapBlueprintBuildCatalogHeight', 'compact')
+  const [toolSlateReopen, setToolSlateReopen] = useState(0)
 
   const libraryObjects: StoredMapObject[] = useLive(() => engine('mapObjects.list'), 'mapObjects.changed') ?? []
   const { refs: monsters } = useCompendiumList('monster')
@@ -191,6 +208,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       createCanvasStore({
         editorId: `map-template.${source.id}`,
         initialLayers: [
+          { id: 'triggers', label: 'Triggers', visible: true, locked: false, opacity: 1, order: 4, color: 'var(--color-accent)' },
           { id: 'markers', label: 'Spawners', visible: true, locked: false, opacity: 1, order: 3, color: 'var(--color-alert)' },
           { id: 'props', label: 'Props', visible: true, locked: false, opacity: 1, order: 2, color: 'var(--color-secondary-ink)' },
         ] satisfies CanvasLayerState[]
@@ -208,16 +226,16 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
   const lockProps = overlayById.props?.locked ?? false
   const showMarkers = overlayById.markers?.visible ?? true
   const lockMarkers = overlayById.markers?.locked ?? false
+  const showTriggers = overlayById.triggers?.visible ?? true
+  const lockTriggers = overlayById.triggers?.locked ?? false
 
   // Tool & slate states (every toolbar editor opens a proper GraphCanvasSlate — zero modals!)
-  type MapSlateId = 'layers' | 'catalog' | 'tilesets'
-  const [activeTilesetId, setActiveTilesetId] = useState<string | null>(source.tilesets[0]?.id ?? null)
+  type MapSlateId = 'layers' | 'catalog'
   const [openSlates, setOpenSlates] = useState<MapSlateId[]>([])
   const toggleSlate = (slate: MapSlateId) =>
     setOpenSlates((prev) => (prev.includes(slate) ? prev.filter((s) => s !== slate) : [...prev, slate]))
   const ensureSlateOpen = (slate: MapSlateId) =>
     setOpenSlates((prev) => (prev.includes(slate) ? prev : [...prev, slate]))
-  const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
   const [isDrawerExpanded, setIsDrawerExpanded] = useState(false)
   const [passagePick, setPassagePick] = useState<{
     objectId: string
@@ -231,35 +249,16 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
   const [addObjectAt, setAddObjectAt] = useState<Point | null>(null)
   const [addSpawnerAt, setAddSpawnerAt] = useState<Point | null>(null)
   const [selectedSpawnerId, setSelectedSpawnerId] = useState<string | null>(null)
-
-  /** The latest map (as held now), for work that runs between renders. */
+  const [selectedTriggerId, setSelectedTriggerId] = useState<string | null>(null)
+  const [wire, setWire] = useState<Wire | null>(null)
   const latest = saved.latest
-  /** The large edit being made over several frames: its next frame, and how to settle it. */
-  const batchRef = useRef<{ frame: number; settle: () => void } | null>(null)
-  /** Names the pins edits hold the chunks they reach under. */
-  const editPins = useRef(0)
-  /** Stops the large edit under way (settling it). */
-  const stopBatches = () => {
-    if (!batchRef.current) return
-    window.cancelAnimationFrame(batchRef.current.frame)
-    batchRef.current.settle()
-    batchRef.current = null
-  }
-  useEffect(() => stopBatches, [])
 
   const layer = selected ? findLayer(draft.layers, selected) : null
   const object = layer?.kind === 'object' ? layer : null
   const picture = layer?.kind === 'image' ? layer : null
   const selectedSpawner = space?.spawners?.find((s) => s.id === selectedSpawnerId) ?? null
+  const selectedTrigger = space?.triggers?.find((t) => t.id === selectedTriggerId) ?? null
   const propList = useMemo(() => mapObjects(space?.layers ?? []), [space?.layers])
-
-  // The Paint brush's entries from every tileset this map has, each under its tileset
-  const catalogSet = (activeTilesetId ? draft.tilesets.find((t) => t.id === activeTilesetId) : null) ?? draft.tilesets[0] ?? null
-  const assetById = useData((s) => s.assetById)
-  const terrainCatalog = useMemo(
-    () => buildTerrainCatalog(draft.tilesets, catalogSet, (set) => assetById.get(set.image)?.atlas, terrainSource),
-    [draft.tilesets, catalogSet, assetById, terrainSource]
-  )
 
   // How much of the whole map each terrain group covers, as saved (the window holds only the chunks in view).
   const terrainStats = useLive(async () => (spaceId ? engine('maps.terrainShares', { id: source.id, layer: spaceId }) : null), 'maps.changed', [source.id, spaceId])
@@ -281,17 +280,18 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
     changeSpace((s) => ({ ...s, spawners: (s.spawners ?? []).map((one) => (one.id === next.id ? next : one)) }))
   const handleDeleteSpawner = (id: string) => {
     setSelectedSpawnerId(null)
-    changeSpace((s) => ({ ...s, spawners: (s.spawners ?? []).filter((one) => one.id !== id) }))
+    commitSpace((s) => ({ ...s, spawners: (s.spawners ?? []).filter((one) => one.id !== id) }), 'Delete spawner')
   }
   const handleMoveSpawner = (id: string, at: Point) =>
-    changeSpace((s) => ({ ...s, spawners: (s.spawners ?? []).map((one) => (one.id === id ? { ...one, at } : one)) }))
+    commitSpace((s) => ({ ...s, spawners: (s.spawners ?? []).map((one) => (one.id === id ? { ...one, at } : one)) }), 'Move spawner')
 
-  const setLayer = (next: MapLayer) => change({ ...draft, layers: changeLayer(draft.layers, next.id, () => next) })
+  const setLayer = (next: MapLayer) => change((cur) => ({ ...cur, layers: changeLayer(cur.layers, next.id, () => next) }))
   const setObject = (next: ObjectLayerData) => setLayer(next)
 
   const deleteObject = (id: string) => {
     setSelected((s) => (s === id ? null : s))
-    change({ ...draft, layers: changeLayer(draft.layers, id, () => null) })
+    const key = mapThingKey(PROP_THING, id)
+    commit((cur) => studio.inSpace({ ...cur, layers: changeLayer(cur.layers, id, () => null) }, (s) => withoutThingLinks(s, [key])), 'Delete prop')
   }
 
   const duplicateObject = (o: ObjectLayerData) => {
@@ -306,26 +306,115 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
   }
 
   const collisionTypes = useCollisionTypes()
-  const collisionTypeDefs = useCollisionTypeDefs()
   const gameCatalog = useGameCatalog()
   /** What Map Studio does to a placed prop: its panel and its right-click menu both use these. */
   const propOps = (o: ObjectLayerData): PlacedPropOps => ({
     onChange: setObject,
     onDuplicate: () => duplicateObject(o),
     onDelete: () => deleteObject(o.id),
-    onBringToFront: () => change({ ...draft, layers: moveLayer(draft.layers, o.id, draft.layers.length - 1) }),
-    onSendToBack: () => change({ ...draft, layers: moveLayer(draft.layers, o.id, 0) })
+    onBringToFront: () => commit((cur) => ({ ...cur, layers: moveLayer(cur.layers, o.id, cur.layers.length - 1) }), 'Bring to front'),
+    onSendToBack: () => commit((cur) => ({ ...cur, layers: moveLayer(cur.layers, o.id, 0) }), 'Send to back')
   })
-  const propMenu = (o: ObjectLayerData, e: MenuEvent) => openMenu(e, o.name || 'Prop', placedPropActions(o, propOps(o), collisionTypes))
+  const linkMenuItem = (key: string): MenuItem => ({
+    label: 'Link to…',
+    icon: <Cable className="h-4 w-4 text-accent" />,
+    onSelect: () => tools.selectTool('link', { from: key })
+  })
+  const propMenu = (o: ObjectLayerData, e: MenuEvent) =>
+    openMenu(e, o.name || 'Prop', [linkMenuItem(mapThingKey(PROP_THING, o.id)), ...placedPropActions(o, propOps(o), collisionTypes)])
   const [picked, setPicked] = useState<string[]>([])
+  const selectSingleProp = (id: string | null) => {
+    setSelected(id)
+    setSelectedSpawnerId(null)
+    setSelectedTriggerId(null)
+    setPicked(id ? [mapThingKey(PROP_THING, id)] : [])
+  }
+  const selectSingleSpawner = (id: string | null) => {
+    setSelected(null)
+    setSelectedSpawnerId(id)
+    setSelectedTriggerId(null)
+    setPicked(id ? [mapThingKey(SPAWNER_THING, id)] : [])
+  }
+  const selectSingleTrigger = (id: string | null) => {
+    setSelected(null)
+    setSelectedSpawnerId(null)
+    setSelectedTriggerId(id)
+    setPicked(id ? [mapThingKey(TRIGGER_THING, id)] : [])
+  }
+  const handleSelectionChange = (keys: string[]) => {
+    setPicked(keys)
+    if (keys.length === 1 && keys[0]) {
+      const { type, id } = mapThingOf(keys[0])
+      setSelected(type === PROP_THING ? id : null)
+      setSelectedSpawnerId(type === SPAWNER_THING ? id : null)
+      setSelectedTriggerId(type === TRIGGER_THING ? id : null)
+    } else {
+      setSelected(null)
+      setSelectedSpawnerId(null)
+      setSelectedTriggerId(null)
+    }
+  }
   const removeGroup = (keys: string[]) => {
     begin('Delete')
     liveSpace((s) => removeThings(s, keys))
     setPicked([])
     setSelected(null)
     setSelectedSpawnerId(null)
+    setSelectedTriggerId(null)
   }
-  const groupMenu = (e: MenuEvent, keys: string[]) => openMenu(e, `${keys.length} selected`, groupActions(keys, { onDelete: removeGroup, onClear: () => setPicked([]) }))
+  const pieceSources = useMemo(
+    () =>
+      new Map<string, ComponentDef[]>([
+        ...propList.map((o): [string, ComponentDef[]] => [mapThingKey(PROP_THING, o.id), o.comps ?? []]),
+        ...(space?.triggers ?? []).map((t): [string, ComponentDef[]] => [mapThingKey(TRIGGER_THING, t.id), [triggerSignalDef(t)]])
+      ]),
+    [propList, space?.triggers]
+  )
+  const piecesOf = (key: string) => pieceSources.get(key) ?? []
+  const nameOf = (key: string) => studio.toolHost.linkName(key)
+  const startWire = (from: string, to: string) =>
+    setWire({
+      id: crypto.randomUUID(),
+      from,
+      to,
+      signal: outputs(piecesOf(from))[0]?.signal ?? '',
+      act: { type: 'signal', signal: '' }
+    })
+  const saveWire = (next: Wire) =>
+    commitSpace((s) => {
+      const links = s.links ?? []
+      return { ...s, links: links.some((l) => l.id === next.id) ? links.map((l) => (l.id === next.id ? next : l)) : [...links, next] }
+    }, 'Save wire')
+  const unlinkWire = (id: string) =>
+    commitSpace((s) => ({ ...s, links: (s.links ?? []).filter((l) => l.id !== id) }), 'Remove wire')
+  const linkFocus = [
+    ...picked,
+    ...(selected ? [mapThingKey(PROP_THING, selected)] : []),
+    ...(selectedTriggerId ? [mapThingKey(TRIGGER_THING, selectedTriggerId)] : [])
+  ]
+  const linkMenu = (e: MouseEvent, link: Wire) =>
+    openMenu(e, `${nameOf(link.from)} → ${nameOf(link.to)}`, [
+      { label: 'Edit wire', icon: <Cable />, onSelect: () => setWire(link) },
+      { label: 'Remove link', icon: <Trash2 />, danger: true, onSelect: () => unlinkWire(link.id) }
+    ])
+  const linkPropsFor = (key: string) => ({
+    thing: key,
+    links: space?.links ?? [],
+    name: nameOf,
+    piecesOf,
+    onStartLink: () => tools.selectTool('link', { from: key }),
+    onEdit: setWire,
+    onUnlink: unlinkWire
+  })
+  const wiring = (key: string, comps: ComponentDef[], onComps: (next: ComponentDef[]) => void) =>
+    wiringTabs({ ...linkPropsFor(key), comps, onComps })
+  const groupMenu = (e: MenuEvent, keys: string[]) =>
+    openMenu(e, `${keys.length} selected`, [
+      ...(keys.length === 2 && keys.every(linkableThing)
+        ? [{ label: `Link ${nameOf(keys[0]!)} → ${nameOf(keys[1]!)}`, icon: <Cable />, onSelect: () => startWire(keys[0]!, keys[1]!) }]
+        : []),
+      ...groupActions(keys, { onDelete: removeGroup, onClear: () => setPicked([]) })
+    ])
 
   const usage = useLive(async () => {
     const id = source.id
@@ -351,103 +440,14 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       if (name.trim()) addToSpace(newGroup(name.trim()), false)
     })
 
-  const addTileLayer = () => {
-    if (!changedLayer) return
-    const newLayer: TileLayerData = {
-      id: crypto.randomUUID(),
-      kind: 'tiles',
-      name: `Tile Layer ${draft.layers.filter((l) => l.kind === 'tiles').length + 1}`,
-      visible: true,
-      opacity: 1,
-      offset: { x: 0, y: 0 },
-      zoom: ANY_ZOOM,
-      chunks: {}
-    }
-    addToSpace(newLayer, true)
-    setActiveLayerId(newLayer.id)
-  }
-
-  /** The tile layer painted on: the one picked, if it is in the space worked on, else the space's first shown one. */
-  const activeTileLayer = useMemo(() => {
-    const own = tileLayersIn(space?.layers ?? [])
-    return own.find((l) => l.id === activeLayerId) ?? own.find((l) => l.visible) ?? null
-  }, [space?.layers, activeLayerId])
-
   /** The map layer worked on (the space shown). */
   const changedLayer = studio.mapLayer
-  /** A map layer gone to is painted on its first tile layer. */
-  const paintOnFirst = (to: MapLayerData) => setActiveLayerId(tileLayersIn(to.layers)[0]?.id ?? to.id)
   /** Works on a map layer, looked at where it was last. */
   const goToMapLayer = (to: MapLayerData) => {
     if (to.id === spaceId) return
-    paintOnFirst(to)
     studio.goTo(to)
   }
-  const addMapLayer = () => paintOnFirst(studio.addMapLayer())
-
-  const editTileBatch = (layerId: string, batch: number[], edit: (layer: TileLayerData, batch: number[]) => TileLayerData) =>
-    live((cur) => {
-      const edited = withTilesEdited(cur, layerId, batch, (target) => edit(target, batch))
-      if (edited === cur) return cur
-      const painted = paintMade(edited, layerId, batch, (image) => assetById.get(image)?.atlas)
-      for (const message of painted.issues) reportProblem({ severity: 'warning', area: 'Map Studio', message })
-      return painted.map
-    })
-
-  /**
-   * Makes an edit over several frames, `EDIT_BATCH` tiles a frame; settles once the last is made (or a newer edit takes
-   * over). Reported as work on the map, in tiles.
-   */
-  const editInBatches = (layerId: string, tiles: number[], edit: (layer: TileLayerData, batch: number[]) => TileLayerData) =>
-    new Promise<void>((resolve) => {
-      stopBatches()
-      const work = windowWork.start({ label: 'Painting', area: 'maps', unit: 'tiles', total: tiles.length, subject: source.id })
-      const settle = () => {
-        work.end()
-        resolve()
-      }
-      let cursor = 0
-      const step = () => {
-        batchRef.current = null
-        const slice = tiles.slice(cursor, cursor + EDIT_BATCH)
-        cursor += EDIT_BATCH
-        try {
-          if (slice.length > 0) editTileBatch(layerId, slice, edit)
-        } catch (err) {
-          // Nothing awaits a frame: the work routes the failure, and the edit settles with what it made.
-          work.fail(err)
-          return resolve()
-        }
-        work.step(slice.length)
-        if (cursor >= tiles.length) return settle()
-        batchRef.current = { frame: window.requestAnimationFrame(step), settle }
-      }
-      step()
-    })
-
-  const editTiles = async (layerId: string, tiles: number[], edit: (layer: TileLayerData, batch: number[]) => TileLayerData, live?: boolean, reach = 0) => {
-    if (tiles.length === 0) return
-    const holding = mapLayerHolding(latest().layers, layerId)
-    if (!holding) return
-    // The chunks the edit reads and writes are loaded first, so it never reads a chunk that isn't as empty.
-    const missing = chunkKeysNear(holding.area, tiles, reach).filter((key) => !held.holds(layerId, key))
-    const pin = `edit-reach-${++editPins.current}`
-    if (missing.length) await saved.hold(held.chunkAreas(layerId, missing), pin)
-    try {
-      if (live) return editTileBatch(layerId, tiles, edit)
-      begin()
-      if (tiles.length <= EDIT_BATCH) return editTileBatch(layerId, tiles, edit)
-      await editInBatches(layerId, tiles, edit)
-    } finally {
-      if (missing.length) saved.release(pin)
-    }
-  }
-
-  const pickTileset = (id: string) => {
-    setActiveTilesetId(id)
-    const ts = draft.tilesets.find((t) => t.id === id)
-    if (ts) tools.updateOptions((tool, opts) => tool.tilesetPicked(ts, opts))
-  }
+  const addMapLayer = () => studio.addMapLayer()
 
   /** Escape: leaves the active tool. */
   const cancelActiveMode = () => {
@@ -460,22 +460,9 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
     get map() {
       return latestSpace()
     },
-    current: latestSpace,
-    change: (next) => live(withMapSpace(latest(), next)),
-    commit: (next) => commit(withMapSpace(latest(), next)),
-    applyCellEdit: (edit) => commit(withCellEdit(latest(), edit)),
+    applyCellEdit: (edit, label) => commit((cur) => withCellEdit(cur, edit), label),
     lossesOf: cellLossesOf,
     lossNote: TEMPLATE_LOSS_NOTE,
-    terrainSource,
-    pushUndo: () => begin(),
-    editTiles,
-    get activeTileLayer() {
-      const found = activeTileLayer && spaceId ? findLayer(latestSpace().layers, activeTileLayer.id) : null
-      return found?.kind === 'tiles' ? found : null
-    },
-    activeTileset: terrainCatalog.tileset,
-    terrain: terrainCatalog,
-    collisionTypes: collisionTypeDefs,
     libraryObjects,
     monsters,
     placeProps: (placements, more) => {
@@ -485,8 +472,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       if (!more) begin()
       liveSpace((s) => changeSpaceLayers(s, (list) => [...list, ...created]))
       if (!more) {
-        setSelected(last.id)
-        setSelectedSpawnerId(null)
+        selectSingleProp(last.id)
       }
       return created.map((o) => mapThingKey(PROP_THING, o.id))
     },
@@ -497,8 +483,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       if (!more) begin()
       liveSpace((s) => ({ ...s, spawners: [...(s.spawners ?? []), ...created] }))
       if (!more) {
-        setSelected(null)
-        setSelectedSpawnerId(last.id)
+        selectSingleSpawner(last.id)
       }
       return created.map((s) => mapThingKey(SPAWNER_THING, s.id))
     },
@@ -507,6 +492,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       liveSpace((s) => removeThings(s, keys))
       setSelected(null)
       setSelectedSpawnerId(null)
+      setSelectedTriggerId(null)
     },
     askObjectAt: setAddObjectAt,
     askSpawnerAt: setAddSpawnerAt,
@@ -514,10 +500,19 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       void pickObjectLayer(mapCenter(latestSpace()))
         .then((made) => {
           if (!made) return
-          changeSpace((s) => changeSpaceLayers(s, (list) => [...list, made]))
-          setSelected(made.id)
+          commitSpace((s) => changeSpaceLayers(s, (list) => [...list, made]), 'Add prop')
+          selectSingleProp(made.id)
         })
         .catch(failed('Could not add the custom prop')),
+    addTrigger: (shape) => {
+      const trigger = newTrigger(shape, { name: 'Trigger Zone', fires: 'enter' })
+      commitSpace((s) => ({ ...s, triggers: [...(s.triggers ?? []), trigger] }), 'Add trigger')
+      selectSingleTrigger(trigger.id)
+    },
+    pickTrigger: (id) => {
+      if (showTriggers && !lockTriggers) selectSingleTrigger(id)
+    },
+    openWire: startWire,
     openGenerator: () => studio.openGenerator(),
     trim: {
       ...studio.trimHost,
@@ -531,9 +526,6 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       }
     },
     generate: studio.generateHost,
-    addTileLayer,
-    openTilesets: () => ensureSlateOpen('tilesets'),
-    pickTileset,
     pickTool: (id, opts) => tools.selectTool(id, opts),
     isActive: (id) => tools.activeToolId === id,
     letGo: () => {
@@ -542,13 +534,37 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
     }
   }
   const tools = useCanvasToolController<MapStudioToolContext, AnyMapTool>(MAP_STUDIO_TOOLS, toolCtx, {
-    keysEnabled: !review
+    keysEnabled: !review,
+    place: `map.${source.id}`
   })
-  useKeyActions([...tools.keys, ...undoKeys(history.canvasHistory), ...deleteKeys(picked.length > 1 ? () => removeGroup(picked) : object ? propOps(object).onDelete : null)], [tools.keyState], !review)
-  const proposed = changeReview.proposed
-  const cellLook = review || proposed ? 'cells' : (tools.activeTool?.cellLook ?? 'clear')
-  // While a file's import or a proposed change is reviewed, the canvas shows it over the map, with its cells and the old ones it replaces.
-  const importReview = useImportCellReview(draft, importFile)
+  studio.bindTilesetListener((ts) => tools.updateOptions((tool, opts) => tool.tilesetPicked(ts, opts)))
+  useKeyActions(
+    [
+      ...tools.keys,
+      ...undoKeys(history),
+      { id: SAVE_KEY, state: ANY_STATE, run: () => void saved.flush() },
+      ...deleteKeys(
+        picked.length > 1
+          ? () => removeGroup(picked)
+          : object
+            ? propOps(object).onDelete
+            : selectedTrigger
+              ? () => {
+                  const key = mapThingKey(TRIGGER_THING, selectedTrigger.id)
+                  setSelectedTriggerId(null)
+                  commitSpace((s) => withoutThingLinks({ ...s, triggers: (s.triggers ?? []).filter((t) => t.id !== selectedTrigger.id) }, [key]), 'Delete trigger')
+                }
+              : selectedSpawner
+                ? () => handleDeleteSpawner(selectedSpawner.id)
+                : null
+      )
+    ],
+    [tools.keyState],
+    !review
+  )
+  const cellLook = review ? 'cells' : (tools.activeTool?.cellLook ?? 'clear')
+  // While a file's import is reviewed, the canvas shows it over the map, with its cells and the old ones it replaces.
+  const importReview = useImportCellReview(saved.latest, importFile)
   useEscapeLayer(review, () => setImportFile(null))
   const shownMap = importReview.preview?.map ?? draft
   /** The space on the canvas: the one worked on, or, in an import's preview, its map layer of that id (else its first). */
@@ -560,6 +576,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
   }, [shownMap, draft, space, spaceId])
   const activeTool = tools.activeTool
   const activeProps = activeTool ? tools.propsOf(activeTool) : null
+  const stampHeld = activeTool && activeProps ? activeTool.stampPlacement(activeProps.opts) : null
   const hasActiveCanvasMode = tools.busy
 
   // Picking a tool with its own catalog section shows that section.
@@ -568,12 +585,11 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
     const section = activeTool.palette(activeProps)
     if (!section) return
     setPaletteCat(section.category.id)
-    if (paletteHeight === 'collapsed') setPaletteHeight('compact')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTool?.id])
 
   useEscapeLayer(
-    hasActiveCanvasMode || object !== null || picture !== null || selectedSpawner !== null,
+    hasActiveCanvasMode || object !== null || picture !== null || selectedSpawner !== null || selectedTrigger !== null,
     () => {
       if (hasActiveCanvasMode) {
         cancelActiveMode()
@@ -581,15 +597,18 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       }
       setSelected(null)
       setSelectedSpawnerId(null)
+      setSelectedTriggerId(null)
     }
   )
 
   const mapMenu = (e: MouseEvent, at: Point) =>
     openMenu(e, `${showName(draft.name)} (Blueprint)`, [
-      { label: 'Run Map Mutator…', icon: <Sparkles />, onSelect: () => studio.setMutatorOpen(true) },
-    { label: 'Open Generator & Stamps Slate…', icon: <Sparkles />, onSelect: () => studio.openGenerator() },
+      { label: 'Run Map Mutator…', icon: <Sparkles />, onSelect: () => studio.setMutateOpen(true) },
+      { label: 'Generate…', icon: <Sparkles />, onSelect: () => studio.setGenerateOpen(true) },
+      { label: 'Graph editor', icon: <Workflow />, onSelect: () => studio.openGenerator() },
       { label: 'Map size & grid…', icon: <Maximize2 />, onSelect: () => studio.setSizeOpen(true) },
       { label: 'Place Prop Template here', icon: <Box />, onSelect: () => setAddObjectAt(at) },
+      { label: 'Draw Trigger Zone', icon: <Zap className="text-accent" />, hint: 'T', onSelect: () => tools.selectTool('trigger') },
       { label: 'Place Spawner Marker here', icon: <Skull className="text-alert" />, onSelect: () => setAddSpawnerAt(at) },
       { separator: true, label: '' },
       { label: 'Add picture layer here', icon: <ImagePlus />, onSelect: () => addPicture(at) },
@@ -683,8 +702,9 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
   const pickGroup = (one: (id: string) => void) => (g: OutlineGroup) => {
     setSelected(null)
     setSelectedSpawnerId(null)
-    setPicked(g.ids.length === 1 ? [] : g.things)
-    if (g.ids.length === 1) one(g.ids[0])
+    setSelectedTriggerId(null)
+    setPicked(g.things)
+    if (g.ids.length === 1 && g.ids[0]) one(g.ids[0])
   }
 
   const leftPanel = (
@@ -743,9 +763,11 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
     ? `Prop · ${object.name || 'Unnamed'}`
     : picture
       ? `Image · ${picture.name || 'Picture'}`
-      : selectedSpawner
-        ? `Spawner · ${selectedSpawner.name}`
-        : 'Blueprint Overview'
+      : selectedTrigger
+        ? `Trigger · ${selectedTrigger.name}`
+        : selectedSpawner
+          ? `Spawner · ${selectedSpawner.name}`
+          : 'Blueprint Overview'
 
   const gridCols = changedLayer?.area.columns ?? 0
   const gridRows = changedLayer?.area.rows ?? 0
@@ -831,6 +853,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       key={object.id}
       object={object}
       layers={draft.layers}
+      links={linkPropsFor(mapThingKey(PROP_THING, object.id))}
       entrances={
         <PassageEditor
           object={object}
@@ -843,7 +866,25 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
       isExpanded={isDrawerExpanded}
       onToggleExpand={() => setIsDrawerExpanded((prev) => !prev)}
       {...propOps(object)}
-      onClose={() => setSelected(null)}
+      onClose={() => selectSingleProp(null)}
+    />
+  ) : selectedTrigger ? (
+    <WorldTriggerInspector
+      key={selectedTrigger.id}
+      trigger={selectedTrigger}
+      mapObjects={propList}
+      isExpanded={isDrawerExpanded}
+      onToggleExpand={() => setIsDrawerExpanded((prev) => !prev)}
+      onChange={(next) =>
+        changeSpace((s) => ({ ...s, triggers: (s.triggers ?? []).map((t) => (t.id === next.id ? next : t)) }))
+      }
+      onDelete={() => {
+        const key = mapThingKey(TRIGGER_THING, selectedTrigger.id)
+        selectSingleTrigger(null)
+        commitSpace((s) => withoutThingLinks({ ...s, triggers: (s.triggers ?? []).filter((t) => t.id !== selectedTrigger.id) }, [key]), 'Delete trigger')
+      }}
+      onClose={() => selectSingleTrigger(null)}
+      extraTabs={wiring(mapThingKey(TRIGGER_THING, selectedTrigger.id), [], () => {})}
     />
   ) : picture ? (
     <PicturePanel
@@ -924,7 +965,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
             type="button"
             onClick={() => {
               setPaletteCat('props')
-              setPaletteHeight('expanded')
+              ensureSlateOpen('catalog')
             }}
             className="flex items-center gap-0.5 font-label text-[9.5px] font-bold caps-5 text-accent hover:text-ink cursor-pointer"
           >
@@ -968,6 +1009,32 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
     </div>
   )
 
+  const [savingMap, setSavingMap] = useState(false)
+
+  const saveMapNow = async () => {
+    setSavingMap(true)
+    try {
+      await saved.flush()
+    } catch (err) {
+      failed('Could not save map')(err)
+    } finally {
+      setSavingMap(false)
+    }
+  }
+
+  const saveMapCopy = async (name: string) => {
+    setSavingMap(true)
+    try {
+      await saved.flush()
+      const copy = await engine('maps.duplicate', { id: draft.id, name })
+      openEntry('map', copy.id)
+    } catch (err) {
+      failed('Could not save map copy')(err)
+    } finally {
+      setSavingMap(false)
+    }
+  }
+
   return (
     <CanvasStoreContext.Provider value={canvasStore}>
     <div className="relative flex min-h-0 flex-1 flex-col gap-2">
@@ -991,10 +1058,19 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
         onMenu={(e) => entryMenuAt(e, 'map', draft.id, draft.name)}
       >
         <StudioWork subjects={draftSubjects} />
-        <SaveState status={saved.status} error={saved.error} />
+        <DraftSaveState saving={saved.saving} />
+        <GraphSaveBar
+          current={draft.name}
+          noun="map"
+          canUpdate
+          busy={savingMap}
+          onUpdate={() => void saveMapNow()}
+          onSaveCopy={(name) => void saveMapCopy(name)}
+        />
       </EntryHeader>
 
       <div className="relative min-h-0 flex-1 overflow-hidden border border-line bg-panel">
+        <MapBusyOverlay mapId={draft.id} mapName={draft.name} />
         {shownCanvas ? (
           <div
             onContextMenuCapture={(e) => {
@@ -1031,24 +1107,80 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
                 className="h-full"
               />
             ) : (
+            <div className="relative h-full w-full">
             <LiveMapCanvas
               map={shownCanvas}
+              stamp={stampHeld && stampSize(stampHeld)}
+              overview={!studio.overviewMode}
               grid={studio.grid}
               held={shownMap === draft ? held : null}
               live={latest}
               place={`map.${draft.id}`}
               focus={studio.focus}
-              suspendHits={hasActiveCanvasMode || review}
+              suspendHits={hasActiveCanvasMode || review || studio.overviewMode}
               onZoom={studio.setZoom}
+              triggers={showTriggers ? (space?.triggers ?? []) : []}
+              selectedTrigger={selectedTriggerId}
+              onPickTrigger={
+                lockTriggers
+                  ? undefined
+                  : (t) => selectSingleTrigger(t.id)
+              }
+              onMoveTrigger={
+                lockTriggers
+                  ? undefined
+                  : (id, delta) => {
+                      if (!delta.x && !delta.y) return
+                      commitSpace(
+                        (s) => ({
+                          ...s,
+                          triggers: (s.triggers ?? []).map((t) =>
+                            t.id === id ? { ...t, shape: movedForm(t.shape, delta.x, delta.y) } : t
+                          )
+                        }),
+                        'Move trigger'
+                      )
+                    }
+              }
+              onReshapeTrigger={
+                lockTriggers
+                  ? undefined
+                  : (id, bounds) =>
+                      commitSpace(
+                        (s) => ({
+                          ...s,
+                          triggers: (s.triggers ?? []).map((t) =>
+                            t.id === id && t.shape.kind === 'box' ? { ...t, shape: { ...t.shape, ...bounds } } : t
+                          )
+                        }),
+                        'Resize trigger'
+                      )
+              }
+              onTriggerMenu={
+                lockTriggers
+                  ? undefined
+                  : (e, t) =>
+                      openMenu(e, t.name, [
+                        { label: 'Inspect Trigger', icon: <Zap className="h-4 w-4 text-accent" />, onSelect: () => selectSingleTrigger(t.id) },
+                        linkMenuItem(mapThingKey(TRIGGER_THING, t.id)),
+                        {
+                          label: 'Delete Trigger',
+                          icon: <Trash2 className="h-4 w-4 text-alert" />,
+                          danger: true,
+                          onSelect: () => {
+                            const key = mapThingKey(TRIGGER_THING, t.id)
+                            if (selectedTriggerId === t.id) setSelectedTriggerId(null)
+                            commitSpace((s) => withoutThingLinks({ ...s, triggers: (s.triggers ?? []).filter((x) => x.id !== t.id) }, [key]), 'Delete trigger')
+                          }
+                        }
+                      ])
+              }
               spawners={showMarkers ? (space?.spawners ?? []) : []}
               selectedSpawner={selectedSpawnerId}
               onPickSpawner={
                 lockMarkers
                   ? undefined
-                  : (spawner) => {
-                      setSelected(null)
-                      setSelectedSpawnerId(spawner.id)
-                    }
+                  : (spawner) => selectSingleSpawner(spawner.id)
               }
               onMoveSpawner={lockMarkers ? undefined : handleMoveSpawner}
               onSpawnerMenu={
@@ -1061,13 +1193,18 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
                       ])
               }
               selection={review ? undefined : picked}
-              onSelection={review ? undefined : setPicked}
+              onSelection={review ? undefined : handleSelectionChange}
               onSelectionMenu={groupMenu}
               onMoveSelection={studio.moveGroup}
+              links={space?.links ?? []}
+              linkFocus={linkFocus}
+              linkLabel={(link) => wireLabel(link, nameOf, piecesOf)}
+              onLinkMenu={linkMenu}
               dragSelects={!review && Boolean(activeTool?.dragSelects)}
               onBlank={() => {
                 setSelected(null)
                 setSelectedSpawnerId(null)
+                setSelectedTriggerId(null)
               }}
               onBlankMenu={hasActiveCanvasMode || review ? undefined : mapMenu}
               underlay={<MapCellsDrawing map={shownCanvas} look={cellLook} />}
@@ -1076,26 +1213,25 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
                   ? undefined
                   : {
                       selected,
-                      onPick: (o) => {
-                        setSelected(o.id)
-                        setSelectedSpawnerId(null)
-                      },
+                      onPick: (o) => selectSingleProp(o.id),
                       onMenu: (o, e) => propMenu(o, e),
                       onChange: (id, patch) =>
-                        commit({
-                          ...draft,
-                          layers: changeLayer(draft.layers, id, (l) => ({ ...l, ...patch }) as MapLayer)
-                        })
+                        commit((cur) => ({
+                          ...cur,
+                          layers: changeLayer(cur.layers, id, (l) => ({ ...l, ...patch }) as MapLayer)
+                        }), 'Edit prop')
                     }
               }
               overlay={
                 <>
-                  {(review || proposed) && (
-                    <ReplacedCellMarks
-                      area={mapBounds(shownCanvas)}
-                      removed={importReview.preview?.removed ?? proposed?.cells.removed ?? []}
-                      map={space ?? shownCanvas}
-                      before={review ? null : (proposed?.before ?? null)}
+                  {review && <ReplacedCellMarks area={mapBounds(shownCanvas)} removed={importReview.preview?.removed ?? []} map={space ?? shownCanvas} />}
+                  {!review && activeTool?.showsChunkGrid && (
+                    <ChunkGridOverlay
+                      activeChunks={studio.activeChunks}
+                      tile={shownCanvas.tile}
+                      zoom={studio.zoom}
+                      stamping={stampHeld !== null}
+                      onAddChunk={studio.addChunk}
                     />
                   )}
                   {!review && activeTool && activeProps && <OnLiveMap>{() => activeTool.canvas(activeProps)}</OnLiveMap>}
@@ -1104,37 +1240,49 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
               }
               className="h-full"
             />
-            )}
-
-            {entranceCanvas ? (
-              entranceCanvas.spaces && (
-                <MapLayerSwitcher
-                  map={entranceCanvas.spaces.map}
-                  held={entranceCanvas.preview.held}
-                  active={entranceCanvas.preview.map.space}
-                  onPick={entranceCanvas.spaces.pick}
-                  onAdd={addMapLayer}
-                  className="absolute bottom-3 left-3 z-30"
+            {studio.overviewMode && !review && space && (
+              <div className="absolute inset-0 z-20">
+                <MapOverviewEditor
+                  held={held}
+                  space={space}
+                  activeChunks={studio.activeChunks}
+                  emptyChunks={studio.emptyChunks}
+                  onAddChunk={studio.addChunk}
+                  onDeleteChunk={(key) => void studio.deleteChunk(key)}
+                  onPruneEmpty={() => void studio.pruneEmptyChunks()}
+                  onJumpToPoint={(pt) => studio.lookAt({ layer: space.space, at: pt })}
+                  onExit={() => studio.setOverviewMode(false)}
+                  generateHost={studio.generateHost}
+                  stampOpts={stampHeld}
+                  onPatchStamp={(patch) => activeProps?.setOpts(patch)}
+                  onOpenGenerator={() => studio.setGenerateOpen(true)}
                 />
-              )
-            ) : !review && (
-              <MapLayerSwitcher
-                map={draft}
-                held={held}
-                active={spaceId}
-                onPick={goToMapLayer}
-                onAdd={addMapLayer}
-                onRemove={(layer) => studio.removeMapLayer(layer)}
-                className="absolute bottom-3 left-3 z-30"
-              />
+              </div>
+            )}
+            </div>
             )}
 
-            {/* Single Clean Top Floating Toolbar (Visual Novel Director Slate Pattern — 100% Full-Bleed Canvas) */}
-            <div
-              data-slate-avoid="top"
-              className="pointer-events-auto absolute inset-x-3 top-2.5 z-30 flex flex-wrap items-center justify-between gap-2"
-            >
-              {/* Left: Undo/Redo + Telemetry */}
+            <div className="pointer-events-none absolute bottom-3 left-3 z-30 flex flex-col items-start gap-1.5">
+              {entranceCanvas ? (
+                entranceCanvas.spaces && (
+                  <MapLayerSwitcher
+                    map={entranceCanvas.spaces.map}
+                    held={entranceCanvas.preview.held}
+                    active={entranceCanvas.preview.map.space}
+                    onPick={entranceCanvas.spaces.pick}
+                    onAdd={addMapLayer}
+                  />
+                )
+              ) : !review && (
+                <MapLayerSwitcher
+                  map={draft}
+                  held={held}
+                  active={spaceId}
+                  onPick={goToMapLayer}
+                  onAdd={addMapLayer}
+                  onRemove={(layer) => studio.removeMapLayer(layer)}
+                />
+              )}
               <StudioMapReadout studio={studio}>
                 {terrainStats && terrainStats.length > 1 && (
                   <>
@@ -1143,71 +1291,62 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
                   </>
                 )}
               </StudioMapReadout>
-
-              {/* Center: Modular Registered Canvas Tools (shared StudioToolRail) */}
-              <StudioToolRail
-                tools={tools.tools}
-                activeToolId={tools.activeToolId}
-                onSelectTool={(t) => tools.toggleTool(t.id)}
-                noticeOf={(t) => t.notice(tools.propsOf(t))}
-                fixOf={(t) => t.fix(tools.propsOf(t))}
-                flyoutOf={(t, close) => t.options(tools.propsOf(t), close)}
-                statusOf={(t) => t.status(tools.propsOf(t))}
-              />
-
-              {/* Right: Focused Slate Triggers (shared StudioSlateButtonRow — zero modals!) */}
-              <StudioSlateButtonRow
-                items={[
-                  ...studioMapButtons(studio),
-                  {
-                    id: 'layers',
-                    label: 'Layers',
-                    icon: <Layers3 />,
-                    badge: draft.layers.length,
-                    title: 'Toggle Layers & Outliner Slate',
-                    active: openSlates.includes('layers'),
-                    group: 'spatial',
-                    onClick: () => toggleSlate('layers')
-                  },
-                  {
-                    id: 'catalog',
-                    label: 'Catalog',
-                    icon: <Box />,
-                    title: 'Toggle Tiles, Props & Spawners Catalog Slate',
-                    active: openSlates.includes('catalog'),
-                    tone: 'cyan',
-                    group: 'spatial',
-                    onClick: () => toggleSlate('catalog')
-                  },
-                  {
-                    id: 'tilesets',
-                    label: 'Tilesets',
-                    icon: <ImagePlus />,
-                    badge: draft.tilesets.length,
-                    title: 'Toggle Map Tilesets Slate (Overworld, Interior, Custom PNGs)',
-                    active: openSlates.includes('tilesets'),
-                    group: 'blueprint',
-                    onClick: () => toggleSlate('tilesets')
-                  },
-                  {
-                    id: 'import',
-                    label: 'Import',
-                    icon: <FileUp />,
-                    title: 'Import Tiled (.tmj) or image map',
-                    active: false,
-                    group: 'actions',
-                    onClick: importInto
-                  }
-                ]}
-              />
             </div>
 
-            {/* A proposed change, or a file's import, under review */}
-            {proposed && !review && (
-              <MapReviewStrip>
-                <MapChangeReviewBar review={changeReview} lossNote={TEMPLATE_LOSS_NOTE} />
-              </MapReviewStrip>
-            )}
+            {/* Shared Top Floating Toolbar (same geometry as World Studio) */}
+            <StudioMapTopBar
+              left={<StudioMapHistory studio={studio} />}
+              center={
+                <StudioToolRail
+                  tools={tools.tools}
+                  activeToolId={tools.activeToolId}
+                  onSelectTool={(t) => tools.toggleTool(t.id)}
+                  onReopenSlate={() => setToolSlateReopen((n) => n + 1)}
+                  noticeOf={(t) => t.notice(tools.propsOf(t))}
+                  fixOf={(t) => t.fix(tools.propsOf(t))}
+                  flyoutOf={(t, close) => t.options(tools.propsOf(t), close)}
+                  statusOf={(t) => t.status(tools.propsOf(t))}
+                />
+              }
+              right={
+                <StudioSlateButtonRow
+                  items={[
+                    ...studioMapButtons(studio),
+                    {
+                      id: 'layers',
+                      label: 'Layers',
+                      icon: <Layers3 />,
+                      badge: draft.layers.length,
+                      title: 'Toggle Layers & Outliner Slate',
+                      active: openSlates.includes('layers'),
+                      group: 'spatial',
+                      onClick: () => toggleSlate('layers')
+                    },
+                    {
+                      id: 'catalog',
+                      label: 'Catalog',
+                      icon: <Box />,
+                      title: 'Toggle Tiles, Props & Spawners Catalog Slate',
+                      active: openSlates.includes('catalog'),
+                      tone: 'cyan',
+                      group: 'spatial',
+                      onClick: () => toggleSlate('catalog')
+                    },
+                    {
+                      id: 'import',
+                      label: 'Import',
+                      icon: <FileUp />,
+                      title: 'Import Tiled (.tmj) or image map',
+                      active: false,
+                      group: 'blueprint',
+                      onClick: importInto
+                    }
+                  ]}
+                />
+              }
+            />
+
+            {/* A file's import, under review */}
             {review && (
               <MapReviewStrip>
                 <ImportCellReviewBar
@@ -1231,7 +1370,12 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
 
             {/* Dockable, Edge-Snapping, Stackable Slates (sensible side-panel defaults; freely undock/resize/stack) */}
             <GraphSlateStackProvider>
-              <ToolOptionsSlate key={tools.activeTool?.id ?? ''} tool={tools.activeTool} props={tools.activeTool ? tools.propsOf(tools.activeTool) : null} />
+              <ToolOptionsSlate
+                key={tools.activeTool?.id ?? ''}
+                tool={tools.activeTool}
+                props={tools.activeTool ? tools.propsOf(tools.activeTool) : null}
+                reopenCount={toolSlateReopen}
+              />
               <GraphCanvasSlate
                 open={openSlates.includes('layers')}
                 storageKey="seven.mapBlueprint.slate.layers.v2"
@@ -1280,7 +1424,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
               </GraphCanvasSlate>
 
               <GraphCanvasSlate
-                open={openSlates.includes('tilesets')}
+                open={tilesetsOpen}
                 storageKey="seven.mapBlueprint.slate.tilesets.v2"
                 defaultDock="left"
                 title="Map Tilesets"
@@ -1291,7 +1435,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
                 minWidth={320}
                 anchor="left"
                 zIndex={45}
-                onClose={() => toggleSlate('tilesets')}
+                onClose={() => setTilesetsOpen(false)}
               >
                 <TilesetManagerPanel
                   tilesets={draft.tilesets}
@@ -1308,18 +1452,35 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
                 storageKey="seven.mapBlueprint.slate.canvas.v2"
                 tools={tools}
                 host={toolCtx}
-                onChange={(next) => commit(withMapSpace(latest(), next))}
+                onChange={(next) => commit((cur) => withMapSpace(cur, next))}
                 onSelectLayer={setSelected}
               />
 
-              <MapMutatorSlate
+              <MapRecipeSlate
+                use="make"
+                open={studio.generateOpen}
+                onClose={() => studio.setGenerateOpen(false)}
                 studio={studio}
-                storageKey="seven.mapBlueprint.slate.mutators.v1"
+                tools={tools}
+                storageKey="seven.mapBlueprint.slate.generate.v1"
+                tileset={terrainCatalog.tileset}
+                onCleared={() => {
+                  setSelected(null)
+                  setSelectedSpawnerId(null)
+                  setPicked([])
+                }}
+              />
+              <MapRecipeSlate
+                use="change"
+                open={studio.mutateOpen}
+                onClose={() => studio.setMutateOpen(false)}
+                studio={studio}
+                storageKey="seven.mapBlueprint.slate.mutate.v1"
                 tileset={terrainCatalog.tileset}
               />
 
               <GraphCanvasSlate
-                open={Boolean(selectedSpawner || selected)}
+                open={Boolean(selectedTrigger || selectedSpawner || selected)}
                 storageKey="seven.mapBlueprint.slate.inspector.v2"
                 defaultDock="right"
                 title={rightTitle}
@@ -1333,6 +1494,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
                 onClose={() => {
                   setSelected(null)
                   setSelectedSpawnerId(null)
+                  setSelectedTriggerId(null)
                 }}
               >
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">{rightPanel}</div>
@@ -1404,7 +1566,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
               <Button size="sm" variant="secondary" icon={<Sparkles />} onClick={() => studio.openGenerator()}>
                 Generator &amp; Stamps
               </Button>
-              <Button size="sm" variant="secondary" icon={<ImagePlus />} onClick={() => ensureSlateOpen('tilesets')}>
+              <Button size="sm" variant="secondary" icon={<ImagePlus />} onClick={() => setTilesetsOpen(true)}>
                 Tilesets
               </Button>
               <Button size="sm" variant="ghost" icon={<FileUp />} onClick={importInto}>
@@ -1414,7 +1576,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
 
             <GraphSlateStackProvider>
               <GraphCanvasSlate
-                open={openSlates.includes('tilesets')}
+                open={tilesetsOpen}
                 storageKey="seven.mapBlueprint.slate.tilesets.v2"
                 defaultDock="left"
                 title="Map Tilesets"
@@ -1425,7 +1587,7 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
                 minWidth={320}
                 anchor="left"
                 zIndex={45}
-                onClose={() => toggleSlate('tilesets')}
+                onClose={() => setTilesetsOpen(false)}
               >
                 <TilesetManagerPanel
                   tilesets={draft.tilesets}
@@ -1447,10 +1609,23 @@ function MapEditor({ source, held }: { source: MapData; held: HeldMap }) {
           onCleared={() => {
             setSelected(null)
             setSelectedSpawnerId(null)
+            setSelectedTriggerId(null)
             setPicked([])
           }}
         />
       </div>
+      {wire && (
+        <WireCard
+          initial={wire}
+          name={nameOf}
+          piecesOf={piecesOf}
+          close={() => setWire(null)}
+          save={(next) => {
+            saveWire(next)
+            setWire(null)
+          }}
+        />
+      )}
     </div>
     </CanvasStoreContext.Provider>
   )

@@ -1,5 +1,7 @@
-import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
-import { strOf } from '../../read'
+import { LogicNodeDef, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
+import { NodeMemory } from '../../parts'
+
+const MEMORY = new NodeMemory('once', 'Once Key')
 
 class OnceNode extends LogicNodeDef {
   readonly id = 'logic_once'
@@ -8,22 +10,18 @@ class OnceNode extends LogicNodeDef {
   readonly subgroupId = 'guards'
   readonly icon = 'Sparkles'
   readonly tone = 'alert' as const
-  readonly description = 'Fires First Time only once for Key; subsequent visits fire Already Ran.'
+  readonly description = 'Runs First Time only once in a World Save; every later visit runs Already Ran. Nodes given the same Once Key share it.'
   readonly order = 405
-  readonly inputs = [
-    execIn(),
-    dataIn('key', 'Once Key', 'string', { default: { kind: 'string', value: 'once_key' } })
-  ]
+  readonly inputs = [execIn(), MEMORY.input]
   readonly outputs = [
     execOut('first', 'First Time'),
     execOut('already', 'Already Ran')
   ]
 
   execute(io: LogicNodeIO): void {
-    const key = strOf(io.input('key')).trim() || `once:${io.nodeId}`
-    const already = Boolean(io.env.services.getFlag(key))
-    if (!already) io.env.services.setFlag(key, true)
-    io.note(already ? `Once "${key}" → Already Ran` : `Once "${key}" → First Time`, already ? 'info' : 'pass')
+    const already = Boolean(MEMORY.read(io))
+    if (!already) MEMORY.keep(io, true)
+    io.note(`Once → ${already ? 'Already Ran' : 'First Time'}`, already ? 'info' : 'pass')
     io.fire(already ? 'already' : 'first')
   }
 }

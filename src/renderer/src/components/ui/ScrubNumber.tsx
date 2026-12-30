@@ -175,7 +175,8 @@ export function ScrubNumber({
         act(e)
       }}
       className={cn(
-        'group relative flex h-7 min-w-0 select-none items-center overflow-hidden border border-line/50 tone-well-70 outline-none focus-visible:border-accent',
+        // The value sits in the middle, or as near it as a long label lets it, and always clear of the arrow at each end.
+        'group relative grid h-7 min-w-0 select-none grid-cols-[minmax(max-content,1fr)_auto_minmax(1rem,1fr)] items-center overflow-hidden border border-line/50 tone-well-70 outline-none focus-visible:border-accent',
         editing ? 'cursor-text border-accent' : 'cursor-ew-resize hover:border-line',
         className
       )}
@@ -186,45 +187,20 @@ export function ScrubNumber({
         style={{ width: `${pct}%` }}
       />
       {!editing && (
-        <button
-          type="button"
-          tabIndex={-1}
-          title={`Decrease by ${step} (Shift = fine)`}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation()
-            commit(liveRef.current - step * (e.shiftKey ? 0.1 : 1))
-          }}
-          className="absolute inset-y-0 left-0 z-[2] flex w-4 items-center justify-center tone-well-90 text-dim opacity-0 pointer-events-none transition-opacity hover:bg-accent/20 hover:text-accent group-hover:pointer-events-auto group-hover:opacity-100 cursor-pointer"
-        >
-          <ChevronLeft className="h-3 w-3" />
-        </button>
-      )}
-      {label && (
-        <span className="relative z-[1] shrink-0 truncate pl-1.5 pr-1 font-label text-[9px] caps-8 text-dim">{label}</span>
-      )}
-      {editing ? (
-        <input
-          autoFocus
-          value={draft}
-          onPointerDown={(e) => e.stopPropagation()}
-          onChange={(e) => setDraft(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={() => finishEdit(true)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') finishEdit(true)
-            if (e.key === 'Escape') finishEdit(false)
-          }}
-          className="relative z-[1] h-full min-w-0 flex-1 bg-transparent px-2 text-right font-data text-[11.5px] text-ink outline-none"
-        />
-      ) : (
-        <span className="relative z-[1] ml-auto flex items-baseline gap-0.5 pr-1.5 font-data text-[11.5px] text-ink">
-          {shown(live)}
-          {unit && <span className="text-[9.5px] text-faint">{unit}</span>}
-        </span>
-      )}
-      {!editing && (
-        <span className="absolute inset-y-0 right-0 z-[2] flex items-center tone-well-90 opacity-0 pointer-events-none transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+        <span className="absolute inset-y-0 left-0 z-[2] flex items-center tone-well-90 opacity-0 pointer-events-none transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+          <button
+            type="button"
+            tabIndex={-1}
+            title={`Decrease by ${step} (Shift = fine)`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              commit(liveRef.current - step * (e.shiftKey ? 0.1 : 1))
+            }}
+            className="flex h-full w-4 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent cursor-pointer"
+          >
+            <ChevronLeft className="h-3 w-3" />
+          </button>
           {canReset && (
             <button
               type="button"
@@ -240,20 +216,48 @@ export function ScrubNumber({
               <RotateCcw className="h-3 w-3" />
             </button>
           )}
-          <button
-            type="button"
-            tabIndex={-1}
-            title={`Increase by ${step} (Shift = fine)`}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation()
-              commit(liveRef.current + step * (e.shiftKey ? 0.1 : 1))
-            }}
-            className="flex h-full w-4 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent cursor-pointer"
-          >
-            <ChevronRight className="h-3 w-3" />
-          </button>
         </span>
+      )}
+      {label ? (
+        <span className="relative z-[1] truncate pl-1.5 pr-1 font-label text-[9px] caps-8 text-dim">{label}</span>
+      ) : (
+        <span aria-hidden className="w-4" />
+      )}
+      {editing ? (
+        <input
+          autoFocus
+          size={Math.max(4, draft.length)}
+          value={draft}
+          onPointerDown={(e) => e.stopPropagation()}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={() => finishEdit(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') finishEdit(true)
+            if (e.key === 'Escape') finishEdit(false)
+          }}
+          className="relative z-[1] h-full min-w-0 bg-transparent text-center font-data text-[11.5px] text-ink outline-none"
+        />
+      ) : (
+        <span className="relative z-[1] flex items-baseline gap-0.5 font-data text-[11.5px] text-ink">
+          {shown(live)}
+          {unit && <span className="text-[9.5px] text-faint">{unit}</span>}
+        </span>
+      )}
+      {!editing && (
+        <button
+          type="button"
+          tabIndex={-1}
+          title={`Increase by ${step} (Shift = fine)`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            commit(liveRef.current + step * (e.shiftKey ? 0.1 : 1))
+          }}
+          className="absolute inset-y-0 right-0 z-[2] flex w-4 items-center justify-center tone-well-90 text-dim opacity-0 pointer-events-none transition-opacity hover:bg-accent/20 hover:text-accent group-hover:pointer-events-auto group-hover:opacity-100 cursor-pointer"
+        >
+          <ChevronRight className="h-3 w-3" />
+        </button>
       )}
     </div>
   )

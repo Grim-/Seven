@@ -7,13 +7,22 @@ import { moveThings } from './registry'
 
 /**
  * Moves a group of picked things together during one drag: every step starts from the map as it was when the drag began,
- * and `onStart` runs once per drag (for an undo point). `apply` is given each step as an edit of the map; the last one
- * grows the map to hold where the things were let go, those before it never do.
+ * and `onStart` runs once per drag (for an undo point). Passing `done === 'cancel'` aborts and restores the pre-drag map.
  */
-export function useGroupMove(map: MapSpace | null, apply: (edit: (map: MapData) => MapData) => void, onStart?: () => void) {
+export function useGroupMove(
+  map: MapSpace | null,
+  apply: (edit: (map: MapData) => MapData) => void,
+  onStart?: () => void,
+  onAbort?: () => void
+) {
   const base = useRef<MapSpace | null>(null)
-  return (keys: string[], by: Point, done: boolean) => {
+  return (keys: string[], by: Point, done: boolean | 'cancel') => {
     if (!map) return
+    if (done === 'cancel') {
+      base.current = null
+      onAbort?.()
+      return
+    }
     if (!base.current) {
       base.current = map
       onStart?.()

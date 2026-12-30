@@ -1,0 +1,47 @@
+[meta]
+id = builtin:block:edge-water
+name = Edge the Water
+tags = block, change, coast, water
+category = Building Blocks
+order = 225
+size = 96
+seed = block-edge-water
+description = Lays a strip of one Tile along every shore and riverbank of the map you give it: beaches, mudflats, cliffs. Everything else stays as it is.
+
+[properties]
+tile = tile(value=mud) name="Tile" section="Edge" exposed=true
+width = int(value=2, span={ min: 1, max: 12, step: 1 }) name="Width" section="Edge" hint="In tiles, from the water" exposed=true
+cover = float(value=1, span={ min: 0, max: 1, step: 0.05 }) name="How Much" section="Edge" hint="Under 1 leaves gaps" exposed=true
+
+[nodes]
+p_tile = value_tile property=tile at=-260,180
+p_width = value_int property=width at=-260,280
+p_cover = value_unit property=cover at=-260,380
+n_map = map_in at=60,180
+n_water = select_tile(match=liquid) at=60,420
+n_wide = shape_grow at=340,420
+n_edge = math_subtract at=620,420
+n_noise = noise_mask(scale=[0.1, 0.18]) at=60,700
+n_even = remap at=340,700
+n_gaps = math_invert at=340,960
+n_at = math_step at=620,700
+n_strip = math_multiply at=900,420
+n_fill = fill_map at=900,180
+n_out = map_output(layerName="Water Edge", goBetween=true) at=1200,180
+
+[wires]
+n_map.out.tiles -> n_water.tiles
+n_water.mask -> n_wide.in
+p_width.value -> n_wide.radius
+n_wide.out -> n_edge.a
+n_water.mask -> n_edge.b
+n_noise.noise -> n_even.in
+p_cover.value -> n_gaps.in
+n_even.out -> n_at.in
+n_gaps.out -> n_at.edge
+n_edge.out -> n_strip.a
+n_at.out -> n_strip.b
+n_map.out -> n_fill.in
+n_strip.out -> n_fill.mask
+p_tile.value -> n_fill.fill
+n_fill.out -> n_out.map

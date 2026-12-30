@@ -86,6 +86,7 @@ import type {
   ModuleInfo,
   ToolPermission,
   ToolsPrefs,
+  WidgetContent,
   WidgetInfo,
   SystemStats,
   ContextPrefs,
@@ -353,6 +354,7 @@ export interface EngineRequests {
   'worlds.create': Req<{ name: string; schema?: WorldSchema | null }, WorldMeta>
   'worlds.createPreset': Req<{ preset: 'crucible_spire'; name?: string }, WorldMeta>
   'worlds.rename': Req<{ id: string; name: string }, WorldMeta>
+  'worlds.duplicate': Req<{ id: string; name: string }, WorldMeta>
   'worlds.delete': Req<{ id: string }, boolean>
   'worlds.schema': Req<{ id: string }, WorldSchema>
   'worlds.saveSchema': Req<{ id: string; schema: WorldSchema }, WorldMeta>
@@ -385,6 +387,7 @@ export interface EngineRequests {
   'conversions.run': Req<{ ids: string[]; choices?: ConversionChoices }, ConversionRunResult>
   'worlds.setTags': Req<{ id: string; tags: string[] }, WorldMeta>
   'worlds.setLaunch': Req<{ id: string; launch: Partial<WorldLaunch> }, WorldMeta>
+  'worlds.setMainMap': Req<{ id: string; map: string }, WorldMeta>
   'worlds.setKnowledgeCues': Req<{ id: string; on: boolean }, WorldMeta>
   'actions.roll': Req<{ action: Action; character: string | null; pick?: number | null; world?: string | null; deck?: DeckRef | null }, ActionResult>
   'decisions.roll': Req<{ decision: Decision }, Decision>
@@ -403,12 +406,14 @@ export interface EngineRequests {
   'maps.create': Req<{ name: string; init?: Partial<Omit<MapData, 'id' | 'name' | 'updatedAt'>> }, MapData>
   'maps.remove': Req<{ id: string }, boolean>
   'maps.previewCells': Req<{ map: MapData; file?: string }, CellPreview>
-  'maps.cellLosses': Req<{ map: string; removed: string[] }, import('./game/cellLosses').CellLoss[]>
+  'maps.cellLosses': Req<{ map: string; change: import('./game/cellEdits').CellChange }, import('./game/cellLosses').CellLoss[]>
   /** How many chunks a bake holds at once (the `bakeChunkBatch` setting), from main. */
   'maps.setBakeBatch': Req<{ batch: number }, void>
   'maps.outline': Req<{ id: string }, import('./mapLayers').MapOutline | null>
   'maps.made': Req<{ id: string; layer: string; area: import('./graphTypes').GridArea }, import('./mapGen/storedMap').StoredMadeWindow | null>
   'maps.chunks': Req<{ id: string; want: Record<string, string[]> }, Record<string, Record<string, unknown>>>
+  /** Some chunks of a map as drawn at middle zoom, per tile layer by chunk key; one with no picture of it as it is now is left out. */
+  'maps.chunkPictures': Req<{ id: string; want: Record<string, string[]> }, import('./mapLayers').SavedChunkPictures>
   /** Pictures of one overview level of one map layer of a map, by key (base64 RGBA, `OVERVIEW_PIXELS` a side; null for none). */
   'maps.overview': Req<{ id: string; layer: string; level: number; keys: string[] }, Record<string, string | null>>
   /** Applies a graph to a stored map a batch of chunks at a time, keeping what it replaces so it can be taken back. */
@@ -417,8 +422,6 @@ export interface EngineRequests {
   'maps.undoChange': Req<{ target: import('./mapGen/mapRef').MapRef; id: string }, import('./mapGen/graphApply').AppliedChange>
   /** Lets go of a change's record. */
   'maps.dropChange': Req<{ id: string }, void>
-  /** Chunks of a map as they were before a change, of those it replaced. */
-  'maps.changedChunks': Req<{ id: string; want: Record<string, string[]> }, Record<string, Record<string, unknown>>>
   /** Saves an edit to a map; `versions` is what each chunk it wrote is now saved as (`HeldMap.saved`). */
   'maps.saveParts': Req<{ edit: import('./mapLayers').MapEdit }, { map: MapData; versions: import('./mapLayers').ChunkVersions }>
   'maps.duplicate': Req<{ id: string; name: string }, MapData>
@@ -440,6 +443,8 @@ export interface EngineRequests {
   'worlds.mapMade': Req<{ id: string; map: string; layer: string; area: import('./graphTypes').GridArea }, import('./mapGen/storedMap').StoredMadeWindow | null>
   'worlds.mapOutlines': Req<{ id: string }, { outlines: import('./mapLayers').WorldMapOutline[]; errors: string[] }>
   'worlds.mapChunks': Req<{ id: string; map: string; want: Record<string, string[]> }, Record<string, Record<string, unknown>>>
+  /** Some chunks of a world's map as drawn at middle zoom, as `maps.chunkPictures`. */
+  'worlds.mapChunkPictures': Req<{ id: string; map: string; want: Record<string, string[]> }, import('./mapLayers').SavedChunkPictures>
   /** Pictures of one overview level of a world's map, by key, as `maps.overview`. */
   'worlds.mapOverview': Req<{ id: string; map: string; layer: string; level: number; keys: string[] }, Record<string, string | null>>
   /** Gives the world its own copy of a Map Studio map, and of each map it leads to (`maps.brings`); the copy's id, or null when it was stopped. */
@@ -741,6 +746,8 @@ export interface EngineRequests {
       position?: [number, number]
       activeMapRef?: string
       signal?: string
+      /** What set this off, one thing after another, so boards and signals cannot set each other off for ever. */
+      linkPath?: string[]
       seed?: number
       propertyOverrides?: Record<string, unknown>
     },
@@ -748,6 +755,7 @@ export interface EngineRequests {
       steps: { nodeId: string; kind: string; title: string; status: 'pass' | 'fail' | 'info'; summary: string; outPort?: string }[]
       visitedNodes: string[]
       visitedEdges: string[]
+      wires: import('./game/logicBoards/evaluate').LogicWireRead[]
       issues: { nodeId: string; message: string }[]
       stoppedReason: 'completed' | 'step-limit' | 'empty'
       appliedLog: string[]
@@ -1134,6 +1142,8 @@ export interface EngineRequests {
   'widgets.remove': Req<{ dashboardId: string; widgetId: string }, Dashboard>
   'widgets.place': Req<{ dashboardId: string; things: string[]; at: { x: number; y: number } | null }, Dashboard>
   'widgets.create': Req<{ dashboardId: string; kind: string }, Dashboard>
+  'widgets.check': Req<{ title: string | null; source: WidgetSource; view: string | null; options: ViewOptions | null }, WidgetContent>
+  'widgets.make': Req<{ kind: string }, WidgetContent>
   'widgets.info': Req<void, WidgetInfo>
   'data.assets.importBytes': Req<{ name: string; base64: string }, AssetMeta>
   'data.assets.setNetwork': Req<{ id: string; on: boolean }, AssetMeta>
@@ -1226,7 +1236,7 @@ export interface MainRequests {
   'vaults.restore': Req<{ source: string; name: string; path: string }, VaultList>
   'data.clearAll': Req<{ keepSettings: boolean }, void>
   'folder.open': Req<{ path: string }, void>
-  'present.page': Req<{ html: string }, string>
+  'present.page': Req<{ html: string; network?: boolean }, string>
   'settings.get': Req<void, Settings>
   'vault.status': Req<void, VaultStatus>
   'vault.setup': Req<{ passphrase: string }, VaultStatus>
@@ -1235,7 +1245,10 @@ export interface MainRequests {
   'settings.set': Req<Partial<Settings>, Settings>
   'app.info': Req<void, AppInfo>
   'app.show': Req<{ sessionId: string | null }, void>
+  /** Quits, once the window has asked about anything not saved. */
   'app.quit': Req<void, void>
+  /** Whether the window has anything not saved. */
+  'app.unsaved': Req<{ any: boolean }, void>
   'engine.status': Req<void, EngineStatus>
   'network.status': Req<void, NetworkStatus>
   'network.set': Req<{ on?: boolean; settings?: Partial<NetworkSettings> }, NetworkStatus>
@@ -1321,6 +1334,7 @@ export interface Events {
   'window.maximized': boolean
   'settings.changed': Settings
   'app.focusSession': { sessionId: string }
+  'app.quitAsked': Record<string, never>
   'page.changed': { id: string; meta: PageMeta | null }
   'workout.changed': Record<string, never>
   'board.changed': Record<string, never>
@@ -1331,8 +1345,12 @@ export interface Events {
   'storyboards.changed': Record<string, never>
   'storyboards.runChanged': { run: StoryboardRunState }
   'storyboards.runEnded': StoryboardRunOutcome
-  'play.vfx': { worldId: string; mapRef: string; position: [number, number]; prefabId: string; intensity: number }
-  'play.storyboard': { worldId: string; storyboardId: string }
+  /** An effect to play once on one map: `map` its id, `position` in its pixels. A view of another map leaves it. */
+  'play.vfx': { worldId: string; map: string; position: [number, number]; prefabId: string; intensity: number }
+  /** What only a Play View open on the world can carry out or show (`playViewEvents`). */
+  'play.view': { worldId: string; title: string; view: ViewEvent[] }
+  /** Opens a Storyboard; with `run`, shows the run the engine already started. */
+  'play.storyboard': { worldId: string; storyboardId: string; run?: StoryboardRunState }
   'play.shop': { worldId: string; title: string; shopKey: string; tableId: string; buyRate: number; sellRate: number }
   'play.rest': { worldId: string; title: string; mode: 'short' | 'long' }
   /** People were sent somewhere by a board or an agent, or something that had them wait let them on or turned them back. */

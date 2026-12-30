@@ -2,12 +2,12 @@ import { noteFailure } from '../util/report'
 import { notFound } from '@shared/errors'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Dashboard, FieldDef, ViewOptions, Widget, WidgetLayout, WidgetSource } from '@shared/types'
+import type { Dashboard, FieldDef, ViewOptions, Widget, WidgetContent, WidgetLayout, WidgetSource } from '@shared/types'
 import { GRID_COLS, HOME_BOARD, NAMED_SIZES, cleanViewOptions, defaultSize, placeWidget } from '@shared/widgets'
 import { readJson, removePath, writeJson } from '../util/fs'
 import type { WriteContext } from './pages'
 import { DataError, slug } from './validate'
-import { upgradeWidgetSources, widgetProvider } from './widgetSources'
+import { upgradeWidgetSources, widgetProvider, type WidgetProvider } from './widgetSources'
 
 const MAX_WIDGETS = 40
 const ICON = /^[a-z0-9]+(-[a-z0-9]+)*$/
@@ -222,26 +222,42 @@ export class DashboardStore {
   ): { dashboard: Dashboard; widget: Widget } {
     const data = this.require(ref)
     if (data.widgets.length >= MAX_WIDGETS) throw new DataError(`A dashboard holds at most ${MAX_WIDGETS} widgets. Remove a widget from it first, or put this on another dashboard.`)
-    input = { ...input, source: this.checkSource(input.source) }
-    const view = this.cleanView(input.source, input.view)
-    const options = cleanViewOptions(view, input.options, this.fieldsOf(input.source), true)
-    const size = (input.size && NAMED_SIZES[input.size]) || widgetProvider(input.source).size?.(input.source) || defaultSize(view)
+    const checked = this.checkWidget(input)
+    const size = (input.size && NAMED_SIZES[input.size]) || widgetProvider(checked.source).size?.(checked.source) || defaultSize(checked.view)
     const placed = placeWidget(
       data.widgets.map((w) => w.layout),
       { w: input.layout?.w ?? size.w, h: input.layout?.h ?? size.h }
     )
     const layout = this.clampLayout({ ...placed, ...(input.layout?.x !== undefined && input.layout?.y !== undefined ? { x: input.layout.x, y: input.layout.y } : {}) })
-    const title = (input.title ?? '').trim() || widgetProvider(input.source).title(input.source)
-    const widget: Widget = { id: `w${data.nextWidget++}`, title: title.slice(0, 80), source: input.source, view, options, layout }
+    const widget: Widget = { id: `w${data.nextWidget++}`, ...checked, layout }
     data.widgets.push(widget)
     const dashboard = this.save(data, ctx)
     return { dashboard, widget }
   }
 
-  createWidget(ref: string, kind: string, ctx: WriteContext = {}): Dashboard {
+  /** Checks a widget's contents and fills in what was left out, without putting it on any dashboard. */
+  checkWidget(input: { title?: string | null; source: WidgetSource; view?: string | null; options?: unknown }): WidgetContent {
+    const source = this.checkSource(input.source)
+    const view = this.cleanView(source, input.view)
+    const options = cleanViewOptions(view, input.options, this.fieldsOf(source), true)
+    const title = (input.title ?? '').trim() || widgetProvider(source).title(source)
+    return { title: title.slice(0, 80), source, view, options }
+  }
+
+  private newOf(kind: string): NonNullable<WidgetProvider['create']> {
     const create = widgetProvider({ kind }).create
     if (!create) throw new DataError(`A ${kind} widget can't be made new; put an existing one on the board instead.`)
+    return create
+  }
+
+  createWidget(ref: string, kind: string, ctx: WriteContext = {}): Dashboard {
+    const create = this.newOf(kind)
     return this.addWidget(ref, { source: create.make(ctx), layout: create.size ?? null }, ctx).dashboard
+  }
+
+  /** Makes a new widget of a provider's kind without putting it on any dashboard. */
+  makeWidget(kind: string, ctx: WriteContext = {}): WidgetContent {
+    return this.checkWidget({ source: this.newOf(kind).make(ctx) })
   }
 
   updateWidget(

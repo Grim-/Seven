@@ -1,0 +1,81 @@
+[meta]
+id = crafting_bench
+name = "Crafting Bench"
+tags = crafting, items, skill-check
+category = mechanics
+dmCallable = true
+description = "Turns one or two Items into another. A failed check spoils the first; time passes either way."
+order = 32
+
+[properties]
+first = item name="First Ingredient" section="Ingredients" hint="Pick what is used up" exposed=true
+first_count = int(value=1, span={ min: 1, max: 20, step: 1 }) name="How Many of the First" section="Ingredients" hint="Taken when it is made" exposed=true
+second = item name="Second Ingredient" section="Ingredients" hint="Also used up; empty: only the first is needed" exposed=true
+missing = string(value="You don't have what this needs.") name="Message When Missing" section="Ingredients" hint="Shown without the ingredients" exposed=true
+check = check(value=int) name="Check" section="Making" hint="What they roll" exposed=true
+difficulty = int(value=11, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Making" hint="What the roll has to reach" exposed=true
+minutes = int(value=30, span={ min: 1, max: 1440, step: 5 }) name="Time It Takes" section="Making" hint="Minutes on the World's clock" exposed=true
+result = item(value=healing_draught) name="Makes" section="Result" hint="What they end up with" exposed=true
+result_count = int(value=1, span={ min: 1, max: 20, step: 1 }) name="How Many It Makes" section="Result" hint="Given when the check is passed" exposed=true
+spoiled = string(value="It falls apart in your hands. The material is ruined.") name="Message When Spoiled" section="Result" hint="Shown when the check is failed" exposed=true
+
+[nodes]
+root: logic_root "On Use"
+v_first: logic_item_ref "First Ingredient" property=first
+v_first_n: logic_int "How Many of the First" property=first_count
+v_second: logic_item_ref "Second Ingredient" property=second
+v_missing: logic_string "Message When Missing" property=missing
+v_check: logic_check_ref "Check" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_minutes: logic_int "Time It Takes" property=minutes
+v_result: logic_item_ref "Makes" property=result
+v_result_n: logic_int "How Many It Makes" property=result_count
+v_spoiled: logic_string "Message When Spoiled" property=spoiled
+has_first: logic_has_item "Has the First?"
+needs: logic_is_set "Needs a Second?"
+has_second: logic_has_item "Has the Second?"
+lacks: piece:world.cue "Something Missing"
+time: logic_advance_clock "Work on It"
+take: logic_modify_inventory "Use Up the First" in:action=take
+roll: logic_skill_check "Does It Work?"
+two: logic_is_set "Was There a Second?"
+take_two: logic_modify_inventory "Use Up the Second" in:action=take
+give: logic_modify_inventory "Made It"
+ruin: piece:world.cue "Spoiled"
+
+[edges]
+root.exec -> has_first.exec
+root.triggerer -> has_first.target
+v_first.value -> has_first.item
+v_first_n.value -> has_first.count
+has_first.no -> lacks.exec
+has_first.yes -> needs.exec
+v_second.value -> needs.value
+needs.yes -> has_second.exec
+root.triggerer -> has_second.target
+v_second.value -> has_second.item
+has_second.no -> lacks.exec
+v_missing.value -> lacks.message
+has_second.yes -> time.exec
+needs.no -> time.exec
+v_minutes.value -> time.minutes
+time.next -> take.exec
+root.triggerer -> take.target
+v_first.value -> take.item
+v_first_n.value -> take.count
+take.next -> roll.exec
+root.triggerer -> roll.target
+v_check.value -> roll.checkId
+v_dc.value -> roll.dc
+roll.fail -> ruin.exec
+v_spoiled.value -> ruin.message
+roll.pass -> two.exec
+v_second.value -> two.value
+two.yes -> take_two.exec
+root.triggerer -> take_two.target
+v_second.value -> take_two.item
+take_two.next -> give.exec
+two.no -> give.exec
+root.triggerer -> give.target
+v_result.value -> give.item
+v_result_n.value -> give.count

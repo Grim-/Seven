@@ -9,7 +9,7 @@ import { PictureBox } from './PictureBox'
 export function ImageLayer({ layer }: { layer: ImageLayerData }) {
   const handlers = useContext(MapObjects)
   const editing = Boolean(handlers.onChange) && handlers.selected === layer.id
-  return <PictureBox layer={layer} editing={editing} selected={editing} hit={editing} onChange={(patch) => handlers.onChange?.(layer.id, patch)} />
+  return <PictureBox layer={layer} editing={editing} selected={editing} hit={editing} snapTile={handlers.snapTile} onChange={(patch) => handlers.onChange?.(layer.id, patch)} />
 }
 
 registerLayerType('image', {

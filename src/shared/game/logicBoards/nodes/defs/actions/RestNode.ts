@@ -1,5 +1,6 @@
 import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue } from '../../../../../graphTypes'
+import { tell } from '../../parts'
 import { boolOf, strOf } from '../../read'
 
 class RestNode extends LogicNodeDef {
@@ -11,6 +12,7 @@ class RestNode extends LogicNodeDef {
   readonly tone = 'ok' as const
   readonly description = 'Opens a Rest & Recovery prompt in Play View (or restores party vitals directly).'
   readonly order = 631
+  readonly pieces = ['world.restPoint']
   readonly inputs = [
     execIn(),
     dataIn('title', 'Rest Title', 'string', { default: { kind: 'string', value: 'Sanctuary Hearthfire' } }),
@@ -29,7 +31,7 @@ class RestNode extends LogicNodeDef {
     const title = strOf(io.input('title'), 'Sanctuary Hearthfire')
     const mode = strOf(io.input('mode'), 'long') === 'short' ? 'short' : 'long'
     const fullRestore = boolOf(io.input('fullRestore'), true)
-    io.note(io.env.services.openRest({ title, mode, fullRestore }), 'pass')
+    tell(io, io.env.services.openRest({ title, mode, fullRestore }))
     io.fire('next')
   }
 }

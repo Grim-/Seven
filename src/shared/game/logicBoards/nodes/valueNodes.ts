@@ -1,5 +1,6 @@
-import { LogicNodeDef, dataIn, dataOut, registerLogicNode, type LogicNodeIO } from '../../../extensions/logicBoards/nodes'
+import { LogicNodeDef, dataIn, dataOut, type LogicNodeIO } from '../../../extensions/logicBoards/nodes'
 import type { BoardTone } from '../../../extensions/nodes/registry'
+import { keepNodesMade } from './madeNodes'
 import {
   boundProperty,
   graphTypeRegistry,
@@ -68,7 +69,6 @@ class ValueNode extends LogicNodeDef {
     const bound = boundProperty({ [PROPERTY_PARAM]: io.param(PROPERTY_PARAM) })
     if (bound) {
       const value = io.property(bound)
-      if (!value) io.issue('Its property is gone or has no value')
       return value ? { value } : {}
     }
     const val = io.input('value')
@@ -76,23 +76,11 @@ class ValueNode extends LogicNodeDef {
   }
 }
 
-/** One Value node per graph type that asks for one (`valueNode`), kept in step as types come and go (Modules). */
-const valueNodes = new Map<string, { spec: GraphValueNodeSpec; dispose: () => void }>()
-
-function syncValueNodes(): void {
-  const wanted = new Map<string, GraphTypeDef>()
-  for (const type of graphTypeRegistry.list()) if (type.valueNode) wanted.set(type.id, type)
-  for (const [typeId, entry] of valueNodes) {
-    if (wanted.get(typeId)?.valueNode === entry.spec) continue
-    entry.dispose()
-    valueNodes.delete(typeId)
-  }
-  for (const [typeId, type] of wanted) {
-    if (valueNodes.has(typeId) || !type.valueNode) continue
-    const owner = graphTypeRegistry.ownerOf(typeId) ?? 'builtin'
-    valueNodes.set(typeId, { spec: type.valueNode, dispose: registerLogicNode(new ValueNode(type, type.valueNode), owner) })
-  }
-}
-
-graphTypeRegistry.subscribe(syncValueNodes)
-syncValueNodes()
+/** One Value node per graph type that asks for one (`valueNode`). */
+keepNodesMade(
+  () => graphTypeRegistry.list().flatMap((type) => {
+    const spec = type.valueNode
+    return spec ? [{ key: type.id, from: spec, make: () => new ValueNode(type, spec), owner: graphTypeRegistry.ownerOf(type.id) ?? undefined }] : []
+  }),
+  [(changed) => graphTypeRegistry.subscribe(changed)]
+)

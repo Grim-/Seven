@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react'
 import type { ParamKind, ParamSchema, ParamSpec } from '@shared/game/core/params'
 
+export { paramLabel } from '@shared/game/core/params'
+
 export interface ParamEditorProps {
   values?: Record<string, unknown>
   spec: ParamSpec
@@ -28,10 +30,6 @@ export function paramEditor(kind: ParamKind): ParamEditor | null {
 /** The params shown on their own: those edited with another param are left to that param's editor. */
 export function shownParams(schema: ParamSchema): [string, ParamSpec][] {
   return Object.entries(schema).filter(([, spec]) => !spec.editedWith)
-}
-
-export function paramLabel(key: string, spec: ParamSpec): string {
-  return spec.label ?? key.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
 }
 
 export function paramWide(editor: ParamEditor | null, spec: ParamSpec): boolean {

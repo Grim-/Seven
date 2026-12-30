@@ -13,6 +13,7 @@ import { saveInPlay } from './playLayer'
 import { worlds } from './store'
 import { storyboards } from './storyboards'
 import { advanceWorldTime, findClock, longRest, shortRest } from './time'
+import { weatherAround } from './weather'
 
 export interface HeadlessStoryboardRunReq {
   world: string
@@ -86,7 +87,7 @@ export function runHeadlessStoryboard(req: HeadlessStoryboardRunReq): HeadlessSt
   const evalRes = evaluateHeadlessGraph(board, {
     flags: { ...(save?.flags ?? {}), ...(req.initialVars ?? {}) },
     factions: playFactions,
-    weather: save?.atmosphere?.weather,
+    weather: weatherAround(world, save, actorSheet),
     dayPhase: nowSeconds !== undefined && clock ? dayPhaseFromSeconds(nowSeconds, dayPartsOf(clock)) : undefined,
     nowSeconds,
     self,

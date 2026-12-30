@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { changeLayer, type MapLayerData, type MapSpace } from '@shared/maps'
 import { chunkPatchAt, collisionPatches, collisionTypeReader, patchType, repaintCollisionPatches, TileFlood, type CollisionPatches, type TileArea, type TypeAt } from '@shared/mapLayers'
 import { areaHolds, areaShared, REACH_AREA, sameArea } from '@shared/mapLayers/area'
@@ -37,7 +37,10 @@ export function useCollisionTarget({ ctx, opts, setOpts }: ToolProps<MapStudioTo
   const collisionDefs = useCollisionTypeDefs()
   const { colours } = useRoleColours()
   const layer = collisionLayerOf(ctx.map, ctx.activeTileLayer)
+  const layerId = layer?.id ?? null
   const held = useRef<Held>({ layer: null, patches: null, area: null })
+  const latest = useRef({ ctx, opts, setOpts, colours, layer })
+  latest.current = { ctx, opts, setOpts, colours, layer }
   /** The tint's canvases, one per chunk on screen (a pixel per tile). */
   const shown = useRef(new Map<string, { canvas: HTMLCanvasElement; chunk: TileChunk }>())
   const refs = useRef(new Map<string, (el: HTMLCanvasElement | null) => void>())
@@ -76,6 +79,8 @@ export function useCollisionTarget({ ctx, opts, setOpts }: ToolProps<MapStudioTo
 
   const drawLatest = useRef(drawChunkTint)
   drawLatest.current = drawChunkTint
+  const drawTintRef = useRef(drawTint)
+  drawTintRef.current = drawTint
 
   /** Keeps a chunk's canvas while it is on screen, drawing it when it comes into view. */
   const chunkRef = (chunk: TileChunk) => {
@@ -124,90 +129,113 @@ export function useCollisionTarget({ ctx, opts, setOpts }: ToolProps<MapStudioTo
     </div>
   ) : null
 
-  if (!layer) return { target: null, tint }
+  const target = useMemo<PaintTarget | null>(() => {
+    if (!layerId) return null
 
-  const patchesNow = (): CollisionPatches => {
-    if (held.current.layer !== layer || !held.current.patches) held.current = { layer, patches: collisionPatches(ctx.map, layer, {}), area: null }
-    return held.current.patches as CollisionPatches
-  }
-  const typeAt = (col: number, row: number): string => {
-    const patches = patchesNow()
-    const patch = chunkPatchAt(patches, col, row)
-    return patch === null ? '' : patchType(patches, patch)
-  }
-  const paintedAt = (col: number, row: number): boolean => Boolean(layer.collision.chunks[chunkKeyAt(col, row)]?.[chunkSlot(col, row)])
-  /** The collision type at a tile of the collision layer as it is in the latest map (with the chunks loaded since). */
-  const typeNow = (() => {
-    let read: { map: MapSpace; at: TypeAt } | null = null
-    return (column: number, row: number): string => {
-      const map = ctx.current()
-      if (read?.map !== map) {
-        const now = collisionLayerOf(map, ctx.activeTileLayer)
-        read = { map, at: now ? collisionTypeReader(map, now, {}) : () => '' }
-      }
-      return read.at(column, row)
+    const currentLayer = () => {
+      const { ctx: c, layer: l } = latest.current
+      return collisionLayerOf(c.current(), c.activeTileLayer) ?? l
     }
-  })()
-  /** The flood of the touching tiles of one collision type from a tile, through the loaded tiles; null off the layer or where it isn't loaded. */
-  const collisionFlood = (col: number, row: number): TileFlood | null => {
-    const loaded = (c: number, r: number) => ctx.holdsTile(layer.id, c, r)
-    if (!areaHolds(layer.area, col, row) || !loaded(col, row)) return null
-    const seed = typeNow(col, row)
-    return new TileFlood(layer.area, col, row, (c, r) => typeNow(c, r) === seed, loaded)
-  }
-  /**
-   * Paints (or erases, with '') a collision type at `tiles` through the layer's collision grid, changing only the
-   * chunks they are in (loaded first when they aren't); one undo step unless `live`. The layer grows to hold what is
-   * painted past its edge; erasing never grows it. Settles once painted.
-   */
-  const paintCollision = async (tiles: number[], type: string, live: boolean): Promise<void> => {
-    const first = collisionLayerOf(ctx.current(), ctx.activeTileLayer)
-    if (!first) return
-    const keys = collisionPaintKeys(first, tiles, type)
-    const missing = keys.filter((key) => !ctx.holdsTile(first.id, ...chunkCorner(key)))
-    const pin = `collision-paint-${first.id}`
-    if (missing.length) await ctx.holdChunks(first.id, missing, pin)
-    try {
-      const map = ctx.current()
-      const now = collisionLayerOf(map, ctx.activeTileLayer)
-      if (!now) return
-      const painted = withCollisionPainted(now, tiles, type, (key) => ctx.holdsTile(now.id, ...chunkCorner(key)))
-      if (painted === now) return
-      const next = { ...map, layers: changeLayer(map.layers, now.id, () => painted) }
-      // Patches are only labelled as they are read, so a layer that grew starts them again.
-      const kept = held.current.layer === now && sameArea(now.area, painted.area) ? held.current.patches : null
-      const patches = kept ?? collisionPatches(next, painted, {})
-      if (kept) repaintCollisionPatches(kept, next, painted, {}, keys)
-      held.current = { layer: painted, patches, area: null }
-      for (const key of keys) {
-        const chunk = chunkIn(key)
-        if (chunk) drawTint(chunk)
-      }
-      if (live) ctx.change(next)
-      else ctx.commit(next)
-    } finally {
-      if (missing.length) ctx.releaseChunks(pin)
-    }
-  }
-  const colourMark = (type: string) => (draw: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
-    const colour = colourOf(type)
-    draw.fillStyle = colour ? rgba(colour, 0.8) : rgba(colours.alert, 0.42)
-    draw.fillRect(x, y, w, h)
-    draw.strokeStyle = colour ?? colours.alert
-    draw.lineWidth = 1
-    draw.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
-  }
 
-  return {
-    tint,
-    target: {
-      // Anywhere can be painted: the map grows to hold it. A fill keeps to the map.
+    const patchesNow = (): CollisionPatches | null => {
+      const { ctx: c } = latest.current
+      const cur = currentLayer()
+      if (!cur) return null
+      if (held.current.layer !== cur || !held.current.patches) {
+        held.current = { layer: cur, patches: collisionPatches(c.current(), cur, {}), area: null }
+      }
+      return held.current.patches
+    }
+
+    const typeAt = (col: number, row: number): string => {
+      const patches = patchesNow()
+      if (!patches) return ''
+      const patch = chunkPatchAt(patches, col, row)
+      return patch === null ? '' : patchType(patches, patch)
+    }
+
+    const paintedAt = (col: number, row: number): boolean => {
+      const cur = currentLayer()
+      return Boolean(cur?.collision.chunks[chunkKeyAt(col, row)]?.[chunkSlot(col, row)])
+    }
+
+    let readCache: { map: MapSpace; at: TypeAt } | null = null
+    const typeNow = (column: number, row: number): string => {
+      const { ctx: c } = latest.current
+      const map = c.current()
+      if (readCache?.map !== map) {
+        const now = collisionLayerOf(map, c.activeTileLayer)
+        readCache = { map, at: now ? collisionTypeReader(map, now, {}) : () => '' }
+      }
+      return readCache.at(column, row)
+    }
+
+    const collisionFlood = (col: number, row: number): TileFlood | null => {
+      const { ctx: c } = latest.current
+      const cur = currentLayer()
+      if (!cur) return null
+      const loaded = (tc: number, tr: number) => c.holdsTile(cur.id, tc, tr)
+      if (!areaHolds(cur.area, col, row) || !loaded(col, row)) return null
+      const seed = typeNow(col, row)
+      return new TileFlood(cur.area, col, row, (tc, tr) => typeNow(tc, tr) === seed, loaded)
+    }
+
+    const paintCollision = async (tiles: number[], type: string, live: boolean): Promise<void> => {
+      const { ctx: c } = latest.current
+      const first = collisionLayerOf(c.current(), c.activeTileLayer)
+      if (!first) return
+      const keys = collisionPaintKeys(first, tiles, type)
+      const missing = keys.filter((key) => !c.holdsTile(first.id, ...chunkCorner(key)))
+      const pin = `collision-paint-${first.id}`
+      if (missing.length) await c.holdChunks(first.id, missing, pin)
+      try {
+        const map = c.current()
+        const now = collisionLayerOf(map, c.activeTileLayer)
+        if (!now) return
+        const painted = withCollisionPainted(now, tiles, type, (key) => c.holdsTile(now.id, ...chunkCorner(key)))
+        if (painted === now) return
+        const next = { ...map, layers: changeLayer(map.layers, now.id, () => painted) }
+        const kept = held.current.layer === now && sameArea(now.area, painted.area) ? held.current.patches : null
+        const patches = kept ?? collisionPatches(next, painted, {})
+        if (kept) repaintCollisionPatches(kept, next, painted, {}, keys)
+        held.current = { layer: painted, patches, area: null }
+        for (const key of keys) {
+          const chunk = chunkIn(key)
+          if (chunk) drawTintRef.current(chunk)
+        }
+        const applyEdit = (s: MapSpace) => {
+          const targetNow = collisionLayerOf(s, c.activeTileLayer)
+          if (!targetNow) return s
+          const targetPainted = targetNow === now ? painted : withCollisionPainted(targetNow, tiles, type, (key) => c.holdsTile(targetNow.id, ...chunkCorner(key)))
+          return targetPainted === targetNow ? s : { ...s, layers: changeLayer(s.layers, targetNow.id, () => targetPainted) }
+        }
+        if (live) c.stageStroke(applyEdit)
+        else c.commit(applyEdit)
+      } finally {
+        if (missing.length) c.releaseChunks(pin)
+      }
+    }
+
+    const colourMark = (type: string) => (draw: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
+      const { colours: col } = latest.current
+      const colour = colourOf(type)
+      draw.fillStyle = colour ? rgba(colour, 0.8) : rgba(col.alert, 0.42)
+      draw.fillRect(x, y, w, h)
+      draw.strokeStyle = colour ?? col.alert
+      draw.lineWidth = 1
+      draw.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
+    }
+
+    return {
       area: REACH_AREA,
-      holding: () => opts.type !== null,
+      holding: () => latest.current.opts.type !== null,
       paint: (tiles, erase, live) => {
-        const type = erase ? '' : opts.type
+        const type = erase ? '' : latest.current.opts.type
         if (type === null || !tiles.length) return
-        paintCollision(tiles, type, live).catch(failed('Could not paint collision'))
+        return paintCollision(tiles, type, live).catch(failed('Could not paint collision'))
+      },
+      settle: () => {
+        latest.current.ctx.settleStroke()
       },
       sameArea: (col, row) => {
         if (held.current.area?.has.has(tileNumber(col, row))) return held.current.area.tiles
@@ -216,26 +244,37 @@ export function useCollisionTarget({ ctx, opts, setOpts }: ToolProps<MapStudioTo
         held.current.area = { tiles, has: new Set(tiles) }
         return tiles
       },
+      matcherAt: (col, row) => {
+        const seed = typeAt(col, row)
+        return (tile) => typeAt(...tileOf(tile)) === seed
+      },
       fill: async (col, row, erase) => {
-        const type = erase ? '' : opts.type
+        const { ctx: c, opts: o } = latest.current
+        const type = erase ? '' : o.type
         const flood = collisionFlood(col, row)
         if (type === null || !flood) return
-        await fillHolding(ctx, layer.id, flood, (tiles) => paintCollision(tiles, type, false))
+        await fillHolding(c, layerId, flood, (tiles) => paintCollision(tiles, type, false))
       },
       pick: (col, row) => {
         const type = typeAt(col, row)
-        if (type) setOpts({ type })
+        if (type) latest.current.setOpts({ type })
       },
-      holds: (tile) => opts.type !== null && typeAt(...tileOf(tile)) === opts.type,
+      holds: (tile) => {
+        const { opts: o } = latest.current
+        return o.type !== null && typeAt(...tileOf(tile)) === o.type
+      },
       ghost: (tiles, erase) => {
+        const { opts: o } = latest.current
         const out: GhostTile[] = []
         for (const tile of tiles) {
           const [column, row] = tileOf(tile)
-          if (erase ? !paintedAt(column, row) : typeAt(column, row) === opts.type) continue
-          out.push({ column, row, draw: colourMark(erase ? '' : (opts.type ?? '')) })
+          if (erase ? !paintedAt(column, row) : typeAt(column, row) === o.type) continue
+          out.push({ column, row, draw: colourMark(erase ? '' : (o.type ?? '')) })
         }
         return out
       }
     }
-  }
+  }, [layerId])
+
+  return { tint, target }
 }

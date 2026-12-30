@@ -1,0 +1,41 @@
+[meta]
+id = bless_the_party
+name = "Bless the Party"
+tags = party, heal, buff, food
+category = blocks
+dmCallable = true
+description = "Healing and a Buff for everyone in the party: a hot meal, a blessing, a rousing speech. Run it from other boards with Call Logic Board."
+order = 81
+
+[properties]
+healing = dice(value="2d8") name="Healing" section="Healing" hint="Rolled for each of them" exposed=true
+buff = buff(value=well_fed) name="Buff" section="Buff" hint="What each of them gets" exposed=true
+stacks = int(value=1, span={ min: 1, max: 10, step: 1 }) name="Stacks" section="Buff" hint="How many of it at once" exposed=true
+rounds = int(value=0, span={ min: 0, max: 100, step: 1 }) name="Rounds" section="Buff" hint="0: as long as the Buff itself says" exposed=true
+effect = vfxPrefab(value=heal_motes) name="Effect" section="Look" hint="Played where it is set off" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_heal: logic_dice "Healing" property=healing
+v_buff: logic_buff_ref "Buff" property=buff
+v_stacks: logic_int "Stacks" property=stacks
+v_rounds: logic_int "Rounds" property=rounds
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+vfx: logic_play_vfx "Show It" in:intensity=1
+party: logic_get_party "The Party"
+heal: logic_heal "Heal"
+bless: logic_modify_buff "Give the Buff"
+
+[edges]
+root.exec -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position
+v_effect.value -> vfx.prefab
+vfx.next -> heal.exec
+party.entities -> heal.target
+v_heal.value -> heal.amount
+heal.next -> bless.exec
+party.entities -> bless.target
+v_buff.value -> bless.buff
+v_stacks.value -> bless.stacks
+v_rounds.value -> bless.rounds

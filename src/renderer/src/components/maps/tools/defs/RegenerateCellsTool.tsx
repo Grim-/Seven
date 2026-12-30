@@ -1,5 +1,5 @@
-import { registerCanvasTool, type ToolProps } from '../../../canvasEditor/toolRegistry'
-import { REGENERATE_CELLS, RegenerateCellsBar, regenerateStatus, type RegenerateOptions, CELL_TOOLS, cellsNotice } from '../cellTools'
+import { registerCanvasTool, type ToolFix, type ToolProps, type ToolSlate } from '../../../canvasEditor/toolRegistry'
+import { REGENERATE_CELLS, RegenerateCellsBar, regenerateStatus, type RegenerateOptions, CELL_TOOLS, cellsFix, cellsNotice } from '../cellTools'
 import { RegenerateCellsLayer } from '../layers/RegenerateCellsLayer'
 import { MapTool, type MapToolContext } from '../MapTool'
 
@@ -18,6 +18,7 @@ export class RegenerateCellsTool extends MapTool<RegenerateOptions> {
   readonly shortcut = 'N'
   readonly order = 73
   readonly cellLook = 'cells' as const
+  readonly optionsSlate: ToolSlate | null = { tag: 'CELLS', storage: 'active-tool', width: 360, corner: 'top-right' }
 
   defaultOptions(): RegenerateOptions {
     return { preview: null }
@@ -33,6 +34,10 @@ export class RegenerateCellsTool extends MapTool<RegenerateOptions> {
 
   notice({ ctx }: Props): string | null {
     return cellsNotice(ctx)
+  }
+
+  fix({ ctx }: Props): ToolFix | null {
+    return cellsFix(ctx)
   }
 
   status({ ctx }: Props): string {

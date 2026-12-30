@@ -1,0 +1,63 @@
+[meta]
+id = creeping_blight
+name = "Creeping Blight"
+tags = corruption, stages, weather, mutation
+category = events
+dmCallable = true
+signals = blight_spreads
+description = "Something that gets worse each time it runs: first a haze, then a darker sky, and at last the land itself withers."
+order = 18
+
+[properties]
+flag = string(value=blight) name="Progress Flag" section="Stages" hint="The flag its progress is counted in; give each blight its own" exposed=true
+step = float(value=1, span={ min: 1, max: 10, step: 1 }) name="Worse Each Time" section="Stages" hint="Added to the flag each time it runs" exposed=true
+worse_at = float(value=3, span={ min: 1, max: 50, step: 1 }) name="Second Stage At" section="Stages" hint="When the sky darkens" exposed=true
+last_at = float(value=6, span={ min: 1, max: 50, step: 1 }) name="Last Stage At" section="Stages" hint="When the land withers" exposed=true
+early_sky = weather(value=fog) name="First Weather" section="Sky" hint="The sky to begin with" exposed=true
+late_sky = weather(value=ash) name="Second Weather" section="Sky" hint="The sky from the second stage on" exposed=true
+land_change = mapGraph(value="builtin:mutate:drought-scorch") name="Land Change" section="Land" hint="The map recipe run at the last stage" exposed=true
+entry = string(value="The blight took root. What grew here will not grow again.") name="Almanac Entry" section="Land" hint="Written at the last stage" exposed=true
+last_signal = signal(value=blight_complete) name="Signal at the End" section="Land" hint="Heard by every board listening for it" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_flag: logic_string "Progress Flag" property=flag
+v_step: logic_float "Worse Each Time" property=step
+v_worse: logic_float "Second Stage At" property=worse_at
+v_last: logic_float "Last Stage At" property=last_at
+v_early: logic_weather_ref "First Weather" property=early_sky
+v_late: logic_weather_ref "Second Weather" property=late_sky
+v_graph: logic_map_graph_ref "Land Change" property=land_change
+v_entry: logic_string "Almanac Entry" property=entry
+v_signal: logic_signal_ref "Signal at the End" property=last_signal
+grow: logic_count_to "It Grows"
+bad: logic_compare "Second Stage Yet?" in:op=">="
+early: logic_set_map_weather "First Haze" in:intensity=0.4
+wither: logic_run_map_graph "The Land Withers"
+log: logic_log_almanac "Record It"
+tell: logic_emit_signal "Tell Other Boards"
+late: logic_set_map_weather "Darker Sky" in:mood=blight in:intensity=0.9
+
+[edges]
+root.exec -> grow.exec
+v_flag.value -> grow.key
+v_step.value -> grow.amount
+v_last.value -> grow.goal
+grow.counting -> bad.exec
+grow.count -> bad.a
+v_worse.value -> bad.b
+bad.no -> early.exec
+root.activeMap -> early.targetMap
+v_early.value -> early.weather
+bad.yes -> late.exec
+grow.reached -> wither.exec
+root.activeMap -> wither.targetMap
+v_graph.value -> wither.graph
+wither.done -> log.exec
+v_entry.value -> log.text
+log.next -> tell.exec
+v_signal.value -> tell.signal
+tell.next -> late.exec
+grow.already -> late.exec
+root.activeMap -> late.targetMap
+v_late.value -> late.weather

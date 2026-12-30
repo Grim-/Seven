@@ -9,7 +9,7 @@ export class LinePaintMode extends PaintMode {
   readonly picture = <LineModePicture />
   readonly hint = 'Drag a straight line with the brush'
   readonly order = 20
-  readonly keybind = { id: 'line', key: 'L' }
+  readonly keybind = { id: 'line', key: 'L', overridesAny: true }
   readonly shaped = true
 
   hover(spot: PaintSpot, at: PaintTile): number[] {

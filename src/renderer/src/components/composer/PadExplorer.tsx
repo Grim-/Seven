@@ -15,6 +15,7 @@ export function PadExplorer({ id, pad, onAdded }: { id: string; pad: Pad; onAdde
   return (
     <KindExplorer
       id={id}
+      onClose={onAdded}
       onPick={(kind, entry) => add([entryLink(kind, entry)])}
       tabs={[
         { id: 'draw', label: 'Draw', icon: <Shuffle className="h-3.5 w-3.5" />, node: <DrawPanel onUse={(picked) => add(picked.map((p) => p.value))} onClose={() => onAdded?.()} /> },

@@ -153,6 +153,8 @@ export interface WorldMeta {
   tags: string[]
   flags?: Record<string, string | number | boolean>
   launch?: WorldLaunch
+  /** The map used wherever none is named; always one of its own maps, null only while it has none. */
+  mainMap?: string | null
   /** Optional per-World override for WorldPulse presentation settings. */
   pulseConfig?: Partial<WorldPulseConfig>
   knowledgeCues?: boolean

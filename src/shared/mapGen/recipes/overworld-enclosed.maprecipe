@@ -8,17 +8,67 @@ size = 64
 seed = enclosed-7
 description = Generates a cohesive central island or landmass with radial distance falloff and customizable stretch angles, surrounded by open water and protective edge margins.
 
+[properties]
+biome = biome(value=temperate) name="Biome" section="World" exposed=true
+river_tile = tile(value=fresh_water) name="Rivers" section="World" hint="What rivers run with" exposed=true
+less_land = float(value=0.17, span={ min: 0, max: 1, step: 0.01 }) name="Sea Level" section="Land" hint="Higher leaves less land" exposed=true
+roundness = float(value=0.45, span={ min: 0, max: 4, step: 0.05 }) name="Roundness" section="Land" hint="Higher makes a smaller, rounder island" exposed=true
+stretch = float(value=0.5, span={ min: 0, max: 4, step: 0.05 }) name="Stretch" section="Land" hint="Higher makes a longer, more lopsided island" exposed=true
+land_scale = float(value=0.03, span={ min: 0.005, max: 0.5, step: 0.005 }) name="Shape Detail" section="Land" hint="Higher breaks the land into smaller shapes" exposed=true
+coast_rough = vec2(value=[0.25, 0.5], span={ min: 0, max: 1, step: 0.05 }) name="Rough Coast" section="Coast" hint="Low and high: 0 is smooth" exposed=true
+coast_width = vec2(value=[2, 5], span={ min: 1, max: 10, step: 1 }) name="Beach Width" section="Coast" hint="Low and high, in tiles" exposed=true
+peak_height = vec2(value=[18, 28], span={ min: 6, max: 32, step: 1 }) name="Peak Height" section="Hills" hint="Low and high: under 12 has no rocky ground" exposed=true
+hill_scale = vec2(value=[0.04, 0.08], span={ min: 0.01, max: 0.25, step: 0.005 }) name="Hill Spacing" section="Hills" hint="Low and high: smaller is broader hills" exposed=true
+river_count = vec2(value=[1, 4], span={ min: 0, max: 16, step: 1 }) name="River Count" section="Rivers" hint="Fewest and most" exposed=true
+river_width = vec2(value=[0.5, 1], span={ min: 0.5, max: 8, step: 0.5 }) name="River Width" section="Rivers" hint="Low and high, from the middle, in tiles" exposed=true
+river_wander = float(value=0.35, span={ min: 0, max: 1, step: 0.05 }) name="River Bends" section="Rivers" exposed=true
+warmth = float(value=0, span={ min: -1, max: 1, step: 0.05 }) name="Warmer or Colder" section="Climate" exposed=true
+wetness = float(value=0, span={ min: -1, max: 1, step: 0.05 }) name="Wetter or Drier" section="Climate" exposed=true
+cold_side = int(value=0, span={ min: 0, max: 355, step: 5 }) name="Cold Side" section="Climate" hint="In degrees: 0 top, 90 right, 180 bottom, 270 left" exposed=true
+
 [nodes]
+n_biome = value_biome property=biome at=-260,180
+p_river = value_tile property=river_tile at=-260,280
+p_lessLand = value_unit property=less_land at=-260,380
+p_roundness = value_float property=roundness at=-260,480
+p_stretch = value_float property=stretch at=-260,580
+p_landScale = value_float property=land_scale at=-260,680
+p_coastRough = value_vec2 property=coast_rough at=-260,780
+p_coastWidth = value_vec2 property=coast_width at=-260,880
+p_peak = value_vec2 property=peak_height at=-260,980
+p_hillScale = value_vec2 property=hill_scale at=-260,1080
+p_riverCount = value_vec2 property=river_count at=-260,1180
+p_riverWidth = value_vec2 property=river_width at=-260,1280
+p_riverWander = value_unit property=river_wander at=-260,1380
+p_warmth = value_float property=warmth at=-260,1480
+p_wetness = value_float property=wetness at=-260,1580
+p_coldSide = value_int property=cold_side at=-260,1680
 n_root = root(size=[64, 64]) at=60,180
-n_shaper = shaper_enclosed(biome=temperate) at=340,180
+n_shaper = shaper_enclosed at=340,180
 n_coast = coast_pass at=630,180
 n_elev = elevation_pass at=920,180
-n_rivers = carve_path(fill=fresh_water) at=1210,180
+n_rivers = carve_path at=1210,180
 n_climate = climate at=1500,180
-n_out = map_output(layerName="Enclosed Central Island") at=1790,240
+n_out = map_output(layerName="Enclosed Central Island", goBetween=true) at=1790,240
 
 [wires]
+p_lessLand.value -> n_shaper.threshold
+p_roundness.value -> n_shaper.falloff
+p_stretch.value -> n_shaper.stretch
+p_landScale.value -> n_shaper.scale
+p_coastRough.value -> n_coast.roughness
+p_coastWidth.value -> n_coast.bandWidth
+p_peak.value -> n_elev.peakHeight
+p_hillScale.value -> n_elev.scale
+p_river.value -> n_rivers.fill
+p_riverCount.value -> n_rivers.count
+p_riverWidth.value -> n_rivers.channel
+p_riverWander.value -> n_rivers.wander
+p_warmth.value -> n_climate.tempoffset
+p_wetness.value -> n_climate.moistoffset
+p_coldSide.value -> n_climate.tempdir
 n_root.out -> n_shaper.in
+n_biome.value -> n_shaper.biome
 n_shaper.terrain -> n_coast.terrain
 n_coast.terrain -> n_elev.terrain
 n_elev.terrain -> n_rivers.in

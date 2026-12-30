@@ -12,6 +12,8 @@ export interface ViewSearchTarget {
   count?: number
   total?: number
   priority?: number
+  /** Puts the cursor in this view's own search bar; the search shortcut then goes there (a picker over the main bar). */
+  focus?: () => void
 }
 
 interface ViewSearchState {
@@ -61,7 +63,7 @@ export function useActiveViewSearch(): ViewSearchTarget | null {
 export function useViewSearch(
   target: Omit<ViewSearchTarget, 'setQuery'> & { setQuery: (q: string) => void; enabled?: boolean }
 ): void {
-  const { id, label, placeholder, query, count, total, priority, enabled = true } = target
+  const { id, label, placeholder, query, count, total, priority, focus, enabled = true } = target
   const setQueryRef = useRef(target.setQuery)
   setQueryRef.current = target.setQuery
 
@@ -78,9 +80,10 @@ export function useViewSearch(
       count,
       total,
       priority,
+      focus,
       setQuery: (q) => setQueryRef.current(q)
     })
-  }, [id, label, placeholder, query, count, total, priority, enabled])
+  }, [id, label, placeholder, query, count, total, priority, focus, enabled])
 
   useEffect(() => {
     return () => useViewSearchStore.getState().unregister(id)

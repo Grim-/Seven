@@ -45,6 +45,7 @@ export class MapGenRunner {
   private worker: Worker | null = null
   private fallbackCache = new BoundedGraphCache(128)
   private fallbackGathered = new KeptGathered()
+  private fallbackAbort: AbortController | null = null
   private nextRunId = 1
   private activeRunId = 0
   private pendingReject: ((err: Error) => void) | null = null
@@ -114,9 +115,11 @@ export class MapGenRunner {
     }
   }
 
-  /** Immediately stops any in-flight run (terminating the worker to free CPU/RAM instantly). */
+  /** Immediately stops any in-flight run (terminating the worker or aborting main-thread evaluation to free CPU/RAM instantly). */
   cancel(): void {
     this.activeRunId = ++this.nextRunId
+    this.fallbackAbort?.abort()
+    this.fallbackAbort = null
     const resolve = this.pendingResolve
     this.pendingResolve = null
     this.pendingReject = null
@@ -140,11 +143,20 @@ export class MapGenRunner {
 
   /**
    * Runs `graph`, reported as work (on `opts.subject`'s map), in nodes, which can be stopped; a failure is thrown on to
-   * the caller, which routes it.
+   * the caller, which routes it. Main-thread or full-resolution runs mark `blocking: true` so the studio covers the UI
+   * with `LoadingScreen` (immediately for full main-thread runs, or after the normal threshold for slower drafts) and
+   * prevents stacking another heavy action (like Save or Apply) while the run is in progress.
    */
   run(graph: MapGraph, opts: MapGenRunOptions): Promise<MapGenRunResult> {
+    const mainThread = !canRunInWorker(graph)
+    const heavy = mainThread || !opts.maxSide
     return windowWork.run(
-      { ...generatingWork(graph, opts.subject), cancel: () => this.cancel() },
+      {
+        ...generatingWork(graph, opts.subject),
+        blocking: heavy,
+        immediate: mainThread && !opts.maxSide,
+        cancel: () => this.cancel()
+      },
       (work) => this.runCounted(graph, opts, countOn(work)),
       true
     )
@@ -188,7 +200,20 @@ export class MapGenRunner {
       })
     }
 
-    // Main-thread fallback for ImageNode / GetMapNode / custom runtime extensions
+    // Main-thread fallback for ImageNode / GetMapNode / custom runtime extensions.
+    // Yield one frame + macrotask before starting so React paints any blocking LoadingScreen first,
+    // and yield between nodes with AbortSignal support so Stop interrupts cleanly instead of locking the UI.
+    this.fallbackAbort?.abort()
+    const abort = new AbortController()
+    this.fallbackAbort = abort
+    const yieldMacrotask = () => new Promise<void>((r) => setTimeout(r, 0))
+    await new Promise<void>((r) => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(r, 0))
+      else setTimeout(r, 0)
+    })
+    if (abort.signal.aborted || runId !== this.activeRunId) {
+      return { run: { nodes: new Map(), totalMs: 0 }, cacheBytes: this.fallbackCache.totalBytes, cancelled: true }
+    }
     this.fallbackCache.setBudgetMb(opts.budgetMb)
     this.fallbackCache.pruneTo(new Set(graph.nodes.map((n) => n.id)))
     const run = await evaluateGraph(
@@ -207,11 +232,13 @@ export class MapGenRunner {
       this.fallbackCache,
       this.fallbackGathered,
       undefined,
-      progress
+      progress,
+      { signal: abort.signal, yieldStep: yieldMacrotask }
     )
+    if (this.fallbackAbort === abort) this.fallbackAbort = null
     this.fallbackCache.enforceBudget(new Set(opts.keepIds))
     this.fallbackGathered.settle()
-    if (runId !== this.activeRunId) {
+    if (abort.signal.aborted || runId !== this.activeRunId) {
       return { run: { nodes: new Map(), totalMs: 0 }, cacheBytes: this.fallbackCache.totalBytes, cancelled: true }
     }
     return { run, cacheBytes: this.fallbackCache.totalBytes, cancelled: false }

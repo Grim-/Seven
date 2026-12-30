@@ -1,9 +1,11 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
+import type { GraphProperty } from '@shared/graphTypes'
 import { cn } from '../../lib/cn'
+import { PropertyList } from './PropertyList'
 import { StudioPreview } from './StudioPreview'
 import { TagChips } from './TagChips'
 
-/** A card to start something new from: a large preview (or icon), its name, description and tags. */
+/** A card to start something new from: a large preview (or icon), its name, description, exposed properties and tags. */
 export function StudioRecipeCard({
   name,
   description,
@@ -11,6 +13,8 @@ export function StudioRecipeCard({
   icon,
   thumb,
   tags = [],
+  properties,
+  nameOf,
   disabled,
   onPick,
   onMenu,
@@ -22,6 +26,8 @@ export function StudioRecipeCard({
   icon?: ReactNode
   thumb?: (live: boolean) => ReactNode
   tags?: readonly string[]
+  properties?: readonly GraphProperty[]
+  nameOf?: (id: string) => string | undefined
   disabled?: boolean
   onPick: () => void
   onMenu?: (e: MouseEvent) => void
@@ -51,6 +57,7 @@ export function StudioRecipeCard({
       <div className="flex flex-1 flex-col gap-1.5 px-3 py-2.5">
         <span className="truncate font-display text-[13px] font-bold text-ink group-hover:text-accent">{name}</span>
         {description && <p className="line-clamp-2 text-[11px] leading-snug text-dim">{description}</p>}
+        <PropertyList properties={properties} nameOf={nameOf} />
         <TagChips tags={tags} onPick={onTag} limit={4} className="mt-auto" />
       </div>
     </div>

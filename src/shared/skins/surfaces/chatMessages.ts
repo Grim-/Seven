@@ -5,5 +5,6 @@ registerSurface({
   label: 'Chat messages',
   group: 'Chat',
   colours: ['panel', 'ink', 'dim'],
+  textRoles: ['body'],
   contrastPair: ['panel', 'ink']
 })

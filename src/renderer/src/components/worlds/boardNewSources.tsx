@@ -1,20 +1,27 @@
 import { useMemo } from 'react'
-import { Cpu, Eye, Film } from 'lucide-react'
+import { Cpu, Film } from 'lucide-react'
 import { BOARD_KINDS, type EditableBoardKind } from '@shared/boards/boardIdentity'
 import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
 import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
 import type { Storyboard } from '@shared/game/storyboards'
-import { engine } from '../../lib/ipc'
-import { toast } from '../../store/toasts'
+import { leaveKey } from '../../store/unsaved'
 import { BoardIcon } from '../boards/BoardBadge'
 import { BoardPreview } from '../boards/BoardPreview'
 import type { StudioNewEntries, StudioNewSource } from '../studio/studioTypes'
+import { BOARD_DRAFT_WORK, closeBoardDraft, openBoardDraft } from './boardDraft'
 import { PRESENTATION_LABEL, useLogicRecipes, useStoryRecipes, type BoardRecipeItem } from './storyboardEditor/starterMeta'
 
 export interface BoardNewOptions {
-  open: (board: Storyboard) => void
-  onInspect?: (kind: EditableBoardKind, recipeId: string) => void
+  /** Shows the kind's landing page, where the recipe picked is open unsaved. */
+  show: () => void
 }
+
+/** Runs `then` with no draft open, asking first when the one there has unsaved changes. */
+export const leaveBoardDraft = (then?: () => void): void =>
+  leaveKey(BOARD_DRAFT_WORK, () => {
+    closeBoardDraft()
+    then?.()
+  })
 
 type BuildRecipe = (id: string) => Storyboard | undefined
 
@@ -35,6 +42,7 @@ function useBoardEntries(kind: EditableBoardKind, recipes: BoardRecipeItem[], bu
         description: r.hint,
         category: r.category,
         tags: r.tags,
+        properties: r.properties,
         icon: <BoardIcon kind={kind} />,
         thumb: () => <RecipeBoardPreview id={r.id} build={build} />,
         badge: kind === 'logic' ? undefined : PRESENTATION_LABEL[r.presentation]
@@ -44,21 +52,16 @@ function useBoardEntries(kind: EditableBoardKind, recipes: BoardRecipeItem[], bu
   return {
     starts: [],
     recipes: cards,
-    create: async (id) => {
+    pickLabel: 'Open',
+    create: (id) => {
       const recipe = recipes.find((r) => r.id === id)
-      const created = await engine('storyboards.createStarter', {
-        world: '',
-        boardKind: kind,
-        starter: id,
-        presentation: recipe?.presentation ?? (kind === 'logic' ? 'inline' : 'stage'),
-        targetWorldMode: 'running'
+      const board = build(id)
+      if (!recipe || !board) return
+      leaveBoardDraft(() => {
+        openBoardDraft(kind, { ...board, boardKind: kind, presentation: recipe.presentation, targetWorldMode: 'running' })
+        opts.show()
       })
-      toast.success(`${BOARD_KINDS[kind].label} Created`, `Opened "${created.title}"`)
-      opts.open(created)
-    },
-    recipeMenu: opts.onInspect
-      ? (r) => [{ label: 'Inspect (no copy)', icon: <Eye className="h-3.5 w-3.5" />, onSelect: () => opts.onInspect?.(kind, r.id) }]
-      : undefined
+    }
   }
 }
 

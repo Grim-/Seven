@@ -11,7 +11,7 @@ import type { ToolPaletteSection } from '../toolPalette'
 import { PROP_BRUSH, type PropBrushOptions } from '../brushes/PropBrush'
 import { ScatterBrushLayer } from '../brushes/ScatterBrushLayer'
 import { BrushStatus } from '../brushes/BrushStatus'
-import { BrushPaletteBody } from '../brushes/BrushPaletteBody'
+import { BrushToolPanel } from '../brushes/BrushToolPanel'
 
 type Props = ToolProps<MapToolContext, PropBrushOptions>
 
@@ -27,15 +27,20 @@ export class PropTool extends MapTool<PropBrushOptions> {
   readonly shortcut = 'O'
   readonly description = 'Paint props: click drops one, drag fills the brush, Shift-drag erases. Tab opens the palette; Q / E turn, F flips.'
   readonly order = 40
-  readonly optionsSlate: ToolSlate | null = { tag: 'PROPS', storage: 'prop-brush', width: 360, corner: 'top-right' }
+  readonly optionsSlate: ToolSlate | null = { tag: 'PROPS', storage: 'brush-tool', width: 540, minWidth: 480, corner: 'top-right' }
   readonly keys: readonly ToolKey<PropBrushOptions>[] = [
     { id: 'turnLeft', key: 'Q', label: 'Turn left', whileActive: true, opts: (o) => ({ rotation: (o.rotation + 345) % 360, randomRotation: false }) },
     { id: 'turnRight', key: 'E', label: 'Turn right', whileActive: true, opts: (o) => ({ rotation: (o.rotation + 15) % 360, randomRotation: false }) },
     { id: 'flip', key: 'F', label: 'Flip', whileActive: true, opts: (o) => ({ flip: !o.flip }) }
   ]
 
+  get brush() {
+    return PROP_BRUSH
+  }
+  readonly keeps: readonly (keyof PropBrushOptions)[] = ['placeMode', 'mix', 'size', 'spacing', 'scale', 'rotation', 'randomRotation', 'alignToLine', 'flip']
+
   defaultOptions(): PropBrushOptions {
-    return { mix: [], size: 3, spacing: 1, scale: [1, 1], rotation: 0, randomRotation: false, flip: false }
+    return { placeMode: 'scatter', mix: [], size: 3, spacing: 1, scale: [1, 1], rotation: 0, randomRotation: false, alignToLine: false, flip: false }
   }
 
   letGo({ opts }: Props): Partial<PropBrushOptions> | null {
@@ -46,13 +51,13 @@ export class PropTool extends MapTool<PropBrushOptions> {
     return <ScatterBrushLayer brush={PROP_BRUSH} {...props} />
   }
 
-  /** Its palette, in its own Slate the moment it is picked, so nothing opens where you paint. */
+  /** Its props on the left, the brush on the right, in its own Slate the moment it is picked, so nothing opens where you paint. */
   options(props: Props) {
-    return <BrushPaletteBody brush={PROP_BRUSH} props={props} pickedRow={this.optionsSlate !== null} />
+    return <BrushToolPanel tool={this} brush={PROP_BRUSH} props={props} />
   }
 
   status({ ctx, opts }: Props) {
-    return <BrushStatus holding={PROP_BRUSH.holding(ctx, opts)} what="props" />
+    return <BrushStatus holding={PROP_BRUSH.holding(ctx, opts)} what="props" keys={false} />
   }
 
   palette(props: Props): ToolPaletteSection {
@@ -68,7 +73,7 @@ export class PropTool extends MapTool<PropBrushOptions> {
         subFilters: ['Library', 'Containers', 'Doors & Portals', 'Interactables', 'Environment']
       },
       order: 20,
-      controls: this.status(props),
+      controls: <BrushStatus holding={PROP_BRUSH.holding(ctx, opts)} what="props" />,
       items: [
         ...ctx.libraryObjects.map((o) => ({
           id: `lib-${o.id}`,

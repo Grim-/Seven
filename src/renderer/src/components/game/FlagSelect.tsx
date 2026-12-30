@@ -1,11 +1,8 @@
-import { useState, useMemo } from 'react'
+import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { triggerFlagsIn } from '@shared/game/triggers'
-import { engine } from '../../lib/ipc'
-import { useLive } from '../../lib/useLive'
 import { Select, Button, Input } from '../ui'
 import { cn } from '../../lib/cn'
-import { thingsInSpaces } from '@shared/mapLayers/completeMap'
+import { useWorldFlagNames } from './useWorldFlagNames'
 
 interface FlagSelectProps {
   world?: string
@@ -22,30 +19,10 @@ export function FlagSelect({
   placeholder = 'Select world flag...',
   className
 }: FlagSelectProps) {
-  const flags = useLive(() => (world ? engine('worlds.flags', { id: world }) : Promise.resolve({})), 'worlds.changed') ?? {}
-  const uses = useLive(() => (world ? engine('worlds.outlineUses', { id: world }) : Promise.resolve([])), 'worlds.changed') ?? []
+  const knownFlags = useWorldFlagNames(world)
 
   const [isTypingNew, setIsTypingNew] = useState(false)
   const [newFlagText, setNewFlagText] = useState('')
-
-  // Aggregate all known flags across world manifest and map uses
-  const knownFlags = useMemo(() => {
-    const set = new Set<string>(Object.keys(flags))
-    for (const u of uses) {
-      for (const t of thingsInSpaces(u.instance, 'triggers')) {
-        for (const f of triggerFlagsIn(t)) set.add(f)
-      }
-      for (const gating of Object.values(u.layerGating ?? {})) {
-        if (gating.needsFlag) set.add(gating.needsFlag)
-        if (gating.hiddenIfFlag) set.add(gating.hiddenIfFlag)
-      }
-      for (const gating of Object.values(u.propGating ?? {})) {
-        if (gating.needsFlag) set.add(gating.needsFlag)
-        if (gating.hiddenIfFlag) set.add(gating.hiddenIfFlag)
-      }
-    }
-    return [...set].sort()
-  }, [flags, uses])
 
   const handleSelect = (val: string) => {
     if (val === '__new__') {

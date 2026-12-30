@@ -2,13 +2,14 @@ import { LOGIC_TOOLS } from '../toolFamilies'
 import { LinkPicture } from '../toolPictures'
 import { Cable, Zap } from 'lucide-react'
 import { registerCanvasTool, type ToolProps } from '../../../canvasEditor/toolRegistry'
-import { AtlasTool, type AtlasToolContext } from '../AtlasTool'
+import { LinkDrawLayer, type LinkToolOptions } from '../layers/LinkDrawLayer'
+import { MapTool, type MapToolContext } from '../MapTool'
 import type { ToolPaletteSection } from '../toolPalette'
 
-type Props = ToolProps<AtlasToolContext, Record<string, never>>
+type Props = ToolProps<MapToolContext, LinkToolOptions>
 
-/** Wires a source prop or trigger to a destination: click both ends, or drag from one to the other. */
-export class LinkTool extends AtlasTool {
+/** Wires a source prop or trigger to a destination across both Map Studio blueprints and World Studio maps. */
+export class LinkTool extends MapTool<LinkToolOptions> {
   readonly id = 'link'
   readonly label = 'Link'
   readonly icon = 'Cable'
@@ -16,20 +17,27 @@ export class LinkTool extends AtlasTool {
   readonly family = LOGIC_TOOLS
   readonly picture = <LinkPicture />
   readonly mode = 'armed' as const
+  readonly holds: keyof LinkToolOptions = 'from'
   readonly shortcut = 'L'
-  readonly description = 'Wire a source prop or trigger to a destination.'
+  readonly description = 'Wire a source prop or trigger to a destination: click both ends, or drag from source to target.'
   readonly order = 70
   readonly linksThings = true
 
-  defaultOptions(): Record<string, never> {
-    return {}
+  defaultOptions(): LinkToolOptions {
+    return { from: null }
   }
 
-  status(): string {
-    return 'Click a source prop or trigger to start a link'
+  override canvas(props: Props) {
+    return <LinkDrawLayer {...props} />
   }
 
-  palette({ ctx }: Props): ToolPaletteSection {
+  override status({ ctx, opts }: Props): string {
+    return opts.from
+      ? `Link from ${ctx.linkName(opts.from)} → click destination prop or trigger (Right-click lets go)`
+      : 'Click or drag from a source prop or trigger to wire a link'
+  }
+
+  override palette({ ctx }: Props): ToolPaletteSection {
     return {
       category: { id: 'triggers', label: 'Triggers', icon: <Zap /> },
       order: 50,

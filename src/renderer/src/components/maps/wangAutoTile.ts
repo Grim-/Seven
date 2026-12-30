@@ -1,5 +1,5 @@
 import { brushShapeOf } from '@shared/extensions/brushes'
-import type { BlendTable } from '@shared/tilesetBlend'
+import { blendTerrainOfTile, type BlendTable } from '@shared/tilesetBlend'
 import { TileWriter, tileAt, type TileGrid } from '@shared/mapLayers/tileGrid'
 import { TileFlood } from '@shared/mapLayers/tileFlood'
 import { areaHolds, areaShared } from '@shared/mapLayers/area'
@@ -137,7 +137,7 @@ function pickWangTileId(lookup: WangLookup, tl: number, tr: number, bl: number, 
 /** The blend terrain index a tile shows (its bottom-right corner); -1 for none. */
 export function terrainIndexOfGid(table: BlendTable, gid: number, firstGid: number): number {
   if (gid <= 0) return -1
-  return wangLookup(table).tileIdToOwn.get(gid - firstGid) ?? -1
+  return blendTerrainOfTile(table, gid - firstGid)
 }
 
 /** The plain tile of the terrain a tile shows; the tile itself when it shows none. */
@@ -148,7 +148,7 @@ export function canonicalSolidGidForGid(table: BlendTable, gid: number, firstGid
   return solids && solids.length > 0 ? solids[0] + firstGid : gid
 }
 
-function terrainFamilyKey(gid: number, firstGid: number, table: BlendTable | null): string {
+export function terrainFamilyKey(gid: number, firstGid: number, table: BlendTable | null): string {
   if (!table || gid <= 0) return `gid:${gid}`
   const { colors, tileIdToOwn } = wangLookup(table)
   const idx = tileIdToOwn.get(gid - firstGid)
@@ -286,6 +286,27 @@ export function wangReach(table: BlendTable | null): number {
   return table ? 2 : 0
 }
 
+export interface TerrainMixStop {
+  gid: number
+  share: number
+}
+
+/** Deterministically rolls one terrain GID at `(col, row)` from a weighted mix. */
+export function rollTerrainMixGid(mix: readonly TerrainMixStop[], col: number, row: number, seed = 1337): number {
+  if (mix.length === 0) return 0
+  if (mix.length === 1) return mix[0]!.gid
+  let total = 0
+  for (const m of mix) total += Math.max(0.01, m.share)
+  if (total <= 0) return mix[0]!.gid
+  const roll = ((fastHash(col, row, seed + 7919) % 100000) / 100000) * total
+  let acc = 0
+  for (const m of mix) {
+    acc += Math.max(0.01, m.share)
+    if (roll < acc) return m.gid
+  }
+  return mix[mix.length - 1]!.gid
+}
+
 /**
  * A tile layer with `tiles` (`tileNumber`) painted inside `area` (its map's, or that grown to hold them), blended with the
  * tileset picture's blend `table` when given: besides the painted tiles, only tiles that are there already change, never
@@ -298,23 +319,46 @@ export function applyWangPaint<L extends TileGrid>(opts: {
   firstGid: number
   tiles: readonly number[]
   paintGid: number
+  paintMix?: readonly TerrainMixStop[]
+  seed?: number
   table: BlendTable | null
   islandCollar?: boolean
 }): L {
-  const { layer, area, firstGid, tiles, paintGid, table, islandCollar = true } = opts
+  const { layer, area, firstGid, tiles, paintGid, paintMix, seed = 1337, table, islandCollar = true } = opts
   if (!tiles.length) return layer
   const writer = new TileWriter(layer, area)
+  const useMix = paintGid > 0 && Boolean(paintMix && paintMix.length > 1)
+  const gidFor = (c: number, r: number): number => (useMix && paintMix ? rollTerrainMixGid(paintMix, c, r, seed) : paintGid)
   const targetTerrain = table && paintGid > 0 ? terrainIndexOfGid(table, paintGid, firstGid) : -1
+  const mixHasWang =
+    Boolean(table) &&
+    paintGid > 0 &&
+    (useMix && paintMix ? paintMix.some((m) => terrainIndexOfGid(table!, m.gid, firstGid) >= 0) : targetTerrain >= 0)
 
-  // Non-Wang or Erase mode: direct fast stamp
-  if (!table || targetTerrain < 0) {
-    for (const tile of tiles) writer.set(...tileOf(tile), paintGid)
+  // Non-Wang or Erase mode: direct fast stamp (supporting multi-tile weighted mixes even without Wang tables)
+  if (!table || !mixHasWang) {
+    for (const tile of tiles) {
+      const [c, r] = tileOf(tile)
+      writer.set(c, r, gidFor(c, r))
+    }
     return writer.done(layer)
   }
 
   const lookup = wangLookup(table)
+  const fallbackTerrain =
+    targetTerrain >= 0
+      ? targetTerrain
+      : terrainIndexOfGid(
+          table,
+          paintMix?.find((m) => terrainIndexOfGid(table, m.gid, firstGid) >= 0)?.gid ?? paintGid,
+          firstGid
+        )
   const paintedMap = new Map<number, number>()
-  for (const tile of tiles) paintedMap.set(tile, targetTerrain)
+  for (const tile of tiles) {
+    const [c, r] = tileOf(tile)
+    const rolledTerrain = terrainIndexOfGid(table, gidFor(c, r), firstGid)
+    paintedMap.set(tile, rolledTerrain >= 0 ? rolledTerrain : fallbackTerrain)
+  }
 
   // Bridge non-blending neighbours (such as painted land meeting water, or any two terrains without a direct
   // Wangset transition tile): prefer the tileset's explicit coast when applicable, else use the table's own
@@ -322,6 +366,7 @@ export function applyWangPaint<L extends TileGrid>(opts: {
   const coast = table.coast
   if (islandCollar) {
     for (const tile of tiles) {
+      const tileTerrain = paintedMap.get(tile) ?? fallbackTerrain
       const [c, r] = tileOf(tile)
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
@@ -332,19 +377,19 @@ export function applyWangPaint<L extends TileGrid>(opts: {
           const near = tileNumber(nc, nr)
           if (paintedMap.has(near)) continue
           const existing = terrainIndexOfGid(table, tileAt(layer, nc, nr), firstGid)
-          if (existing < 0 || existing === targetTerrain) continue
-          if (!lookup.partners.get(targetTerrain)?.has(existing)) {
+          if (existing < 0 || existing === tileTerrain) continue
+          if (!lookup.partners.get(tileTerrain)?.has(existing)) {
             const canCoast =
               coast &&
-              targetTerrain !== coast.terrain &&
-              !coast.against.includes(targetTerrain) &&
+              tileTerrain !== coast.terrain &&
+              !coast.against.includes(tileTerrain) &&
               coast.against.includes(existing) &&
-              lookup.partners.get(targetTerrain)?.has(coast.terrain) &&
+              lookup.partners.get(tileTerrain)?.has(coast.terrain) &&
               lookup.partners.get(coast.terrain)?.has(existing)
             if (canCoast) {
               paintedMap.set(near, coast.terrain)
             } else {
-              const bridge = goBetweenFor(lookup, targetTerrain, existing)
+              const bridge = goBetweenFor(lookup, tileTerrain, existing)
               if (bridge >= 0) paintedMap.set(near, bridge)
             }
           }
@@ -367,7 +412,7 @@ export function applyWangPaint<L extends TileGrid>(opts: {
     const painted = paintedMap.get(tileNumber(cc, rr))
     if (painted !== undefined) return painted
     const existing = terrainIndexOfGid(table, tileAt(layer, cc, rr), firstGid)
-    return existing >= 0 ? existing : targetTerrain
+    return existing >= 0 ? existing : fallbackTerrain
   }
 
   for (const tile of dirtyCells) {

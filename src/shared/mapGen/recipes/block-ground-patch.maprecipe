@@ -1,0 +1,63 @@
+[meta]
+id = builtin:block:ground-patch
+name = Ground Patch
+tags = block, stamp, ground, clearing
+category = Building Blocks
+order = 202
+size = 24
+seed = block-ground-patch
+description = A patch of one ground flecked with another, to stamp onto a map: a clearing, a field, a bog. Nothing around it is touched.
+
+[properties]
+ground_tile = tile(value=grass) name="Ground" section="Tiles" exposed=true
+fleck_tile = tile(value=forest_grass) name="Flecks" section="Tiles" exposed=true
+flecks = float(value=0.45, span={ min: 0, max: 1, step: 0.05 }) name="Fleck Amount" section="Tiles" hint="0 has none, 1 covers the patch" exposed=true
+fills = float(value=0.95, span={ min: 0.2, max: 1, step: 0.05 }) name="Patch Size" section="Shape" hint="Its share of the piece" exposed=true
+roughness = float(value=0.5, span={ min: 0, max: 0.8, step: 0.05 }) name="Rough Edges" section="Shape" hint="0 is a clean oval" exposed=true
+detail = vec2(value=[0.1, 0.2], span={ min: 0.01, max: 0.4, step: 0.01 }) name="Edge Detail" section="Shape" hint="Low and high: higher makes smaller bumps" exposed=true
+
+[nodes]
+p_ground = value_tile property=ground_tile at=-260,180
+p_fleck = value_tile property=fleck_tile at=-260,280
+p_flecks = value_unit property=flecks at=-260,380
+p_fills = value_unit property=fills at=-260,480
+p_rough = value_unit property=roughness at=-260,580
+p_detail = value_vec2 property=detail at=-260,680
+n_root = root(size=[24, 24]) at=60,180
+n_half = value_float(value=0.5) at=60,420
+n_radius = math_multiply at=340,420
+n_round = gradient_radial at=620,420
+n_noise = noise_mask at=340,700
+n_bumps = math_multiply at=620,700
+n_uneven = math_subtract at=900,420
+n_shape = math_step(edge=0.1) at=1180,420
+n_fleckNoise = noise_mask(scale=[0.15, 0.25]) at=620,960
+n_fleckFrom = math_invert at=620,1240
+n_fleckAt = math_step at=900,960
+n_fleckIn = math_multiply at=1180,700
+n_ground = fill_map at=1460,180
+n_flecks = fill_map at=1740,180
+n_out = map_output(layerName="Ground Patch", goBetween=true) at=2020,180
+
+[wires]
+p_fills.value -> n_radius.a
+n_half.value -> n_radius.b
+n_radius.out -> n_round.radius
+p_detail.value -> n_noise.scale
+n_noise.noise -> n_bumps.a
+p_rough.value -> n_bumps.b
+n_round.out -> n_uneven.a
+n_bumps.out -> n_uneven.b
+n_uneven.out -> n_shape.in
+p_flecks.value -> n_fleckFrom.in
+n_fleckNoise.noise -> n_fleckAt.in
+n_fleckFrom.out -> n_fleckAt.edge
+n_fleckAt.out -> n_fleckIn.a
+n_shape.out -> n_fleckIn.b
+n_root.out -> n_ground.in
+n_shape.out -> n_ground.mask
+p_ground.value -> n_ground.fill
+n_ground.out -> n_flecks.in
+n_fleckIn.out -> n_flecks.mask
+p_fleck.value -> n_flecks.fill
+n_flecks.out -> n_out.map

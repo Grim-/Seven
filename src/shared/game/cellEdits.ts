@@ -14,8 +14,10 @@ export interface CellEdit {
   removed: string[]
   made: string[]
   changed: string[]
-  /** The made cells take over what was on the cells they replace (split, merge); false when that goes with them (regenerating). */
+  /** The made cells take over what was on the cells they replace; false when that goes with them (land cut away). */
   keepsOwners: boolean
+  /** The cell each made cell takes over from, when they differ (several cells split at once, land remade); one left out takes over from none. */
+  parentOf?: Readonly<Record<string, string>>
 }
 
 function cellOf(grid: MapSubdivision, id: string): MapCell {
@@ -95,12 +97,17 @@ function replaced(grid: MapSubdivision, removed: string[], made: MapCell[], chan
 /**
  * Remakes cells from `fresh`, newly made cells for the map as it is now (its terrain included). With no `only`, every
  * cell is replaced by `fresh`. With chunks, the cells of those chunks are replaced by fresh's cells there; every other
- * cell keeps its id. Whatever was on the replaced cells goes with them.
+ * cell keeps its id. A new cell takes over what was on the cell that covered its spot.
  */
 export function regenerateCells(grid: MapSubdivision, fresh: MapSubdivision, only?: readonly string[]): CellEdit {
   const before = CellGrid.from(grid)
   const after = CellGrid.from(fresh)
-  if (!only) return { subdivision: fresh, removed: [...before.ids()], made: [...after.ids()], changed: [], keepsOwners: false }
+  const parents = (made: readonly MapCell[]): Record<string, string> =>
+    Object.fromEntries(made.flatMap((cell) => {
+      const was = before.at(cell.site)
+      return was ? [[cell.id, was.id]] : []
+    }))
+  if (!only) return { subdivision: fresh, removed: [...before.ids()], made: [...after.ids()], changed: [], keepsOwners: true, parentOf: parents(after.all()) }
   const { chunkWidth, chunkHeight } = grid.parameters
   if (fresh.parameters.chunkWidth !== chunkWidth || fresh.parameters.chunkHeight !== chunkHeight) {
     throw new Error("The map's tile size changed since its cells were made: regenerate the whole map.")
@@ -112,12 +119,14 @@ export function regenerateCells(grid: MapSubdivision, fresh: MapSubdivision, onl
   }
   // The cell index buckets by the finer of the two sizes, so small new cells are found quickly.
   const spacing = Math.min(grid.parameters.spacing, fresh.parameters.spacing)
+  const made = only.flatMap(key => after.inChunk(key))
   return {
     subdivision: { ...grid, parameters: { ...grid.parameters, spacing }, chunks },
     removed: only.flatMap(key => before.inChunk(key).map(c => c.id)),
-    made: only.flatMap(key => after.inChunk(key).map(c => c.id)),
+    made: made.map(c => c.id),
     changed: [],
-    keepsOwners: false
+    keepsOwners: true,
+    parentOf: parents(made)
   }
 }
 
@@ -224,22 +233,23 @@ export function moveBorderPoint(grid: MapSubdivision, from: Point, to: Point): C
 }
 
 /** Which cells an edit replaced, and whether the made cells take over what was on them. */
-export type CellChange = Pick<CellEdit, 'removed' | 'made' | 'keepsOwners'>
-
-/** A map's cells going from the ids `was` to the ids `now`: what is on a replaced cell goes with it. */
-export function cellChangeOf(was: ReadonlySet<string>, now: ReadonlySet<string>): CellChange {
-  return { removed: [...was].filter((id) => !now.has(id)), made: [...now].filter((id) => !was.has(id)), keepsOwners: false }
-}
+export type CellChange = Pick<CellEdit, 'removed' | 'made' | 'keepsOwners' | 'parentOf'>
 
 /**
  * Who owns the cells after an edit (a world's regions, or anything else keyed by cell id): made cells take the owner
- * of the first removed cell that had one, in the order the edit was asked for (the split cell, the first merged
- * cell); removed cells drop out; reshaped and untouched cells keep theirs.
+ * of their own `parentOf` cell when the edit says them, else of the first removed cell that had one, in the order the
+ * edit was asked for (the split cell, the first merged cell); removed cells drop out; reshaped and untouched cells keep
+ * theirs.
  */
 export function carryOwners(owners: Readonly<Record<string, string>>, edit: CellChange): Record<string, string> {
   const next: Record<string, string> = { ...owners }
-  const inherited = edit.keepsOwners ? edit.removed.map(id => owners[id]).find(Boolean) : undefined
+  if (edit.keepsOwners) {
+    const inherited = edit.removed.map(id => owners[id]).find(Boolean)
+    for (const id of edit.made) {
+      const owner = edit.parentOf ? owners[edit.parentOf[id]] : inherited
+      if (owner) next[id] = owner
+    }
+  }
   for (const id of edit.removed) delete next[id]
-  if (inherited) for (const id of edit.made) next[id] = inherited
   return next
 }

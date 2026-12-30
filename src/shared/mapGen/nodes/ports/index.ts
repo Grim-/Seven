@@ -5,6 +5,7 @@ export {
   BoolPort,
   ColorPort,
   FloatPort,
+  ImagePort,
   IntPort,
   MapPort,
   OperandPort,

@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, Bot, CheckCircle2, Copy, Link2, Play, Plus, Radio, Trash2, XCircle, Zap } from 'lucide-react'
-import { dryRunLogicBoard, findBoardBrokenRefs, type DryRunResult } from '@shared/boards/logicDryRun'
+import { AlertTriangle, Bot, CheckCircle2, Copy, Link2, Play, Plus, Radio, Trash2, Zap } from 'lucide-react'
+import { dryRunLogicBoard, findBoardBrokenRefs } from '@shared/boards/logicDryRun'
+import type { GraphRunRecord } from '@shared/graphTypes'
 import { formatLogicRecipe } from '@shared/graphTypes/logicRecipeDsl'
 import type { Storyboard } from '@shared/game/storyboards'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
+import { toastLogicRun } from '../../lib/logicRun'
 import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { toast } from '../../store/toasts'
 import { BrowsePick, Button, Input, OptionTile, Popover } from '../ui'
+import { RunFlagsPick, TriggererPick } from './runPickers'
 import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 
 interface Props {
@@ -18,11 +21,20 @@ interface Props {
   onToggleDmCallable: (next: boolean) => void
   onChangeSignals?: (signals: string[]) => void
   onSelectBoard?: (boardId: string) => void
+  /** Given each finished run, to show on the board. */
+  onRun: (run: BoardRun) => void
+}
+
+/** A finished run of a board, as it was when it ran. */
+export interface BoardRun {
+  title: string
+  board: Storyboard
+  record: GraphRunRecord
 }
 
 /**
  * Compact Logic-Board-only toolbar controls:
- * - Dry-Run Test Bench (live step-by-step pass/fail trace with mock flags)
+ * - Run Live and Test Run (what they did is shown on the board)
  * - Used-By Backlinks (every TriggerZone & Board calling this Logic Board)
  * - Gentle Broken-Reference Warning badge
  * - Opt-in "DM Can Invoke" toggle
@@ -35,7 +47,8 @@ export function LogicBoardTools({
   allBoards,
   onToggleDmCallable,
   onChangeSignals,
-  onSelectBoard
+  onSelectBoard,
+  onRun
 }: Props) {
   const uses =
     useLive(
@@ -48,12 +61,11 @@ export function LogicBoardTools({
   const [liveWorldId, setLiveWorldId] = useState(worldId)
   const [liveTriggerer, setLiveTriggerer] = useState('')
   const [runningLive, setRunningLive] = useState(false)
-  const [liveLog, setLiveLog] = useState<string[] | null>(null)
 
-  const [mockFlagInput, setMockFlagInput] = useState('')
+  const [testTriggerer, setTestTriggerer] = useState('')
+  const [testFlags, setTestFlags] = useState<string[]>([])
   const [newSignal, setNewSignal] = useState('')
   const [passChecks, setPassChecks] = useState(true)
-  const [trace, setTrace] = useState<DryRunResult | null>(null)
   const signals = board.trigger.signals ?? []
 
   const effectiveLiveWorld = liveWorldId || worldId || worlds[0]?.id || ''
@@ -70,11 +82,11 @@ export function LogicBoardTools({
         worldId: effectiveLiveWorld,
         boardId: board.id,
         board,
-        triggererId: liveTriggerer.trim() || undefined,
+        triggererId: liveTriggerer || undefined,
         signal: signals[0] || undefined
       })
-      setLiveLog(res.appliedLog.length ? res.appliedLog : res.steps.map((s) => s.summary))
-      toast.success('Logic Board Executed', `Ran ${res.steps.length} step(s)${effectiveLiveWorld ? ` on world` : ''}`)
+      toastLogicRun(`"${board.title || board.id}"`, res)
+      onRun({ title: 'Live Run', board, record: res })
     } catch (err) {
       failed('Could not execute Logic Board live')(err)
     } finally {
@@ -110,12 +122,8 @@ export function LogicBoardTools({
   }, [board, allBoards])
 
   const runDry = () => {
-    const flags: Record<string, boolean> = {}
-    for (const raw of mockFlagInput.split(',')) {
-      const k = raw.trim()
-      if (k) flags[k] = true
-    }
-    setTrace(dryRunLogicBoard(board, { flags, passChecks, boards: allBoards }))
+    const flags = Object.fromEntries(testFlags.map((name) => [name, true]))
+    onRun({ title: 'Test Run', board, record: dryRunLogicBoard(board, { flags, passChecks, boards: allBoards, triggererId: testTriggerer || undefined }) })
   }
 
   return (
@@ -152,24 +160,13 @@ export function LogicBoardTools({
               options={worldOptions}
               placeholder="Target World…"
               searchable
-              onChange={(v) => setLiveWorldId(v ?? '')}
+              onChange={(v) => {
+                setLiveWorldId(v ?? '')
+                setLiveTriggerer('')
+              }}
             />
           )}
-          <Input
-            value={liveTriggerer}
-            onChange={(e) => setLiveTriggerer(e.target.value)}
-            placeholder="Triggerer entity ID (blank = active player)…"
-            className="h-7 text-[11px]"
-          />
-          {liveLog && (
-            <div className="flex max-h-48 flex-col gap-1 overflow-y-auto border-t border-line/40 pt-2">
-              {liveLog.map((line, idx) => (
-                <div key={idx} className="border border-ok/30 bg-ok/6 px-2 py-1 text-[10.5px] text-ink">
-                  {line}
-                </div>
-              ))}
-            </div>
-          )}
+          <TriggererPick world={effectiveLiveWorld} value={liveTriggerer} placeholder="Set off by the player" onChange={setLiveTriggerer} />
         </div>
       </Popover>
 
@@ -193,44 +190,14 @@ export function LogicBoardTools({
               Run
             </Button>
           </div>
-          <Input
-            value={mockFlagInput}
-            onChange={(e) => setMockFlagInput(e.target.value)}
-            placeholder="Mock true flags (comma-separated)…"
-            className="h-7 text-[11px]"
-          />
+          <TriggererPick world={worldId} value={testTriggerer} placeholder="Set off by anyone" onChange={setTestTriggerer} />
+          <RunFlagsPick board={board} world={worldId} value={testFlags} onChange={setTestFlags} />
           <OptionTile
             icon={<CheckCircle2 />}
             title="Simulate checks passing"
             checked={passChecks}
             onChange={setPassChecks}
           />
-          {trace && (
-            <div className="flex max-h-56 flex-col gap-1 overflow-y-auto border-t border-line/40 pt-2">
-              {trace.steps.length === 0 ? (
-                <span className="text-[11px] text-dim">No entry node found.</span>
-              ) : (
-                trace.steps.map((s, idx) => (
-                  <div
-                    key={`${s.nodeId}-${idx}`}
-                    className={cn(
-                      'flex items-start gap-1.5 border px-2 py-1 text-[11px]',
-                      s.status === 'fail'
-                        ? 'border-alert/45 bg-alert/10 text-alert'
-                        : 'border-ok/40 bg-ok/8 text-ink'
-                    )}
-                  >
-                    {s.status === 'fail' ? (
-                      <XCircle className="mt-0.5 h-3 w-3 shrink-0 text-alert" />
-                    ) : (
-                      <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-ok" />
-                    )}
-                    <span className="min-w-0 flex-1 leading-snug">{s.summary}</span>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
         </div>
       </Popover>
 

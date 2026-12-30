@@ -1,0 +1,62 @@
+[meta]
+id = builtin:block:crack-ground
+name = Crack the Ground
+tags = block, change, cracks, lava
+category = Building Blocks
+order = 231
+size = 96
+seed = block-crack-ground
+description = Splits the land of the map you give it with a web of cracks: lava, chasms, dry riverbeds. The sea, the rivers and the ground between stay as they are.
+
+[properties]
+tile = tile(value=lava) name="Tile" section="Cracks" exposed=true
+plates = int(value=9, span={ min: 1, max: 48, step: 1 }) name="Pieces Across" section="Cracks" hint="How many pieces of ground from one side of the map to the other" exposed=true
+crack_width = float(value=0.12, span={ min: 0.01, max: 0.6, step: 0.01 }) name="Crack Width" section="Cracks" hint="Its share of a piece" exposed=true
+bends = float(value=0.35, span={ min: 0, max: 1, step: 0.05 }) name="Bends" section="Cracks" exposed=true
+cover = float(value=0.75, span={ min: 0, max: 1, step: 0.05 }) name="How Much" section="Cracks" hint="Under 1 leaves some ground whole" exposed=true
+off_shore = int(value=1, span={ min: 0, max: 12, step: 1 }) name="Away From Water" section="Cracks" hint="In tiles" exposed=true
+
+[nodes]
+p_tile = value_tile property=tile at=-260,180
+p_plates = value_int property=plates at=-260,280
+p_width = value_unit property=crack_width at=-260,380
+p_bends = value_unit property=bends at=-260,480
+p_cover = value_unit property=cover at=-260,580
+p_offShore = value_int property=off_shore at=-260,680
+n_map = map_in at=60,180
+n_ground = select_tile(match=liquid, invert=true) at=60,420
+n_inland = shape_shrink at=340,420
+n_web = shatter_tectonic_plates(softness=0) at=60,700
+n_cracks = math_step(edge=0.5) at=340,700
+n_noise = noise_mask(scale=[0.04, 0.08]) at=60,1040
+n_landNoise = math_multiply at=340,1040
+n_even = remap at=620,1040
+n_from = math_invert at=620,1280
+n_at = math_step at=900,1040
+n_some = math_multiply at=620,700
+n_onLand = math_multiply at=900,420
+n_fill = fill_map at=900,180
+n_out = map_output(layerName=Cracks, goBetween=true) at=1180,180
+
+[wires]
+n_map.out.tiles -> n_ground.tiles
+n_ground.mask -> n_inland.in
+p_offShore.value -> n_inland.radius
+p_plates.value -> n_web.cells
+p_width.value -> n_web.crackWidth
+p_bends.value -> n_web.warp
+n_web.cracks -> n_cracks.in
+n_noise.noise -> n_landNoise.a
+n_inland.out -> n_landNoise.b
+n_landNoise.out -> n_even.in
+p_cover.value -> n_from.in
+n_even.out -> n_at.in
+n_from.out -> n_at.edge
+n_cracks.out -> n_some.a
+n_at.out -> n_some.b
+n_some.out -> n_onLand.a
+n_inland.out -> n_onLand.b
+n_map.out -> n_fill.in
+n_onLand.out -> n_fill.mask
+p_tile.value -> n_fill.fill
+n_fill.out -> n_out.map

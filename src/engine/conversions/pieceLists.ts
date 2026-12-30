@@ -9,7 +9,8 @@ import { getSheet, setGame, sheetIds } from '../library/sheets'
 import { maps } from '../maps/store'
 import { outlineEdit } from '@shared/mapLayers'
 import { gameDefs } from '../../modules/game/store'
-import { readBytes, readJson } from '../util/fs'
+import { mapObjectsStore } from '../mapObjects/store'
+import { readBytes, readJson, writeJson } from '../util/fs'
 import { dataRoot } from '../util/paths'
 import { npcs } from '../worlds/npcs'
 import { saves } from '../worlds/saves'
@@ -80,6 +81,8 @@ export function storedPiecePlans(convert: (value: unknown, defType?: DefType) =>
       verify: () => convertDefs(readJson<unknown[]>(file, [])).count === 0
     })
   }
+
+  out.push(...objectLibraryPlans(convert))
 
   // Pieces are in a map's outline (its objects, spawners and triggers), never in its chunks: no chunk is read or written.
   const convertedMaps = new Map<string, MapData>()
@@ -157,6 +160,20 @@ export function storedPiecePlans(convert: (value: unknown, defType?: DefType) =>
     })
   }
   return out
+}
+
+/** The library of saved map objects. */
+function objectLibraryPlans(convert: (value: unknown) => Converted): StoredPlan[] {
+  const name = 'mapObjects.json'
+  const file = path.join(dataRoot, name)
+  if (!fs.existsSync(file)) return []
+  const r = convert(readJson<unknown>(file, []))
+  if (!r.count) return []
+  const write = () => {
+    writeJson(file, r.value)
+    mapObjectsStore.emit('changed')
+  }
+  return [{ label: name, file, world: null, count: r.count, write, verify: () => convert(readJson<unknown>(file, [])).count === 0 }]
 }
 
 /** Every stored Storyboard file (global and each world's), read raw so nothing the current cleaning would drop is lost before converting. */

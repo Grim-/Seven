@@ -1,0 +1,54 @@
+[meta]
+id = count_to_a_goal
+name = "Count to a Goal"
+tags = counter, progress, reward
+category = story
+dmCallable = true
+description = "Ten wolves, five shards, three seals: counts each time it runs, says how far along you are, and rewards the party when the goal is reached."
+order = 51
+
+[properties]
+label = string(value="Wolves slain:") name="What Is Counted" section="Counting" hint="Shown before the number" exposed=true
+goal = float(value=5, span={ min: 1, max: 100, step: 1 }) name="Goal" section="Counting" hint="How many it takes" exposed=true
+step = float(value=1, span={ min: 1, max: 20, step: 1 }) name="Counts As" section="Counting" hint="Added each time; set it per trigger for one worth more" exposed=true
+flag = string(value=wolves_slain) name="Counting Flag" section="Counting" hint="The flag it is counted in; give each count its own" exposed=true
+done = string(value="That was the last of them.") name="Message When Done" section="Reward" hint="Shown when the goal is reached" exposed=true
+xp = dice(value="150") name="XP" section="Reward" hint="For each of the party" exposed=true
+done_signal = signal(value=goal_reached) name="Signal When Done" section="Reward" hint="Heard by every board listening for it" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_label: logic_string "What Is Counted" property=label
+v_goal: logic_float "Goal" property=goal
+v_step: logic_float "Counts As" property=step
+v_flag: logic_string "Counting Flag" property=flag
+v_done: logic_string "Message When Done" property=done
+v_xp: logic_dice "XP" property=xp
+v_signal: logic_signal_ref "Signal When Done" property=done_signal
+count: logic_count_to "Count It"
+of: logic_join_text "So Many of So Many" in:between=" / "
+words: logic_join_text "With Its Name" in:between=" "
+say: piece:world.cue "Say How Far"
+cheer: piece:world.cue "Say It Is Done"
+party: logic_get_party "The Party"
+reward: piece:action.awardXp "Give XP"
+tell: logic_emit_signal "Tell Other Boards"
+
+[edges]
+root.exec -> count.exec
+v_flag.value -> count.key
+v_goal.value -> count.goal
+v_step.value -> count.amount
+count.counting -> say.exec
+count.count -> of.a
+v_goal.value -> of.b
+v_label.value -> words.a
+of.text -> words.b
+words.text -> say.message
+count.reached -> cheer.exec
+v_done.value -> cheer.message
+cheer.next -> reward.exec
+party.entities -> reward.target
+v_xp.value -> reward.amount
+reward.next -> tell.exec
+v_signal.value -> tell.signal

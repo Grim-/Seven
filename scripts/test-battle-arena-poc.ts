@@ -12,24 +12,19 @@ import {
 } from '../src/shared/game/crucibleSpire'
 import { evaluateGraph, MAP_GRAPH_KIND, parseMapRecipeDsl } from '../src/shared/graphTypes'
 import { mapNodeRegistry } from '../src/shared/extensions/mapGen/nodes'
-import '../src/shared/mapGen/materials/stoneFloor'
-import '../src/shared/mapGen/materials/rock'
-import '../src/shared/mapGen/materials/sand'
-import '../src/shared/mapGen/materials/lava'
-import '../src/shared/mapGen/materials/snow'
-import '../src/shared/mapGen/materials/ice'
-import '../src/shared/mapGen/materials/seaWater'
-import '../src/shared/mapGen/nodes/defs/MapRootNode'
-import '../src/shared/mapGen/nodes/defs/NumberValueNode'
-import '../src/shared/mapGen/nodes/defs/FillMapNode'
-import '../src/shared/mapGen/nodes/defs/BlobStampNode'
-import '../src/shared/mapGen/nodes/defs/PlaceStampNode'
-import '../src/shared/mapGen/nodes/defs/MapOutputNode'
+import { registerMapGenMaterial, type MapGenMaterialDef } from '../src/shared/extensions/mapGen/materials'
+for (const name of ['stoneFloor', 'rock', 'sand', 'lava', 'snow', 'ice', 'seaWater']) {
+  registerMapGenMaterial(
+    JSON.parse(fs.readFileSync(path.join(process.cwd(), 'src/shared/mapGen/materials', `${name}.json`), 'utf8')) as MapGenMaterialDef
+  )
+}
 import { mapGraphResult } from '../src/shared/mapGen/nodes/result'
 import { numberValue } from '../src/shared/graphTypes'
 import './support/viteGlob'
 
-// Loaded after the glob hook: Logic Board nodes and ports load their folders.
+// Loaded after the glob hook: map and Logic Board nodes and ports load their folders.
+await import('../src/shared/mapGen')
+await import('../src/shared/game/defs')
 const { evaluateLogicBoard, createMockLogicServices } = await import('../src/shared/game/logicBoards/evaluate')
 const { storyboardToLogicGraphDoc } = await import('../src/shared/game/logicBoards/graphDoc')
 const { parseLogicRecipe } = await import('../src/shared/graphTypes/logicRecipeDsl')
@@ -39,6 +34,7 @@ describe('Battle Arena & Crucible Spire POC', () => {
     const cleaned = cleanBattleRecord({
       id: 'b_1',
       map: 'map_sanctuary',
+      layer: 'ground',
       round: 2,
       activeIndex: 0,
       status: 'active',

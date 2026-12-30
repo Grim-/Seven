@@ -5,6 +5,7 @@ import { notFound } from '@shared/errors'
 import type { EntityRecord } from '@shared/game/core/GameEntity'
 import { placeInPlay } from '@shared/game/crossing/cameFrom'
 import type { GameSave } from '@shared/game/save'
+import { OnLeaveWorld } from '@shared/game/signals/movement/OnLeaveWorld'
 import { toId } from '@shared/ids'
 import type { CreatureDisposition, MapSpot } from '@shared/maps'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
@@ -26,6 +27,14 @@ import { defaultCharacterGameRecord } from './defaultGame'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
 import { WorldError, worlds, type WorldLayer } from './store'
+import { left } from './leaving/bus'
+
+left.on(OnLeaveWorld.id, (news) => {
+  const npc = splitNpcRef(news.payload.who)
+  if (!npc) return
+  const { [npc.id]: _gone, ...rest } = news.save.npcs
+  news.save = { ...news.save, npcs: rest }
+})
 
 export class NpcStore extends EventEmitter {
   fileFor(worldId: string): string {

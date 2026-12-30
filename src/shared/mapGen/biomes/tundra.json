@@ -1,0 +1,25 @@
+{
+  "id": "tundra",
+  "label": "Tundra",
+  "description": "Snowfields, frozen rivers, glacial ice, thawing slush pockets, and windswept crags.",
+  "edge": "sea_water",
+  "code": 3,
+  "order": 30,
+  "rules": [
+    { "id": "sea", "label": "Sea", "material": "sea_water", "when": [{ "band": "sea" }] },
+    { "id": "shallows", "label": "Shallows", "material": "ice", "when": [{ "band": "shallows" }] },
+    { "id": "beach", "label": "Shore", "material": "loam", "when": [{ "band": "beach" }] },
+    { "id": "river", "label": "River", "material": "ice", "when": [{ "field": "water", "gte": 85 }] },
+    { "id": "river_bank", "label": "River bank", "material": "ice", "when": [{ "field": "water", "gte": 65 }] },
+    { "id": "river_edge", "label": "River edge", "material": "snow", "when": [{ "field": "water", "gt": 0 }] },
+    { "id": "summits", "label": "Pale summits", "material": "pale_rock", "when": [{ "field": "height", "gt": 20 }] },
+    { "id": "peaks", "label": "Crags", "material": "rock", "when": [{ "field": "height", "gt": 15 }] },
+    { "id": "foothills", "label": "Frozen ridge", "material": "loam", "when": [{ "field": "height", "gt": 11 }] },
+    { "id": "highlands", "label": "Deep snow", "material": "deep_snow", "when": [{ "field": "height", "gt": 7 }, { "field": "temperature", "lt": 0.35 }] },
+    { "id": "path", "label": "Paths", "material": "loam", "when": [{ "field": "road", "gte": 0.5 }] },
+    { "id": "thaw", "label": "Thaw grass", "material": "dry_grass", "when": [{ "field": "temperature", "gte": 0.65 }] },
+    { "id": "thaw_earth", "label": "Thaw earth", "material": "loam", "when": [{ "field": "temperature", "gte": 0.48 }] },
+    { "id": "slush", "label": "Melting ice", "material": "slush", "when": [{ "field": "height", "gt": 3 }, { "field": "height", "lte": 7 }, { "field": "temperature", "gte": 0.28 }, { "field": "temperature", "lt": 0.42 }] },
+    { "id": "ground", "label": "Ground", "material": "snow", "when": [] }
+  ]
+}

@@ -1,0 +1,69 @@
+[meta]
+id = builtin:block:add-rivers
+name = Add Rivers
+tags = block, change, rivers, water
+category = Building Blocks
+order = 220
+size = 96
+seed = block-add-rivers
+description = Runs rivers through the map you give it, from inland down to the water. Everything else stays as it is.
+
+[properties]
+river_tile = tile(value=fresh_water) name="Water" section="Tiles" exposed=true
+bank_tile = tile(value=mud) name="Banks" section="Tiles" exposed=true
+river_count = vec2(value=[2, 3], span={ min: 0, max: 16, step: 1 }) name="River Count" section="Rivers" hint="Fewest and most" exposed=true
+river_width = vec2(value=[0.5, 1.5], span={ min: 0.5, max: 8, step: 0.5 }) name="River Width" section="Rivers" hint="Low and high, from the middle, in tiles" exposed=true
+bends = float(value=0.45, span={ min: 0, max: 1, step: 0.05 }) name="Bends" section="Rivers" exposed=true
+joining = float(value=0.6, span={ min: 0, max: 1, step: 0.05 }) name="Joining" section="Rivers" hint="Higher runs rivers together sooner" exposed=true
+apart = int(value=9, span={ min: 0, max: 64, step: 1 }) name="Springs Apart" section="Rivers" hint="Least distance between where they start, in tiles" exposed=true
+banks = bool(value=true) name="Lay Banks" section="Rivers" exposed=true
+
+[nodes]
+p_river = value_tile property=river_tile at=-260,180
+p_bank = value_tile property=bank_tile at=-260,280
+p_count = value_vec2 property=river_count at=-260,380
+p_width = value_vec2 property=river_width at=-260,480
+p_bends = value_unit property=bends at=-260,580
+p_joining = value_unit property=joining at=-260,680
+p_apart = value_int property=apart at=-260,780
+p_banks = value_bool property=banks at=-260,880
+n_map = map_in at=60,180
+n_ground = select_tile(match=liquid, invert=true) at=60,700
+n_water = math_invert at=60,960
+n_inland = distance_inward(maxDist=[32, 32]) at=60,420
+n_carve = carve_path at=400,420
+n_flow = math_multiply at=740,420
+n_wide = shape_grow(radius=[1, 1]) at=740,700
+n_onLand = math_multiply at=1040,700
+n_bankAt = math_multiply at=1340,700
+n_banks = fill_map at=1340,180
+n_rivers = fill_map at=1640,180
+n_out = map_output(layerName=Rivers, goBetween=true) at=1940,180
+
+[wires]
+n_map.out -> n_carve.in
+p_count.value -> n_carve.count
+p_width.value -> n_carve.channel
+p_bends.value -> n_carve.wander
+p_joining.value -> n_carve.merge
+p_apart.value -> n_carve.spacing
+n_map.out.tiles -> n_ground.tiles
+n_ground.mask -> n_water.in
+n_ground.mask -> n_inland.in
+n_ground.mask -> n_carve.sources
+n_inland.out -> n_carve.prefer
+n_water.out -> n_carve.sinks
+n_carve.path -> n_flow.a
+n_ground.mask -> n_flow.b
+n_flow.out -> n_wide.in
+n_wide.out -> n_onLand.a
+n_ground.mask -> n_onLand.b
+n_onLand.out -> n_bankAt.a
+p_banks.value -> n_bankAt.b
+n_map.out -> n_banks.in
+n_bankAt.out -> n_banks.mask
+p_bank.value -> n_banks.fill
+n_banks.out -> n_rivers.in
+n_flow.out -> n_rivers.mask
+p_river.value -> n_rivers.fill
+n_rivers.out -> n_out.map

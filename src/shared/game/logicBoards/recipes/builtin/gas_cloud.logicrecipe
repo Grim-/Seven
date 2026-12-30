@@ -1,0 +1,64 @@
+[meta]
+id = gas_cloud
+name = "Gas Cloud"
+tags = gas, poison, area, trap
+category = hazards
+dmCallable = true
+signals = gas_released
+description = "Everyone near rolls to hold their breath. Those who fail are hurt and left with a Buff; those with a tag of your choice don't breathe at all."
+order = 22
+
+[properties]
+radius = float(value=4, span={ min: 0.5, max: 20, step: 0.5 }) name="Radius" section="Cloud" hint="How many tiles around are filled" exposed=true
+effect = vfxPrefab(value=arcane_pulse) name="Effect" section="Cloud" hint="Played where it starts" exposed=true
+immune = string(value=undead) name="Not Those Tagged" section="Cloud" hint="Creatures and characters with this tag are left alone" exposed=true
+check = check(value=con) name="Check" section="Resisting" hint="What each of them rolls" exposed=true
+difficulty = int(value=13, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Resisting" hint="What the roll has to reach" exposed=true
+damage = dice(value="2d4") name="Damage" section="Harm" hint="Rolled for each of them" exposed=true
+damage_type = damageType(value=poison) name="Damage Type" section="Harm" hint="What resistances it is weighed against" exposed=true
+debuff = buff(value=poisoned) name="Debuff" section="Harm" hint="The Buff they are left with" exposed=true
+debuff_rounds = int(value=5, span={ min: 0, max: 50, step: 1 }) name="Debuff Rounds" section="Harm" hint="0: as long as the Buff itself says" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_radius: logic_float "Radius" property=radius
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+v_immune: logic_string "Not Those Tagged" property=immune
+v_check: logic_check_ref "Check" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_damage: logic_dice "Damage" property=damage
+v_type: logic_damage_type "Damage Type" property=damage_type
+v_debuff: logic_buff_ref "Debuff" property=debuff
+v_rounds: logic_int "Debuff Rounds" property=debuff_rounds
+vfx: logic_play_vfx "Gas" in:intensity=1.5
+near: logic_get_entities_radius "Everyone Near"
+breathing: logic_filter_group "Those Who Breathe"
+each: logic_for_each_entity "Each of Them"
+save: logic_skill_check "Hold Your Breath"
+hit: logic_deal_damage "Choke"
+hex: logic_modify_buff "Leave Debuff"
+
+[edges]
+root.exec -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position
+v_effect.value -> vfx.prefab
+vfx.next -> each.exec
+root.activeMap -> near.map
+root.position -> near.center
+v_radius.value -> near.radius
+near.entities -> breathing.list
+v_immune.value -> breathing.tag
+breathing.without -> each.list
+each.loop -> save.exec
+each.item -> save.target
+v_check.value -> save.checkId
+v_dc.value -> save.dc
+save.fail -> hit.exec
+each.item -> hit.target
+v_damage.value -> hit.amount
+v_type.value -> hit.type
+hit.next -> hex.exec
+each.item -> hex.target
+v_debuff.value -> hex.buff
+v_rounds.value -> hex.rounds

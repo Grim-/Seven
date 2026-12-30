@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { MotionConfig, motion } from 'motion/react'
 import { TitleBar } from './components/shell/TitleBar'
 import { Taskbar } from './components/shell/Taskbar'
+import { UnsavedWorkHost } from './components/shell/UnsavedWorkHost'
 import { ScreenSlates } from './components/shell/ScreenSlates'
 import { ThemeStudioHudHost } from './components/themes/hud/ThemeStudioHudHost'
 import { ThemeStage } from './components/shell/ThemeStage'
@@ -116,6 +117,7 @@ export function App() {
       <LockScreen />
       <Toaster />
       <ContextMenuHost />
+      <UnsavedWorkHost />
       <ExportHost />
       <PlayHost />
       <PlayVeil />

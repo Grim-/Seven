@@ -1,0 +1,56 @@
+[meta]
+id = builtin:block:biome-regions
+name = Biome Regions
+tags = block, change, biome
+category = Building Blocks
+order = 226
+size = 96
+seed = block-biome-regions
+description = Splits the land of the map you give it into regions and gives some of them a Biome picked from three. The coastline stays, and so does every region left out.
+
+[properties]
+biome_a = biome(value=desert) name="First Biome" section="Biomes" exposed=true
+biome_b = biome(value=jungle) name="Second Biome" section="Biomes" exposed=true
+biome_c = biome(value=tundra) name="Third Biome" section="Biomes" exposed=true
+amount = float(value=0.7, span={ min: 0, max: 1, step: 0.05 }) name="How Many" section="Regions" hint="The share of regions given a Biome" exposed=true
+region_size = float(value=0.04, span={ min: 0.01, max: 0.2, step: 0.005 }) name="Region Spacing" section="Regions" hint="Smaller makes bigger regions" exposed=true
+borders = float(value=4, span={ min: 0.5, max: 24, step: 0.5 }) name="Rough Borders" section="Regions" hint="How far borders stray, in tiles" exposed=true
+
+[nodes]
+p_a = value_biome property=biome_a at=-260,180
+p_b = value_biome property=biome_b at=-260,280
+p_c = value_biome property=biome_c at=-260,380
+p_amount = value_unit property=amount at=-260,480
+p_size = value_float property=region_size at=-260,580
+p_borders = value_float property=borders at=-260,680
+n_map = map_in at=60,180
+n_ground = select_tile(match=walkable) at=60,420
+n_cells = noise_worley at=60,700
+n_rough = domain_warp at=340,700
+n_share = remap at=620,820
+n_pick = randomize_biome(chance=1) inputs=[b, c] at=900,700
+n_leave = math_invert at=620,960
+n_given = math_step at=900,960
+n_where = math_multiply at=1180,420
+n_fill = fill_map at=1180,180
+n_out = map_output(layerName="Biome Regions", goBetween=true) at=1480,180
+
+[wires]
+p_size.value -> n_cells.scale
+n_cells.cellId -> n_rough.in
+p_borders.value -> n_rough.strength
+n_rough.out -> n_pick.shapes
+n_rough.out -> n_share.in
+p_a.value -> n_pick.a
+p_b.value -> n_pick.b
+p_c.value -> n_pick.c
+p_amount.value -> n_leave.in
+n_share.out -> n_given.in
+n_leave.out -> n_given.edge
+n_map.out.tiles -> n_ground.tiles
+n_ground.mask -> n_where.a
+n_given.out -> n_where.b
+n_map.out -> n_fill.in
+n_where.out -> n_fill.mask
+n_pick.out -> n_fill.fill
+n_fill.out -> n_out.map

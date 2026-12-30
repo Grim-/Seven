@@ -12,6 +12,7 @@ export class FireEvent extends WorldPiece {
   }
   static readonly SENTENCE: string = '{then} the world event {event}'
   static readonly ICON: string = 'Flame'
+  static readonly AIMS: boolean = false
 
   handle(event: ActionEvent): void {
     const p = this.params

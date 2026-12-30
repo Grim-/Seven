@@ -12,6 +12,7 @@ class DiceRollNode extends LogicNodeDef {
   readonly tone = 'cyan' as const
   readonly description = 'Roll a dice expression (e.g. 2d6+3) and output the integer total.'
   readonly order = 222
+  readonly rolls = true
   readonly inputs = [
     dataIn('formula', 'Formula', 'dice', { default: { kind: 'dice', formula: '2d6' }, hint: '2d6+3' })
   ]

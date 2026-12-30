@@ -14,7 +14,10 @@ import { cn } from '../../lib/cn'
 import { useUndoableState } from '../../lib/commandHistory'
 import { useEscapeLayer } from '../../lib/escape'
 import { useExtensions } from '../../lib/useExtensions'
+import { useUnsaved } from '../../lib/useUnsaved'
 import { useViewPlace } from '../../lib/viewPlace'
+import { useOptionalWindowId } from '../../lib/window'
+import { forgetUnsaved } from '../../store/unsaved'
 import { noteFailure } from '../../store/problems'
 import { toast } from '../../store/toasts'
 import { ANY_STATE, RUN_BOARD_KEY, useKeyActions } from '../../store/keybinds'
@@ -39,6 +42,18 @@ function prefabRefOf(node: VfxGraphNode): string | undefined {
   const value = field && def ? nodeParams(def, node.params)[field.id] : undefined
   return typeof value === 'string' && value ? value : undefined
 }
+
+/** Everything of a prefab that is saved but where its nodes stand, to tell whether it was changed. */
+const contentKeyOf = (g: VfxGraph): string =>
+  graphEvalKey(g, {
+    name: g.name,
+    description: g.description ?? '',
+    tags: g.tags ?? [],
+    category: g.category ?? 'spell',
+    space: g.space ?? 'world',
+    warmupMs: g.warmupMs ?? 0,
+    atmosphere: Boolean(g.atmosphere)
+  })
 
 const newGraph = (name: string): VfxGraph => vfxGraphOf(createDefaultVfxPrefab({ name }))
 
@@ -100,7 +115,7 @@ export function VfxStudioView({
   const [problemsSlateOpen, setProblemsSlateOpen] = useState(false)
   const [recipesSlateOpen, setRecipesSlateOpen] = useState(false)
   const [previewMode, setPreviewMode] = useState<'selected' | 'output'>('output')
-  const [liveEval, setLiveEval] = useState(true)
+  const [liveEval, setLiveEval] = useViewPlace('vfxStudio.live', true)
   const [stale, setStale] = useState(false)
   const [runTrigger, setRunTrigger] = useState(0)
   const [layoutKey, setLayoutKey] = useState(1)
@@ -109,7 +124,7 @@ export function VfxStudioView({
     {}
   )
 
-  const [testMode, setTestMode] = useState<'stationary' | 'throw'>('throw')
+  const [testMode, setTestMode] = useViewPlace<'stationary' | 'throw'>('vfxStudio.testMode', 'throw')
   const [dragLine, setDragLine] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const [stats, setStats] = useState<VfxEngineStats & { fps: number }>({
     activeParticles: 0,
@@ -126,10 +141,34 @@ export function VfxStudioView({
     ensureVfxPrefabStoreLoaded()
   }, [])
 
+  /** The prefab as opened or last saved; null when what is open was never saved and is worth asking about. */
+  const [baseline, setBaseline] = useState<string | null>(() => contentKeyOf(graph))
+  const contentKey = useMemo(() => contentKeyOf(graph), [graph])
+  const ownWindow = useOptionalWindowId()
+  const view = useApp((s) => s.view)
+  const { leave } = useUnsaved({
+    name: graph.name || 'Effect',
+    where: ownWindow ?? view,
+    unsaved: !showingHome && contentKey !== baseline,
+    partOf: [{ kind: 'vfx', id: openId }],
+    save: () =>
+      handleSave().then(
+        () => true,
+        (err) => {
+          failed('Could not save the VFX graph')(err)
+          return false
+        }
+      ),
+    discard: () => setBaseline(contentKey)
+  })
+  useEscapeLayer(Boolean(onClose), () => onClose && leave(onClose))
+
+  /** Opens a graph in place of the one there. `unsaved` when it carries work that is saved nowhere yet. */
   const openGraph = useCallback(
-    (next: VfxGraph, autoLayout = true) => {
+    (next: VfxGraph, autoLayout = true, unsaved = false) => {
       hostRef.current?.clear()
       setGraph(structuredClone(next), `Open ${next.name}`)
+      setBaseline(unsaved ? null : contentKeyOf(next))
       setOpenId(next.id)
       setSelectedNodeId(PREFAB_NODE_ID)
       if (autoLayout) setLayoutKey((k) => k + 1)
@@ -149,8 +188,8 @@ export function VfxStudioView({
     if (!found) return
     setWantedId(null)
     setShowingHome(false)
-    if (graph.id !== wantedId) openGraph(found)
-  }, [wantedId, graphs, graph.id, openGraph])
+    if (graph.id !== wantedId) leave(() => openGraph(found))
+  }, [wantedId, graphs, graph.id, openGraph, leave])
 
   // The graph's run (each node's outputs and problems) and the prefab it gives, only when evaluation inputs change.
   const cacheRef = useRef<GraphRunCache>(new Map())
@@ -317,16 +356,17 @@ export function VfxStudioView({
     [playPreview]
   )
 
-  const handleNew = () => openGraph(newGraph(`Custom VFX ${graphs.length + 1}`))
+  const handleNew = () => leave(() => openGraph(newGraph(`Custom VFX ${graphs.length + 1}`)))
 
   /** A new prefab from a recipe (or open a saved prefab) with clean auto-layout. */
-  const handlePickGalleryItem = (item: VfxGalleryItem) => {
-    if (!item.builtin) {
-      openGraph(item.graph, false)
-      return
-    }
-    openGraph({ ...item.graph, id: `vfx_${Date.now().toString(36)}`, builtin: undefined, updatedAt: Date.now() }, true)
-  }
+  const handlePickGalleryItem = (item: VfxGalleryItem) =>
+    leave(() => {
+      if (!item.builtin) {
+        openGraph(item.graph, false)
+        return
+      }
+      openGraph({ ...item.graph, id: `vfx_${Date.now().toString(36)}`, builtin: undefined, updatedAt: Date.now() }, true)
+    })
 
   const handleCopyGalleryRecipe = async (item: VfxGalleryItem) => {
     try {
@@ -353,7 +393,7 @@ export function VfxStudioView({
   }
 
   const handleDuplicate = () =>
-    openGraph({ ...structuredClone(graph), id: `vfx_${Date.now().toString(36)}`, name: `${graph.name} Copy`, builtin: undefined, updatedAt: Date.now() })
+    openGraph({ ...structuredClone(graph), id: `vfx_${Date.now().toString(36)}`, name: `${graph.name} Copy`, builtin: undefined, updatedAt: Date.now() }, true, true)
 
   const savedActive = useMemo(() => graphs.find((g) => !g.builtin && g.id === openId) ?? null, [graphs, openId])
   const builtinActive = useMemo(() => recipes.find((r) => r.id === openId) ?? null, [recipes, openId])
@@ -361,6 +401,7 @@ export function VfxStudioView({
   const saveCurrent = async () => {
     const saved = await saveGraph({ ...graph, builtin: undefined }, savedActive ? savedActive.id : null)
     setGraph(structuredClone(saved), 'Save prefab')
+    setBaseline(contentKeyOf(saved))
     setOpenId(saved.id)
     return saved
   }
@@ -459,14 +500,16 @@ export function VfxStudioView({
     <div className="flex h-full w-full flex-col overflow-hidden bg-bg">
       <StudioHeader
         className="border-line/50"
-        onBack={() => {
-          if (onClose) {
-            onClose()
-          } else {
-            hostRef.current?.clear()
-            setShowingHome(true)
-          }
-        }}
+        onBack={() =>
+          leave(() => {
+            if (onClose) {
+              onClose()
+            } else {
+              hostRef.current?.clear()
+              setShowingHome(true)
+            }
+          })
+        }
         backLabel={onClose ? 'Back' : 'Effects'}
         lead={
           <>
@@ -518,6 +561,7 @@ export function VfxStudioView({
             ? () =>
                 confirmDelete(`Delete "${savedActive.name}"?`, 'This saved VFX prefab will be removed from your vault.', async () => {
                   await removeGraph(savedActive.id)
+                  forgetUnsaved('vfx', savedActive.id)
                   toast.info('VFX Prefab Deleted')
                 })
             : undefined
@@ -532,7 +576,7 @@ export function VfxStudioView({
               size="sm"
               variant={liveEval ? 'secondary' : 'ghost'}
               icon={liveEval ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-              onClick={() => setLiveEval((v) => !v)}
+              onClick={() => setLiveEval(!liveEval)}
               title={liveEval ? 'Live auto-evaluation ON — click to pause (manual Run)' : 'Live auto-evaluation PAUSED — click to resume'}
             >
               {liveEval ? 'Live' : 'Paused'}
@@ -596,7 +640,7 @@ export function VfxStudioView({
           onNodeDoubleClick={(item) => {
             const ref = prefabRefOf(item.data)
             const target = ref ? graphs.find((g) => g.id === ref) : undefined
-            if (target) openGraph(target)
+            if (target) leave(() => openGraph(target))
             else setInspectorSlateOpen(true)
           }}
           renderNodeHeaderExtra={(item) =>
@@ -942,8 +986,6 @@ export function VfxStudioHost() {
     prevViewRef.current = view
   }, [view, session])
 
-  useEscapeLayer(Boolean(session), closeVfxStudio)
-
   if (!session) return null
   return (
     <div className="absolute inset-0 z-[60] flex flex-col overflow-hidden bg-bg">
@@ -968,7 +1010,6 @@ export function VfxStudioOverlay({
   onSelectSaved?: (prefabId: string) => void
   onClose: () => void
 }) {
-  useEscapeLayer(open, onClose)
   if (!open) return null
   const host = typeof document !== 'undefined' ? document.getElementById('seven-main-workspace') : null
   if (!host) return null

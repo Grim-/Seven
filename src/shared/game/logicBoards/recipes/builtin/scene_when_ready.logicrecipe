@@ -1,0 +1,38 @@
+[meta]
+id = scene_when_ready
+name = "Scene When Ready"
+tags = story, storyboard, flag, gate
+category = story
+dmCallable = true
+description = "Plays a Storyboard once the story has got far enough, and only once. Until then it says why not, and it sets the flag the next scene waits for."
+order = 53
+
+[properties]
+scene = storyboardRef name="Storyboard" section="Scene" hint="Pick the scene to play" exposed=true
+needs = string(value=met_the_stranger) name="Waits for Flag" section="When" hint="Played once this flag is on" exposed=true
+not_yet = string(value="Nothing here for you. Not yet.") name="Message Until Then" section="When" hint="Shown while the flag is off" exposed=true
+sets = string(value=scene_seen) name="Sets Flag" section="After" hint="Turned on once it has played; it won't play again. Give each scene its own" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_scene: logic_storyboard_ref "Storyboard" property=scene
+v_needs: logic_string "Waits for Flag" property=needs
+v_not_yet: logic_string "Message Until Then" property=not_yet
+v_sets: logic_string "Sets Flag" property=sets
+seen: logic_get_flag "Seen Already?"
+ready: logic_get_flag "Far Enough?"
+wait: piece:world.cue "Not Yet"
+mark: logic_set_flag "It Has Played"
+play: logic_invoke_storyboard "Play the Scene"
+
+[edges]
+root.exec -> seen.exec
+v_sets.value -> seen.key
+seen.off -> ready.exec
+v_needs.value -> ready.key
+ready.off -> wait.exec
+v_not_yet.value -> wait.message
+ready.on -> mark.exec
+v_sets.value -> mark.key
+mark.next -> play.exec
+v_scene.value -> play.storyboard

@@ -18,7 +18,7 @@ export class TrimMapTool extends MapTool<TrimOptions> {
   readonly shortcut = undefined
   readonly order = 74
   // Its own Slate: what a dragged box would take, and Apply, stay in view while the canvas is used.
-  readonly optionsSlate: ToolSlate = { tag: 'TRIM', storage: 'map-trim', width: 300, corner: 'top-right' }
+  readonly optionsSlate: ToolSlate = { tag: 'TRIM', storage: 'active-tool', width: 320, corner: 'top-right' }
 
   defaultOptions(): TrimOptions {
     return { proposal: null }

@@ -50,14 +50,16 @@ export function GraphPropertiesPanel({
     setOpen((prev) => new Set([...prev, id]))
   }
   return (
-    <div className="flex flex-col">
-      <div className="flex items-center gap-2 border-b border-line/50 px-2 py-1">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b border-line/50 px-2 py-1">
         <span className="flex-1 font-ui text-[10.5px] text-faint">{list.length ? 'Drag one onto the canvas to use it' : 'None yet: add one, or right-click a value node'}</span>
         <PictureGridButton title="Add a property" icon={<Plus className="h-4 w-4" />} choices={types} value={null} onChange={add} />
       </div>
-      {list.map((p, i) => (
-        <GraphPropertyRow key={p.id} property={p} types={types} open={open.has(p.id)} actions={actionsOf(p, i)} onToggle={() => toggle(p.id)} onPatch={(change) => patch(p.id, change)} />
-      ))}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {list.map((p, i) => (
+          <GraphPropertyRow key={p.id} property={p} types={types} open={open.has(p.id)} actions={actionsOf(p, i)} onToggle={() => toggle(p.id)} onPatch={(change) => patch(p.id, change)} />
+        ))}
+      </div>
     </div>
   )
 }

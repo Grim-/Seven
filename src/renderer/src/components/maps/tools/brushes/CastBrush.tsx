@@ -55,11 +55,25 @@ export class CastBrush extends MapBrush<AtlasToolContext, CastBrushOptions> {
     return { brush: m ? { source: 'bestiary', id: m.id, name: m.name, count: opts.count, faction: null, disposition: 'hostile' } : null }
   }
 
+  has(ctx: AtlasToolContext, value: string): boolean {
+    return ctx.templateNpcs.some((n) => valueOf('world-npc', n.id) === value) || ctx.monsters.some((m) => valueOf('bestiary', m.id) === value)
+  }
+
+  /** Whoever it holds goes by the name and portrait they have now, also when remembered from before they changed. */
+  override fitted(ctx: AtlasToolContext, opts: CastBrushOptions): Partial<CastBrushOptions> | null {
+    const gone = super.fitted(ctx, opts)
+    const brush = opts.brush
+    if (gone || !brush) return gone
+    const npc = ctx.templateNpcs.find((n) => valueOf('world-npc', n.id) === valueOf(brush.source, brush.id))
+    if (!npc || (brush.name === showName(npc.title) && (brush.image ?? null) === (npc.image ?? null))) return null
+    return { brush: { ...brush, name: showName(npc.title), image: npc.image } }
+  }
+
   settings({ opts, setOpts }: ToolProps<AtlasToolContext, CastBrushOptions>) {
     return (
       <>
         <CountStepper value={opts.count} min={1} max={12} small onChange={(count) => setOpts({ count, ...(opts.brush ? { brush: { ...opts.brush, count } } : {}) })} />
-        <Segmented value={opts.disposition} onChange={(disposition) => setOpts({ disposition })} options={DISPOSITION_OPTS} />
+        <Segmented value={opts.disposition} onChange={(disposition) => setOpts({ disposition, ...(opts.brush ? { brush: { ...opts.brush, disposition } } : {}) })} options={DISPOSITION_OPTS} />
       </>
     )
   }

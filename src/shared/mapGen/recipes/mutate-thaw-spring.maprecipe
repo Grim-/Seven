@@ -12,16 +12,52 @@ description = Warms the map's temperature and boosts rainfall so snow and ice me
 warmth = float(value=0.45, span={ min: 0, max: 1, step: 0.01 }) name="Warmth" section="Climate" exposed=true
 rainfall = float(value=0.25, span={ min: 0, max: 1, step: 0.01 }) name="Rainfall" section="Climate" exposed=true
 
+melt_ice = bool(value=true) name="Melt Ice and Snow" section="Melt" hint="Ice and snow laid as tiles, which no warmth would change" exposed=true
+water_tile = tile(value=fresh_water) name="Ice Becomes" section="Melt" exposed=true
+ground_tile = tile(value=grass) name="Snow Becomes" section="Melt" exposed=true
+repaint = bool(value=false) name="Repaint as One Biome" section="Repaint" hint="Off, every place keeps its own Biome" exposed=true
+biome = biome(value=temperate) name="Biome" section="Repaint" hint="Used when Repaint is on" exposed=true
+
 [nodes]
+n_warm = value_unit property=warmth at=-260,180
+n_rain = value_unit property=rainfall at=-260,280
+p_melt = value_bool property=melt_ice at=-260,380
+p_water = value_tile property=water_tile at=-260,480
+p_ground = value_tile property=ground_tile at=-260,580
+p_repaint = value_bool property=repaint at=-260,680
+p_biome = value_biome property=biome at=-260,780
 n_map = map_in at=60,180
-n_warm = value_unit property=warmth at=60,380
-n_rain = value_unit property=rainfall at=60,520
-n_add_t = math_add at=380,340
-n_add_m = math_add at=380,500
-n_fill = fill_map(fill=temperate, invert=false) at=720,180
-n_out = map_output(layerName="Spring Thaw", goBetween=true) at=1040,180
+n_add_t = math_add at=380,420
+n_add_m = math_add at=380,700
+n_fill = fill_map at=720,180
+n_iceTile = value_tile(value=ice) at=720,700
+n_snowTile = value_tile(value=snow) at=720,860
+n_ice = select_tile at=1040,560
+n_snow = select_tile at=1040,860
+n_iceMelt = math_multiply at=1340,560
+n_snowMelt = math_multiply at=1340,860
+n_thawed = fill_map at=1340,180
+n_bared = fill_map at=1640,180
+n_out = map_output(layerName="Spring Thaw", goBetween=true) at=1940,180
 
 [wires]
+p_biome.value -> n_fill.fill
+p_repaint.value -> n_fill.mask
+n_fill.out -> n_ice.tiles
+n_iceTile.value -> n_ice.tile
+n_fill.out -> n_snow.tiles
+n_snowTile.value -> n_snow.tile
+n_ice.mask -> n_iceMelt.a
+p_melt.value -> n_iceMelt.b
+n_snow.mask -> n_snowMelt.a
+p_melt.value -> n_snowMelt.b
+n_fill.out -> n_thawed.in
+n_iceMelt.out -> n_thawed.mask
+p_water.value -> n_thawed.fill
+n_thawed.out -> n_bared.in
+n_snowMelt.out -> n_bared.mask
+p_ground.value -> n_bared.fill
+n_bared.out -> n_out.map
 n_map.out -> n_fill.in
 n_map.out.temperature -> n_add_t.a
 n_warm.value -> n_add_t.b
@@ -29,4 +65,3 @@ n_add_t.out -> n_fill.in.temperature
 n_map.out.moisture -> n_add_m.a
 n_rain.value -> n_add_m.b
 n_add_m.out -> n_fill.in.moisture
-n_fill.out -> n_out.map

@@ -35,6 +35,8 @@ export interface TriggerDef {
   conditions: ConditionDef[]
   targets: TriggerTarget[]
   interactionPoints?: ComponentDef[]
+  /** The map object carrying it (a Trigger Zone piece); left out for a trigger drawn on the map. */
+  object?: string
 }
 
 const obj = (v: unknown): Record<string, unknown> =>

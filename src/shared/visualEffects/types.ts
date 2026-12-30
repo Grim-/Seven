@@ -82,6 +82,11 @@ function cleanParams(raw: unknown): Record<string, number> | undefined {
   return n ? out : undefined
 }
 
+/** Both lists as one: an effect in `over` takes the place of the same one in `base`. */
+export function mergedEffects(base: readonly VisualEffectInstance[], over: readonly VisualEffectInstance[]): VisualEffectInstance[] {
+  return [...new Map([...base, ...over].map((e) => [e.id, e])).values()]
+}
+
 export function cleanVisualEffects(raw: unknown): VisualEffectInstance[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set<string>()

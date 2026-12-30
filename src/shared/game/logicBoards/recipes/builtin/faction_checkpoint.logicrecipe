@@ -1,0 +1,64 @@
+[meta]
+id = faction_checkpoint
+name = "Faction Checkpoint"
+tags = faction, gate, guards, toll
+category = people
+dmCallable = true
+description = "A gate that treats you as its Faction feels about you: friends walk through, enemies meet the guards, and everyone else pays the toll or shows a pass."
+order = 60
+
+[properties]
+faction = faction name="Faction" section="Who" hint="Pick who holds it; it needs its Power set" exposed=true
+guard = creature name="Guard" section="Who" hint="Pick who attacks when they are hostile" exposed=true
+guards = int(value=3, span={ min: 1, max: 12, step: 1 }) name="How Many Guards" section="Who" hint="How many attack" exposed=true
+toll = int(value=10, span={ min: 0, max: 1000, step: 5 }) name="Toll" section="Strangers" hint="Gold a stranger pays; 0 is none" exposed=true
+pass_item = item name="Pass" section="Strangers" hint="An Item a stranger hands over as well; empty: the toll is enough" exposed=true
+refused = string(value="Halt. Nobody passes without paying.") name="Message When Refused" section="Strangers" hint="Shown to a stranger who can't" exposed=true
+welcome = string(value="Go on through.") name="Welcome" section="Messages" hint="Shown to whoever may pass" exposed=true
+threat = string(value="You've got some nerve showing your face here!") name="Threat" section="Messages" hint="Shown to an enemy" exposed=true
+open_signal = signal(value=gate_open) name="Signal When Let Through" section="After" hint="Heard by every board listening for it, such as Secret Door" exposed=true
+
+[nodes]
+root: logic_root "On Approach"
+v_faction: logic_faction_ref "Faction" property=faction
+v_guard: logic_creature_ref "Guard" property=guard
+v_guards: logic_int "How Many Guards" property=guards
+v_toll: logic_int "Toll" property=toll
+v_pass: logic_item_ref "Pass" property=pass_item
+v_refused: logic_string "Message When Refused" property=refused
+v_welcome: logic_string "Welcome" property=welcome
+v_threat: logic_string "Threat" property=threat
+v_signal: logic_signal_ref "Signal When Let Through" property=open_signal
+info: logic_get_faction "How They Feel"
+feel: logic_switch "Friend or Enemy?" in:a=allied in:b=friendly in:c=hostile $inputs="[\"c\"]"
+pay: logic_pay "Pay the Toll"
+halt: piece:world.cue "Refused"
+greet: piece:world.cue "Let Through"
+open: logic_emit_signal "Open the Gate"
+shout: piece:world.cue "Threaten"
+spawn: logic_spawn_entity "Guards Attack"
+
+[edges]
+root.exec -> feel.exec
+v_faction.value -> info.faction
+info.stance -> feel.value
+feel.path:a -> greet.exec
+feel.path:b -> greet.exec
+feel.path:c -> shout.exec
+feel.other -> pay.exec
+root.triggerer -> pay.target
+v_toll.value -> pay.gold
+v_pass.value -> pay.item
+pay.paid -> greet.exec
+pay.short -> halt.exec
+v_refused.value -> halt.message
+v_welcome.value -> greet.message
+greet.next -> open.exec
+v_signal.value -> open.signal
+v_threat.value -> shout.message
+shout.next -> spawn.exec
+root.activeMap -> spawn.targetMap
+root.position -> spawn.position
+v_guard.value -> spawn.creature
+v_guards.value -> spawn.count
+v_faction.value -> spawn.faction

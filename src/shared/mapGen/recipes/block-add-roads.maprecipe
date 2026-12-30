@@ -1,0 +1,72 @@
+[meta]
+id = builtin:block:add-roads
+name = Add Roads
+tags = block, change, road, path
+category = Building Blocks
+order = 221
+size = 96
+seed = block-add-roads
+description = Joins places scattered over the map you give it with roads, and lays a crossing where a road meets water. Everything else stays as it is.
+
+[properties]
+road_tile = tile(value=gravel) name="Road" section="Tiles" exposed=true
+crossing_tile = tile(value=stone_floor) name="Crossings" section="Tiles" hint="Laid where a road crosses water" exposed=true
+places = float(value=0.05, span={ min: 0.02, max: 0.15, step: 0.005 }) name="How Many Places" section="Roads" hint="Higher scatters more places to join" exposed=true
+road_width = vec2(value=[0.5, 1], span={ min: 0.5, max: 8, step: 0.5 }) name="Road Width" section="Roads" hint="Low and high, from the middle, in tiles" exposed=true
+bends = float(value=0.15, span={ min: 0, max: 1, step: 0.05 }) name="Bends" section="Roads" exposed=true
+joining = float(value=0.8, span={ min: 0, max: 1, step: 0.05 }) name="Shared Roads" section="Roads" hint="Higher joins roads together sooner" exposed=true
+avoid_water = float(value=8, span={ min: 0, max: 40, step: 1 }) name="Avoid Water" section="Roads" hint="Higher goes further round before crossing" exposed=true
+
+[nodes]
+p_road = value_tile property=road_tile at=-260,180
+p_crossing = value_tile property=crossing_tile at=-260,280
+p_places = value_float property=places at=-260,380
+p_width = value_vec2 property=road_width at=-260,480
+p_bends = value_unit property=bends at=-260,580
+p_joining = value_unit property=joining at=-260,680
+p_avoid = value_float property=avoid_water at=-260,780
+n_map = map_in at=60,180
+n_water = select_tile(match=liquid) at=60,700
+n_ground = math_invert at=340,700
+n_cost = math_multiply at=340,940
+n_cells = noise_worley at=60,1180
+n_awayFrom = math_step(edge=0.12) at=340,1180
+n_near = math_invert at=620,1180
+n_spots = math_multiply at=620,940
+n_named = math_multiply at=900,940
+n_carve = carve_path(uphill=0, costWeight=6, variation=0, bank=1) at=1180,420
+n_onLand = math_multiply at=1480,420
+n_over = math_multiply at=1480,700
+n_roads = fill_map at=1780,180
+n_cross = fill_map at=2080,180
+n_out = map_output(layerName=Roads, goBetween=true) at=2380,180
+
+[wires]
+n_map.out.tiles -> n_water.tiles
+n_water.mask -> n_ground.in
+n_water.mask -> n_cost.a
+p_avoid.value -> n_cost.b
+p_places.value -> n_cells.scale
+n_cells.f1 -> n_awayFrom.in
+n_awayFrom.out -> n_near.in
+n_near.out -> n_spots.a
+n_ground.out -> n_spots.b
+n_spots.out -> n_named.a
+n_cells.cellId -> n_named.b
+n_map.out -> n_carve.in
+n_cost.out -> n_carve.cost
+n_named.out -> n_carve.points
+p_width.value -> n_carve.channel
+p_bends.value -> n_carve.wander
+p_joining.value -> n_carve.merge
+n_carve.path -> n_onLand.a
+n_ground.out -> n_onLand.b
+n_carve.path -> n_over.a
+n_water.mask -> n_over.b
+n_map.out -> n_roads.in
+n_onLand.out -> n_roads.mask
+p_road.value -> n_roads.fill
+n_roads.out -> n_cross.in
+n_over.out -> n_cross.mask
+p_crossing.value -> n_cross.fill
+n_cross.out -> n_out.map

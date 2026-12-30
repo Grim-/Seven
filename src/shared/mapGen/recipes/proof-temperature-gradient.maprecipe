@@ -1,24 +1,36 @@
 [meta]
 id = builtin:proof:temperature-gradient
-name = Temperature Ã— Gradient
+name = Temperature × Gradient
 category = Proof
 tags = demo, temperature, frost
 order = 103
 size = 80
 seed = temperature-gradient-7
-description = The mapâ€™s own Temperature, multiplied by a top-to-bottom gradient and lowered a little, is written back. The cold north freezes: snow on the ground, ice on rivers and shallows. The south keeps its grass.
+description = The map’s own Temperature, multiplied by a top-to-bottom gradient and lowered a little, is written back. The cold north freezes: snow on the ground, ice on rivers and shallows. The south keeps its grass.
+
+[properties]
+biome = biome(value=temperate) name="Biome" section="World" exposed=true
+cold = float(value=0.35, span={ min: 0, max: 1, step: 0.01 }) name="Cold" section="Climate" hint="How much colder everywhere gets" exposed=true
+direction = int(value=90, span={ min: 0, max: 360, step: 5 }) name="Warm Side" section="Climate" hint="In degrees: 0 right, 90 bottom, 180 left, 270 top" exposed=true
+sharpness = float(value=1, span={ min: 0.1, max: 4, step: 0.05 }) name="Cold Reach" section="Climate" hint="Higher spreads the cold further" exposed=true
 
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_direction = value_int property=direction at=-260,280
+p_sharpness = value_float property=sharpness at=-260,380
 n_root = root(size=[80, 80]) at=60,180
-n_land = shaper_stamped(biome=temperate) at=340,180
+n_land = shaper_stamped at=340,180
 n_climate = climate at=640,180
-n_grad = gradient_linear(angle=90) at=640,520
+n_grad = gradient_linear at=640,520
 n_mul = math_multiply at=940,400
-n_cool = value_float(value=0.35) at=940,640
+n_cool = value_float property=cold at=940,640
 n_sub = math_subtract at=1240,400
-n_out = map_output(layerName="Temperature Ã— Gradient") at=1540,180
+n_out = map_output(layerName="Temperature × Gradient") at=1540,180
 
 [wires]
+p_biome.value -> n_land.biome
+p_direction.value -> n_grad.angle
+p_sharpness.value -> n_grad.power
 n_root.out -> n_land.in
 n_land.terrain -> n_climate.in
 n_climate.out.temperature -> n_mul.a

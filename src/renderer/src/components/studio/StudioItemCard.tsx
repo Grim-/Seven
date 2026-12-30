@@ -2,6 +2,7 @@ import { useState, type MouseEvent } from 'react'
 import { Check, MoreHorizontal } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { InlineEdit, openMenu, usableItems, type MenuItem } from '../ui'
+import { PropertyList } from './PropertyList'
 import { StudioPreview } from './StudioPreview'
 import { TagEditButton } from './TagEditButton'
 import { TagChips } from './TagChips'
@@ -13,6 +14,7 @@ const ICON_BUTTON =
 /** A saved studio item: thumbnail, click-to-rename name, facts, tags (edited in place), quick buttons and the full menu. */
 export function StudioItemCard({
   item,
+  nameOf,
   menu,
   quick = [],
   tagSuggestions,
@@ -29,6 +31,8 @@ export function StudioItemCard({
   onMenu
 }: {
   item: StudioItem
+  /** Names what its properties start as (`usePropertyNames`). */
+  nameOf?: (id: string) => string | undefined
   menu: MenuItem[]
   selected: boolean
   /** Something on the page is selected: the check shows on every card. */
@@ -140,6 +144,7 @@ export function StudioItemCard({
         </div>
         {item.facts && <div className="flex flex-wrap items-center gap-1.5 font-data text-[9.5px] text-faint">{item.facts}</div>}
         {item.description && <p className="line-clamp-2 text-[11px] leading-snug text-dim">{item.description}</p>}
+        <PropertyList properties={item.properties} nameOf={nameOf} />
         <TagChips tags={item.tags} onPick={onTag} className="mt-auto" />
       </div>
     </div>

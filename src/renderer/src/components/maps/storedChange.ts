@@ -1,31 +1,51 @@
+import { picturesIn } from '@shared/mapGen/pictures'
+import type { MapGraph } from '@shared/mapGraphs'
 import type { AppliedChange, GraphApply } from '@shared/mapGen/graphApply'
 import type { MapRef } from '@shared/mapGen/mapRef'
-import { HeldMap } from '@shared/mapLayers'
+import { readImage } from '../../lib/assetSource'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
+import { useData } from '../../store/data'
 import { noteFailure } from '../../store/problems'
-import { windowWork } from '../../store/work'
 import type { EditorCommand } from '../../lib/commandHistory'
-
-type Chunks = Record<string, Record<string, unknown>>
 
 /** Where a studio's stored changes go, and how it follows them. */
 export interface StoredChangeHost {
   target: MapRef
-  /** The map's chunks as stored now. */
-  chunks(want: Record<string, string[]>): Promise<Chunks>
   /** The stored map changed (a change made, taken back or put on again): the studio holds it as stored now. */
   settled(change: AppliedChange): void
 }
 
-/** What is left to read of `want` once `got` has some of it. */
-function missing(want: Record<string, string[]>, got: Chunks): Record<string, string[]> {
-  const rest: Record<string, string[]> = {}
-  for (const [layer, keys] of Object.entries(want)) {
-    const left = keys.filter((key) => !(key in (got[layer] ?? {})))
-    if (left.length) rest[layer] = left
+/**
+ * Converts any non-PNG picture assets referenced by `graph` into base64 PNGs via the window's canvas decoder
+ * so the engine can evaluate `Image` nodes on JPEG/WebP/GIF/AVIF/SVG pictures too. Standard PNGs are read
+ * directly off disk in the engine with zero IPC overhead.
+ */
+async function suppliedPicturesFor(graph: MapGraph): Promise<Record<string, string> | undefined> {
+  const ids = picturesIn(graph)
+  if (!ids.length) return undefined
+  const assets = useData.getState().assetById
+  const out: Record<string, string> = {}
+  for (const id of ids) {
+    const meta = assets.get(id)
+    if (meta?.mime === 'image/png') continue
+    const bitmap = await readImage(id)
+    if (!bitmap) continue
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const g = canvas.getContext('2d')
+    if (!g) {
+      canvas.width = canvas.height = 0
+      continue
+    }
+    g.drawImage(bitmap, 0, 0)
+    const dataUrl = canvas.toDataURL('image/png')
+    canvas.width = canvas.height = 0
+    const comma = dataUrl.indexOf(',')
+    if (comma >= 0) out[id] = dataUrl.slice(comma + 1)
   }
-  return rest
+  return Object.keys(out).length ? out : undefined
 }
 
 /**
@@ -43,29 +63,14 @@ export class StoredChange {
 
   /** Applies a graph to the host's stored map. */
   static async apply(host: StoredChangeHost, apply: Omit<GraphApply, 'target'>): Promise<StoredChange> {
-    const change = await engine('maps.applyGraph', { ...apply, target: host.target })
+    const pictures = apply.pictures ?? (await suppliedPicturesFor(apply.graph))
+    const change = await engine('maps.applyGraph', { ...apply, ...(pictures ? { pictures } : {}), target: host.target })
     host.settled(change)
     return new StoredChange(host, change)
   }
 
   get cells() {
     return this.change.cells
-  }
-
-  /**
-   * The map as it was before the change, read a chunk at a time: the chunks the change replaced from its record, the
-   * rest as stored now.
-   */
-  before(): HeldMap {
-    const { undo, before } = this.change
-    return new HeldMap(before.map, before.layers, async (want) => {
-      const kept = await engine('maps.changedChunks', { id: undo, want })
-      const rest = missing(want, kept)
-      const now = Object.keys(rest).length ? await this.host.chunks(rest) : {}
-      const out: Chunks = {}
-      for (const layer of Object.keys(want)) out[layer] = { ...now[layer], ...kept[layer] }
-      return out
-    }, null, windowWork)
   }
 
   /** Takes the change back, or puts it on again once taken back. */

@@ -108,7 +108,7 @@ export function TypeRoleSpecimen({
   const tracking = style.tracking ?? base.tracking ?? 0
 
   const editor = (
-    <div className="flex w-80 max-w-[90vw] flex-col gap-2.5 p-3">
+    <div className={cn('flex flex-col gap-2.5 p-3', mode === 'expand' ? 'w-full' : 'w-80 max-w-[90vw]')}>
       <div className="flex items-center justify-between gap-2 border-b border-line/30 pb-1.5">
         <span className={`type-${role} min-w-0 truncate text-ink`}>{label}</span>
         {changed && (
@@ -139,7 +139,8 @@ export function TypeRoleSpecimen({
 
       <div className="grid grid-cols-3 gap-1.5">
         <ScrubNumber
-          label="Size"
+          label="Sz"
+          title="Font size"
           unit="px"
           value={size}
           min={TYPE_BOUNDS.size.min}
@@ -150,6 +151,7 @@ export function TypeRoleSpecimen({
         />
         <ScrubNumber
           label="Wt"
+          title="Font weight"
           value={weight}
           min={TYPE_BOUNDS.weight.min}
           max={TYPE_BOUNDS.weight.max}
@@ -159,6 +161,7 @@ export function TypeRoleSpecimen({
         />
         <ScrubNumber
           label="Trk"
+          title="Letter tracking"
           unit="em"
           value={tracking}
           min={TYPE_BOUNDS.tracking.min}

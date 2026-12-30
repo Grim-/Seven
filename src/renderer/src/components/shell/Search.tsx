@@ -248,6 +248,7 @@ function DesktopSearch() {
       state: ANY_STATE,
       inFields: true,
       run: () => {
+        if (viewTarget?.focus) return viewTarget.focus()
         input.current?.focus()
         input.current?.select()
         setOpen(true)

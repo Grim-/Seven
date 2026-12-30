@@ -34,6 +34,7 @@ export class GameEngine {
     this.scenes.onWake = wake
     this.loop = new Loop(
       (dt) => this.update(dt),
+      (dt) => this.camera.update(dt),
       (alpha) => this.render(alpha),
       () => this.alive && !document.hidden && (this.dirty || this.tweens.active || this.camera.animating || Boolean(this.scenes.top?.active?.()))
     )
@@ -79,7 +80,6 @@ export class GameEngine {
 
   private update(dt: number): void {
     this.tweens.update(dt)
-    this.camera.update(dt)
     this.scenes.update(dt)
   }
 

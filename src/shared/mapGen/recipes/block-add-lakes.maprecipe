@@ -1,0 +1,64 @@
+[meta]
+id = builtin:block:add-lakes
+name = Add Lakes
+tags = block, change, lakes, water
+category = Building Blocks
+order = 228
+size = 96
+seed = block-add-lakes
+description = Puts lakes with a shore inland on the map you give it. The coast, the rivers and everything else stay as they are.
+
+[properties]
+water_tile = tile(value=fresh_water) name="Water" section="Tiles" exposed=true
+shore_tile = tile(value=mud) name="Shore" section="Tiles" exposed=true
+amount = float(value=0.3, span={ min: 0, max: 1, step: 0.05 }) name="How Much" section="Lakes" hint="0 has none, 1 covers the land inland" exposed=true
+spacing = vec2(value=[0.09, 0.14], span={ min: 0.01, max: 0.4, step: 0.005 }) name="Lake Spacing" section="Lakes" hint="Low and high: smaller is bigger lakes" exposed=true
+off_coast = int(value=4, span={ min: 1, max: 16, step: 1 }) name="Away From Water" section="Lakes" hint="In tiles" exposed=true
+shore_width = int(value=1, span={ min: 0, max: 6, step: 1 }) name="Shore Width" section="Lakes" hint="In tiles" exposed=true
+
+[nodes]
+p_water = value_tile property=water_tile at=-260,180
+p_shore = value_tile property=shore_tile at=-260,280
+p_amount = value_unit property=amount at=-260,380
+p_spacing = value_vec2 property=spacing at=-260,480
+p_offCoast = value_int property=off_coast at=-260,580
+p_shoreWidth = value_int property=shore_width at=-260,680
+n_map = map_in at=60,180
+n_ground = select_tile(match=liquid, invert=true) at=60,420
+n_inland = shape_shrink at=340,420
+n_noise = noise_mask at=60,700
+n_landNoise = math_multiply at=340,700
+n_even = remap at=620,700
+n_from = math_invert at=620,960
+n_at = math_step at=900,700
+n_lakes = math_multiply at=900,420
+n_wide = shape_grow at=1180,420
+n_shores = math_multiply at=1460,420
+n_shore = fill_map at=1460,180
+n_water = fill_map at=1740,180
+n_out = map_output(layerName=Lakes, goBetween=true) at=2020,180
+
+[wires]
+n_map.out.tiles -> n_ground.tiles
+n_ground.mask -> n_inland.in
+p_offCoast.value -> n_inland.radius
+p_spacing.value -> n_noise.scale
+n_noise.noise -> n_landNoise.a
+n_inland.out -> n_landNoise.b
+n_landNoise.out -> n_even.in
+p_amount.value -> n_from.in
+n_even.out -> n_at.in
+n_from.out -> n_at.edge
+n_at.out -> n_lakes.a
+n_inland.out -> n_lakes.b
+n_lakes.out -> n_wide.in
+p_shoreWidth.value -> n_wide.radius
+n_wide.out -> n_shores.a
+n_ground.mask -> n_shores.b
+n_map.out -> n_shore.in
+n_shores.out -> n_shore.mask
+p_shore.value -> n_shore.fill
+n_shore.out -> n_water.in
+n_lakes.out -> n_water.mask
+p_water.value -> n_water.fill
+n_water.out -> n_out.map

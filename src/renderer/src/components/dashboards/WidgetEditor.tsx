@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Dashboard, ViewOptions, Widget, WidgetSource } from '@shared/types'
+import type { Dashboard, ViewOptions, WidgetContent, WidgetSource } from '@shared/types'
 import { VIEW_LABELS, optionsFor } from '@shared/widgets'
 import { AlertBox, Button, Field, Input, Modal, Select, useAutosave, DoneEditing } from '../ui'
 import { usePage } from '../../store/data'
-import { widgetUi, widgetUiOf } from '../../registries/widgets'
+import { widgetUi, widgetUiOf, type WidgetSave } from '../../registries/widgets'
 import { useWidgetInfo } from '../../store/widgetInfo'
 import { OptionInput } from './optionInputs'
 import { engine } from '../../lib/ipc'
 import { errorText } from '../../lib/format'
 import { useBusy } from '../../lib/useBusy'
 
-export function WidgetEditor({ dashboard, widget, onClose }: { dashboard: Dashboard; widget: Widget | null; onClose: () => void }) {
+/** What the editor works on: a widget and how to save it, or a dashboard to add a new one to. */
+type WidgetEditorTarget = { widget: WidgetContent; save: WidgetSave; dashboard?: undefined } | { widget: null; dashboard: Dashboard; save?: undefined }
+
+export function WidgetEditor({ onClose, ...target }: { onClose: () => void } & WidgetEditorTarget) {
+  const { widget } = target
   const providers = useWidgetInfo((s) => s.providers)
   const addable = providers.filter((p) => widgetUiOf(p.kind)?.Editor && widgetUiOf(p.kind)?.blank)
   const [source, setSource] = useState<WidgetSource>(() => widget?.source ?? (addable[0] ? widgetUiOf(addable[0].kind)?.blank?.(addable[0]) : undefined) ?? { kind: '' })
@@ -41,7 +45,7 @@ export function WidgetEditor({ dashboard, widget, onClose }: { dashboard: Dashbo
   }
 
   const cleanOptions = () => Object.fromEntries(Object.entries(options).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)))
-  const autosave = useAutosave<{ dashboardId: string; widgetId: string; title: string; view: typeof activeView; options: ViewOptions; source: WidgetSource }>((payload) => engine('widgets.update', payload))
+  const autosave = useAutosave<WidgetContent>(async (content) => target.save?.(content))
   const first = useRef(true)
   useEffect(() => {
     if (!widget) return
@@ -49,11 +53,13 @@ export function WidgetEditor({ dashboard, widget, onClose }: { dashboard: Dashbo
       first.current = false
       return
     }
-    autosave.queue({ dashboardId: dashboard.id, widgetId: widget.id, title: title.trim() || widget.title, view: activeView, options: cleanOptions(), source })
+    autosave.queue({ title: title.trim() || widget.title, view: activeView, options: cleanOptions(), source })
   }, [title, activeView, JSON.stringify(options), JSON.stringify(source)])
   const done = () => void autosave.flush().then(onClose)
 
   const add = () => {
+    const { dashboard } = target
+    if (!dashboard) return
     setError(null)
     void run(async () => {
       await engine('widgets.add', { dashboardId: dashboard.id, title: title.trim() || null, source, view: activeView, options: cleanOptions() })
@@ -66,7 +72,7 @@ export function WidgetEditor({ dashboard, widget, onClose }: { dashboard: Dashbo
   return (
     <Modal
       open
-      title={widget ? `Settings · ${widget.title}` : `Add to ${dashboard.name}`}
+      title={target.widget ? `Settings · ${target.widget.title}` : `Add to ${target.dashboard.name}`}
       onClose={widget ? done : onClose}
       footer={
         widget ? (

@@ -1,5 +1,5 @@
-import { registerCanvasTool, type ToolKey, type ToolProps } from '../../../canvasEditor/toolRegistry'
-import { cellToolStatus, MERGE_CELLS, MergeCellsBar, mergePicked, type MergeOptions, CELL_TOOLS, cellsNotice } from '../cellTools'
+import { registerCanvasTool, type ToolFix, type ToolKey, type ToolProps, type ToolSlate } from '../../../canvasEditor/toolRegistry'
+import { cellToolStatus, MERGE_CELLS, MergeCellsBar, mergePicked, type MergeOptions, CELL_TOOLS, cellsFix, cellsNotice } from '../cellTools'
 import { MergeCellsLayer } from '../layers/MergeCellsLayer'
 import { MapTool, type MapToolContext } from '../MapTool'
 
@@ -18,6 +18,7 @@ export class MergeCellsTool extends MapTool<MergeOptions> {
   readonly shortcut = 'J'
   readonly order = 71
   readonly cellLook = 'cells' as const
+  readonly optionsSlate: ToolSlate | null = { tag: 'CELLS', storage: 'active-tool', width: 320, corner: 'top-right' }
   readonly keys: readonly ToolKey<MergeOptions, MapToolContext>[] = [{ id: 'merge', key: 'Enter', label: 'Merge the picked cells', whileActive: true, run: ({ ctx, opts, setOpts }) => mergePicked(ctx, opts, setOpts) }]
 
   defaultOptions(): MergeOptions {
@@ -38,6 +39,10 @@ export class MergeCellsTool extends MapTool<MergeOptions> {
 
   notice({ ctx }: Props): string | null {
     return cellsNotice(ctx)
+  }
+
+  fix({ ctx }: Props): ToolFix | null {
+    return cellsFix(ctx)
   }
 
   status({ ctx }: Props): string {

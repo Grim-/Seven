@@ -3,6 +3,7 @@ import '@shared/game/storyboards/catalog'
 import '@shared/game/storyboards/recipes'
 import '@shared/game/logicBoards/recipes'
 import { logicNodeRegistry } from '@shared/game/logicBoards/nodes'
+import { nodeOutputs, type GraphNodeSpec } from '@shared/graphTypes'
 import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
 import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
 import { describeEach, fieldsLine, ownerTag, registerGuideInsert } from '../registry'
@@ -33,7 +34,7 @@ registerGuideInsert({
         [
           `- ${n.id} — ${n.label} [${n.group}${n.subgroup ? ` / ${n.subgroup}` : ''}]${ownerTag(logicNodeRegistry, n.id)}`,
           `  in: ${n.inputs.map((i) => `${i.id}:${i.type.type}`).join(', ') || '-'}`,
-          `  out: ${n.outputs.map((o) => `${o.id}:${o.type.type}`).join(', ') || '-'}`
+          `  out: ${nodeOutputs(n as GraphNodeSpec, {}).map((o) => `${o.id}:${o.type.type}`).join(', ') || '-'}`
         ].join('\n'),
       (n) => n.id
     )

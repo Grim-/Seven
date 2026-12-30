@@ -14,6 +14,7 @@ import { WorldChat, WorldWidget } from '../worlds/WorldChat'
 import { SkillChat, SkillStage, SkillWidget } from '../skills/SkillChat'
 import { ThemeChat, ThemeStage, ThemeThumb, ThemeWidget } from '../themes/ThemeChat'
 import '../avatars/kindUi'
+import '../factions/factionUi'
 import { panelScreen } from './panelScreen'
 import { RepoChat, RepoStage, RepoWidget } from './RepoChat'
 import { RoutineChat, RoutineWidget } from './RoutineChat'
@@ -351,7 +352,7 @@ function AssetScreen({ id, select }: KindScreenProps) {
 }
 
 function FileThumb({ id, large = false }: { id: string; large?: boolean }) {
-  if (large) return <AssetMedia id={id} className="h-full w-full" fallback={<FileIcon className="h-8 w-8 text-dim" />} />
+  if (large) return <AssetMedia id={id} thumb={320} className="h-full w-full" fallback={<FileIcon className="h-8 w-8 text-dim" />} />
   return (
     <AssetMedia
       id={id}
@@ -423,7 +424,7 @@ function ChatScreen({ id }: KindScreenProps) {
 
 registerKindUi('workout', { present: { Screen: WorkoutEntryScreen, Chat: WorkoutChat, Stage: WorkoutChat, Widget: entryWidget(WorkoutWidget) }, home: WorkoutHome, addLabel: 'New workout', add: () => () => newWorkoutEntry('workout', 'workout', { items: [] }), importer: ({ onClose }) => <JsonImporter initial="workouts" onClose={onClose} /> })
 registerKindUi('exercise', { present: { Screen: ExerciseScreen, Chat: ExerciseChat, Stage: ExerciseChat, Widget: entryWidget(ExerciseChat) }, addLabel: 'New exercise', add: () => () => newWorkoutEntry('exercise', 'exercise', {}), importer: ({ onClose }) => <JsonImporter initial="exercises" onClose={onClose} /> })
-registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, Choose: WorldMapPick, home: MapHome, addLabel: 'New map', add: (_k, select) => () => openStudioNew([mapNewSource({ open: (m) => select({ kind: 'map', id: m.id }) })]), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
+registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, Choose: WorldMapPick, home: MapHome, addLabel: 'New map', add: (_k, select) => () => openStudioNew([mapNewSource({ open: (m) => select({ kind: 'map', id: m.id }), show: () => select({ kind: 'map', id: 'all' }) })]), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
 registerKindUi('world', {
   present: { Screen: panelScreen(WorldsPanel), Chat: WorldChat, Stage: WorldChat, Widget: entryWidget(WorldWidget) },
   whole: true,
@@ -536,7 +537,7 @@ registerKindUi('storyboard', {
   },
   home: StoryboardHome,
   addLabel: 'New storyboard',
-  add: (_k, select) => () => openStudioNew([storyNewSource({ open: (b) => select({ kind: 'storyboard', id: b.id }) })])
+  add: (_k, select) => () => openStudioNew([storyNewSource({ show: () => select({ kind: 'storyboard', id: 'all' }) })])
 })
 
 registerKindUi('logic_board', {
@@ -548,7 +549,7 @@ registerKindUi('logic_board', {
   },
   home: LogicBoardHome,
   addLabel: 'New logic board',
-  add: (_k, select) => () => openStudioNew([logicNewSource({ open: (b) => select({ kind: 'logic_board', id: b.id }) })])
+  add: (_k, select) => () => openStudioNew([logicNewSource({ show: () => select({ kind: 'logic_board', id: 'all' }) })])
 })
 
 registerStoryteller()

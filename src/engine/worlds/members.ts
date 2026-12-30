@@ -6,6 +6,9 @@ import { GameClock } from '@shared/game/core/clock'
 import { visitOf } from '@shared/game/crossing/cameFrom'
 import type { GameSave } from '@shared/game/save'
 import type { Destination, Whereabouts, WorldActor } from '@shared/whereabouts'
+import { placedKey } from '@shared/effects'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
+import { thingsPlacedOn } from '../effects/placed'
 import { findSheet, getSheet, setGame, sheetIds } from '../library/sheets'
 import { defaultCharacterGameRecord } from './defaultGame'
 import { npcs } from './npcs'
@@ -151,25 +154,31 @@ export function moveCharacter(sheet: string, world: string, map: string, place: 
   return whereabouts(sheet)
 }
 
-/** Every NPC and placed character of one World (or of every World), whether or not it is running. */
+/** Every NPC, placed character, and thing with pieces on a map, of one World (or of every World), whether or not it is running. */
 export function worldActors(world?: string | null): WorldActor[] {
   const metas = world ? [worlds.meta(world)] : worlds.list()
   const sheets = sheetIds()
   const out: WorldActor[] = []
   for (const meta of metas) {
-    for (const npc of npcs.list(meta.id, 'play')) {
-      out.push({ id: npcActorId(meta.id, npc.id), name: npc.title, world: meta.id, worldName: meta.name, source: 'npc' })
-    }
+    const of = { world: meta.id, worldName: meta.name }
+    for (const npc of npcs.list(meta.id, 'play')) out.push({ ...of, id: npcActorId(meta.id, npc.id), name: npc.title, what: 'NPC' })
     for (const s of sheets) {
       if (worldOfSheet(s.id) !== meta.id) continue
-      out.push({ id: s.id, name: s.title, world: meta.id, worldName: meta.name, source: 'character' })
+      out.push({ ...of, id: s.id, name: s.title, what: 'Character' })
+    }
+    for (const { map, instance } of worlds.outlineUses(meta.id)) {
+      const triggers = new Set(thingsInSpaces(instance, 'triggers').map((t) => t.id))
+      for (const thing of thingsPlacedOn(instance)) {
+        if (!thing.comps.length) continue
+        out.push({ ...of, id: placedKey({ map, id: thing.id }), name: thing.name, what: triggers.has(thing.id) ? 'Trigger' : 'Object', mapName: instance.name })
+      }
     }
   }
   return out
 }
 
 export function placeCharacter(world: string, sheet: string, map: string | null): void {
-  const target = map ?? worlds.outlineUses(world)[0]?.map
+  const target = map ?? worlds.mainMap(world)
   if (!target) throw new WorldError(`${worlds.meta(world).name} has no map yet. Add a map to it, then add the character.`)
   moveCharacter(sheet, world, target, '')
 }

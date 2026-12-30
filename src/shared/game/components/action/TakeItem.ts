@@ -27,9 +27,7 @@ export class TakeItem extends ActionPiece {
     if (!bag) return this.report(event, {}, `${who.named} has no inventory.`)
     const id = String(this.params.item)
     const count = Math.max(1, Math.round(this.value(String(this.params.count), event)))
-    let left = count
-    for (const stack of [...bag.items]) if (left > 0 && stack.id === id) left -= bag.take(stack, left)
-    const taken = count - left
+    const taken = bag.takeOf(id, count)
     const label = entryLink(TakeItem.PARAMS.item.templateKind, id)
     this.report(event, { item: id, taken }, taken ? `${taken}× ${label} taken from ${who.named}.` : `${who.named} has no ${label} to take.`)
     this.next(event)

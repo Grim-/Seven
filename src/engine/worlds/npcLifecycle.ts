@@ -10,6 +10,7 @@ import { factions } from '../factions/store'
 import { campaignHold } from '../library/holds'
 import { getSheet, saveSheet, setSheetImage, setSheetSave } from '../library/sheets'
 import { ToolError } from '../tools/types'
+import { leaveSave } from './leaving'
 import { moveCharacter } from './members'
 import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'
@@ -190,17 +191,14 @@ export function promoteNpcToSheet(worldId: string, idOrRef: string): CharacterSh
     }
   }
 
-  // Migrate World saves (stand, party, characters, battle queue)
-  for (const s of saves.all().filter((sv) => sv.world === worldId)) {
-    const inStand = Object.values(s.stand).some((m) => oldActorId in m)
-    const inParty = Boolean(s.party?.includes(oldActorId))
-    const inNpcs = npc.id in s.npcs
-    if (!inStand && !inParty && !inNpcs) continue
+  // A character is only ever in one save: the one they were made a character in, so they leave the World's others.
+  // Someone born in this save isn't in the others, so the same id there is somebody else.
+  const others = npcs.hasTemplate(worldId, npc.id) ? saves.all().filter((s) => s.world === worldId && s.id !== activeSave?.id) : []
+  for (const s of others) leaveSave(s.id, oldActorId)
 
-    const st = s.npcs[npc.id]
+  if (activeSave) {
+    const s = saves.get(activeSave.id)
     const { [npc.id]: _gone, ...restNpcs } = s.npcs
-    const charGame = (st ? st.game : undefined) ?? npc.game ?? null
-    const charWhere = (st?.story ? st.story.where : undefined) ?? npc.story.where ?? ''
     const nextStand = Object.fromEntries(
       Object.entries(s.stand).map(([mapId, list]) => [
         mapId,
@@ -220,17 +218,14 @@ export function promoteNpcToSheet(worldId: string, idOrRef: string): CharacterSh
       characters: {
         ...s.characters,
         [newId]: {
-          game: charGame ? { ...structuredClone(charGame), uid: newId } : null,
-          where: charWhere
+          game: npc.game ? { ...structuredClone(npc.game), uid: newId } : null,
+          where: npc.story.where ?? ''
         }
       },
       ...(s.party ? { party: [...new Set(s.party.map((p) => (p === oldActorId ? newId : p)))] } : {}),
       stand: nextStand,
       ...(s.battle ? { battle: nextBattle } : {})
     })
-  }
-
-  if (activeSave) {
     setSheetSave(newId, activeSave.id, { game: npc.game, gameRules: npc.gameRules || rules })
   }
 
@@ -295,8 +290,7 @@ export function copySheetToNpc(
     const targetMap =
       opts.map ||
       (placeKey ? uses.find(u => u.entrances?.[placeKey])?.map : null) ||
-      uses[0]?.map ||
-      null
+      worlds.mainMap(worldId)
     if (targetMap) {
       moveCharacter(newActorId, worldId, targetMap, placeKey ?? '')
     }

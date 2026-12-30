@@ -118,7 +118,11 @@ export function useMapTokens({ world, gameSave, catalog, use, space, places, pla
     const spot = { layer: space, at }
     showPlay(title, <SpawnTokenModal world={world} map={use.map} at={spot} start={start} onPickSheet={(sheet) => placeSheet(sheet, spot)} onClose={closePlay} />)
   }
+  const placeSheetAt = (sheet: string, at: Point) => {
+    if (!space) return
+    placeSheet(sheet, { layer: space, at })
+  }
   const putHere = (at: Point): MenuItem => ({ label: 'Place character…', icon: <UserPlus />, disabled: !space, onSelect: spawner(at, 'cast', 'Place character') })
   const spawnCreatureHere = (at: Point): MenuItem => ({ label: 'Spawn creature…', icon: <Skull className="h-4 w-4 text-alert" />, disabled: !space, onSelect: spawner(at, 'bestiary', 'Spawn creature') })
-  return { tokens, handlers, putHere, spawnCreatureHere, items }
+  return { tokens, handlers, putHere, spawnCreatureHere, placeSheetAt, items }
 }

@@ -1,0 +1,93 @@
+[meta]
+id = builtin:block:crossroads
+name = Crossroads
+tags = block, stamp, road, path
+category = Building Blocks
+order = 209
+size = 32
+seed = block-crossroads
+description = Two roads that cross, or a fork, with worn verges, to stamp onto a map. Join it up with Road Strip.
+
+[properties]
+road_tile = tile(value=gravel) name="Road" section="Tiles" exposed=true
+verge_tile = tile(value=dirt) name="Verges" section="Tiles" exposed=true
+road_width = float(value=0.12, span={ min: 0.03, max: 0.6, step: 0.01 }) name="Road Width" section="Shape" hint="Its share of the piece" exposed=true
+verge_width = int(value=1, span={ min: 1, max: 8, step: 1 }) name="Verge Width" section="Shape" hint="In tiles" exposed=true
+direction = int(value=0, span={ min: 0, max: 345, step: 15 }) name="Direction" section="Shape" hint="Turns the whole piece, in degrees" exposed=true
+winding = float(value=2, span={ min: 0.5, max: 12, step: 0.5 }) name="Winding" section="Shape" hint="How far the roads stray, in tiles" exposed=true
+fork = bool(value=false) name="Fork" section="Shape" hint="Three ways out in place of four" exposed=true
+
+[nodes]
+p_road = value_tile property=road_tile at=-260,180
+p_verge = value_tile property=verge_tile at=-260,280
+p_width = value_unit property=road_width at=-260,380
+p_vergeWidth = value_int property=verge_width at=-260,480
+p_direction = value_int property=direction at=-260,580
+p_winding = value_float property=winding at=-260,680
+p_fork = value_bool property=fork at=-260,780
+n_root = root(size=[32, 32]) at=60,180
+n_half = value_float(value=0.5) at=60,420
+n_quarter = value_float(value=90) at=60,640
+n_turn = math_add at=340,420
+n_acrossA = gradient_linear at=620,420
+n_acrossB = gradient_linear at=620,700
+n_offA = math_difference at=900,420
+n_offB = math_difference at=900,700
+n_twiceA = math_add at=1180,420
+n_twiceB = math_add at=1180,700
+n_woundA = domain_warp at=1460,420
+n_woundB = domain_warp at=1460,700
+n_besideA = math_step at=1740,420
+n_besideB = math_step at=1740,700
+n_stripA = math_invert at=2020,420
+n_stripB = math_invert at=2020,700
+n_front = math_step(edge=0.5) at=900,980
+n_four = math_invert at=340,980
+n_ways = math_max at=1180,980
+n_armB = math_multiply at=2300,700
+n_roads = math_max at=2300,420
+n_wide = shape_grow at=2580,420
+n_verge = fill_map at=2580,180
+n_paved = fill_map at=2860,180
+n_out = map_output(layerName=Crossroads, goBetween=true) at=3140,180
+
+[wires]
+p_direction.value -> n_turn.a
+n_quarter.value -> n_turn.b
+n_turn.out -> n_acrossA.angle
+p_direction.value -> n_acrossB.angle
+n_acrossA.out -> n_offA.a
+n_half.value -> n_offA.b
+n_acrossB.out -> n_offB.a
+n_half.value -> n_offB.b
+n_offA.out -> n_twiceA.a
+n_offA.out -> n_twiceA.b
+n_offB.out -> n_twiceB.a
+n_offB.out -> n_twiceB.b
+n_twiceA.out -> n_woundA.in
+p_winding.value -> n_woundA.strength
+n_twiceB.out -> n_woundB.in
+p_winding.value -> n_woundB.strength
+n_woundA.out -> n_besideA.in
+p_width.value -> n_besideA.edge
+n_woundB.out -> n_besideB.in
+p_width.value -> n_besideB.edge
+n_besideA.out -> n_stripA.in
+n_besideB.out -> n_stripB.in
+n_acrossA.out -> n_front.in
+p_fork.value -> n_four.in
+n_front.out -> n_ways.a
+n_four.out -> n_ways.b
+n_stripB.out -> n_armB.a
+n_ways.out -> n_armB.b
+n_stripA.out -> n_roads.a
+n_armB.out -> n_roads.b
+n_roads.out -> n_wide.in
+p_vergeWidth.value -> n_wide.radius
+n_root.out -> n_verge.in
+n_wide.out -> n_verge.mask
+p_verge.value -> n_verge.fill
+n_verge.out -> n_paved.in
+n_roads.out -> n_paved.mask
+p_road.value -> n_paved.fill
+n_paved.out -> n_out.map

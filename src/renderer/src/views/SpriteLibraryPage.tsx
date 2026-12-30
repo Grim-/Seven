@@ -22,6 +22,7 @@ import { formatBytes } from '../lib/format'
 import { choosePictures } from '../lib/importFiles'
 import { engine } from '../lib/ipc'
 import { copyText, failed } from '../lib/notify'
+import { useLeaveWindow } from '../lib/useUnsaved'
 import { useViewPlace } from '../lib/viewPlace'
 import { openDataStudio, useDataStudio } from '../lib/openDataStudio'
 import { SpriteAtlasEditor } from '../components/sprites/SpriteAtlasEditor'
@@ -197,6 +198,7 @@ export function SpriteLibraryPage() {
   const requestedAssetId = useDataStudio((s) => s.spriteAssetId)
   const [studioTab, setStudioTab] = useState<'library' | 'editor'>(() => (requestedAssetId ? 'editor' : 'library'))
   const [editorAssetId, setEditorAssetId] = useState<string | null>(() => requestedAssetId)
+  const leaveEditor = useLeaveWindow()
 
   useEffect(() => {
     if (!requestedAssetId) return
@@ -413,7 +415,7 @@ export function SpriteLibraryPage() {
               { value: 'library', label: 'Library' },
               { value: 'editor', label: 'Editor' }
             ]}
-            onChange={(v) => setStudioTab(v as 'library' | 'editor')}
+            onChange={(v) => leaveEditor(() => setStudioTab(v as 'library' | 'editor'))}
           />
           {studioTab === 'library' && (
             <span className="font-data text-[10px] text-dim">
@@ -452,7 +454,7 @@ export function SpriteLibraryPage() {
       {studioTab === 'editor' ? (
         <SpriteAtlasEditor
           asset={editorAsset}
-          onSelectAsset={(id) => setEditorAssetId(id)}
+          onSelectAsset={(id) => id !== editorAssetId && leaveEditor(() => setEditorAssetId(id))}
           onSaved={(updated) => useData.getState().onAsset(updated.id, updated)}
         />
       ) : (

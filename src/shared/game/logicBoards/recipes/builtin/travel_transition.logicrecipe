@@ -1,23 +1,44 @@
 [meta]
 id = portal
-name = "Waypoint / Warp Triggerer"
-tags = travel, warp
+name = "Waypoint"
+tags = travel, warp, portal
 category = travel
 dmCallable = true
-description = "Plays a warp VFX at the trigger position and moves whoever triggered the waypoint to a target Map and Vector2 coordinate."
+description = "Sends whoever steps in, or the whole party, to a door, place, map or spot."
 order = 45
+
+[properties]
+destination = destination name="Destination" section="Where" hint="A door, place, map or the way back; empty: Tile on this map" exposed=true
+tile = vec2(value=[10, 10], span={ min: 0, max: 500, step: 1 }) name="Tile" section="Where" hint="Where on this map, when no Destination is set" exposed=true
+whole_party = bool(value=false) name="Bring the Party" section="Who" hint="Off: only whoever stepped in goes" exposed=true
+effect = vfxPrefab(value=arcane_pulse) name="Effect" section="Look" hint="Played as they leave" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-dest_pos: logic_vec2 "Destination XY" in:value="[10,10]"
-vfx: logic_play_vfx "Warp Flash" in:prefab=arcane_pulse in:intensity=1.2
-warp: logic_move_entity "Warp Triggerer"
+v_to: logic_destination_ref "Destination" property=destination
+v_tile: logic_vec2 "Tile" property=tile
+v_party: logic_bool "Bring the Party" property=whole_party
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+vfx: logic_play_vfx "Warp Flash" in:intensity=1.2
+who: logic_branch "Whole Party?"
+party: logic_get_party "The Party"
+warp_all: logic_move_entity "Send Them"
+warp: logic_move_entity "Send Who Stepped In"
 
 [edges]
 root.exec -> vfx.exec
 root.activeMap -> vfx.targetMap
 root.position -> vfx.position
-vfx.next -> warp.exec
+v_effect.value -> vfx.prefab
+vfx.next -> who.exec
+v_party.value -> who.condition
+who.true -> warp_all.exec
+party.entities -> warp_all.target
+v_to.value -> warp_all.destination
+root.activeMap -> warp_all.map
+v_tile.value -> warp_all.position
+who.false -> warp.exec
 root.triggerer -> warp.target
+v_to.value -> warp.destination
 root.activeMap -> warp.map
-dest_pos.value -> warp.position
+v_tile.value -> warp.position

@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseHTML } from 'linkedom'
-import type { Container } from 'pixi.js'
+import type { Container, Graphics } from 'pixi.js'
+import type { MapToken } from '../src/renderer/src/components/maps/TokenLayer'
+import type { GameEngine } from '../src/renderer/src/game/engine/GameEngine'
+import type { PaintContext } from '../src/renderer/src/game/map/paint'
+import type { TileLayerData } from '../src/shared/maps'
 import type { AssetManager } from '../src/renderer/src/game/engine/AssetManager'
 import type { HeldMap } from '../src/shared/mapLayers'
 import type { Transport } from '../src/shared/transport'
@@ -35,8 +39,12 @@ startTransport()
 // Read first: it and the kinds' registry import each other.
 await import('../src/renderer/src/components/entries/EntrySlate')
 const { Camera } = await import('../src/renderer/src/game/engine/Camera')
+const { Loop } = await import('../src/renderer/src/game/engine/Loop')
 const { MapView } = await import('../src/renderer/src/game/map/MapView')
 const { LIVE_VIEW_TILES, LiveMapCamera } = await import('../src/renderer/src/components/maps/LiveMapCamera')
+const { paintTileChunk } = await import('../src/renderer/src/game/map/paintTiles')
+const { TokenView, redrawTokens } = await import('../src/renderer/src/game/explore/TokenView')
+const { Rectangle, Sprite, Texture, TextureSource } = await import('pixi.js')
 const { mapSpace } = await import('../src/shared/mapLayers/completeMap')
 
 const tile = { w: 16, h: 16 }
@@ -96,7 +104,148 @@ test('a minimap watches and steers the stage', () => {
   assert.equal(told, 1)
 })
 
-const noPictures = { useAll: async () => new Map(), releaseAll: () => undefined } as unknown as AssetManager
+test('an easing camera moves on every frame drawn, while the game keeps its fixed steps', () => {
+  const real = { performance: globalThis.performance, ask: globalThis.requestAnimationFrame, drop: globalThis.cancelAnimationFrame }
+  let now = 0
+  let next: FrameRequestCallback = nothing
+  Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, configurable: true, writable: true })
+  Object.assign(globalThis, { requestAnimationFrame: (run: FrameRequestCallback) => ((next = run), 1), cancelAnimationFrame: nothing })
+  try {
+    for (const hz of [60, 144]) {
+      const camera = stage()
+      camera.fit(false)
+      camera.zoomAt(4, { x: 800, y: 450 })
+      const zooms: number[] = [camera.zoom]
+      let steps = 0
+      const loop = new Loop(() => steps++, (dt) => camera.update(dt), () => zooms.push(camera.zoom))
+      now = 0
+      loop.start()
+      // Frames come a hair early and late in turn, as a display's do.
+      for (let i = 1; i <= 12; i++) {
+        now = (i * 1000) / hz + (i % 2 ? -0.1 : 0.1)
+        next(now)
+      }
+      loop.stop()
+      for (let i = 1; i < zooms.length; i++) assert.ok(zooms[i] > zooms[i - 1], `${hz} Hz: frame ${i} moved`)
+      assert.equal(steps, Math.floor((now / 1000) * 60 + 1e-9), `${hz} Hz: the game's own steps`)
+    }
+  } finally {
+    Object.defineProperty(globalThis, 'performance', { value: real.performance, configurable: true, writable: true })
+    Object.assign(globalThis, { requestAnimationFrame: real.ask, cancelAnimationFrame: real.drop })
+  }
+})
+
+test('the stage moves as one: its world is a render group', () => {
+  assert.equal(new Camera().world.isRenderGroup, true)
+})
+
+const sheetOf = (w: number, h: number) => new Texture({ source: new TextureSource({ width: w, height: h }) })
+const tileOf = (sheet: InstanceType<typeof Texture>, x: number, y: number, w = 16, h = 16) => new Texture({ source: sheet.source, frame: new Rectangle(x, y, w, h) })
+
+/** Paints one row of tiles, `gids` naming them, from `tiles`. */
+const paintRow = (gids: number[], tiles: Record<number, InstanceType<typeof Texture>>, sheets: InstanceType<typeof Texture>[]) =>
+  paintTileChunk(
+    { name: 'Ground' } as TileLayerData,
+    { map: { tile }, textures: new Map(sheets.map((s, i) => [String(i), s])), tile: (gid: number) => tiles[gid & 0xff], reader: { tile: (_l: unknown, c: number) => gids[c] } } as unknown as PaintContext,
+    { key: '0,0', column: 0, row: 0, columns: gids.length, rows: 1 }
+  )
+const meshes = (root: Container) => root.children as unknown as { texture: unknown; geometry: { positions: Float32Array; uvs: Float32Array } | null }[]
+
+test('a square of tiles is one thing on the stage for each sheet, each tile where a sprite of its own would be', () => {
+  const [a, b] = [sheetOf(64, 64), sheetOf(32, 32)]
+  const tiles = { 1: tileOf(a, 16, 0), 2: tileOf(b, 0, 16) }
+  const turns = [0, 0x80000000, 0x40000000, 0x20000000, 0xa0000000, 0x60000000, 0xe0000000]
+  const root = paintRow([...turns.flatMap((t) => [1 + t, 2 + t]), 0], tiles, [a, b])
+  assert.deepEqual(meshes(root).map((m) => m.texture), [a, b], 'fourteen tiles, two sheets')
+  const { positions, uvs } = meshes(root)[0].geometry!
+  turns.forEach((turn, i) => {
+    const sprite = new Sprite(tiles[1])
+    sprite.anchor.set(0.5)
+    sprite.position.set(i * 32 + 8, 8)
+    const [fh, fv] = [turn & 0x80000000 ? -1 : 1, turn & 0x40000000 ? -1 : 1]
+    if (turn & 0x20000000) {
+      sprite.rotation = Math.PI / 2
+      sprite.scale.set(fv, -fh)
+    } else sprite.scale.set(fh, fv)
+    sprite.updateLocalTransform()
+    ;[[-8, -8], [8, -8], [8, 8], [-8, 8]].forEach(([x, y], corner) => {
+      const at = sprite.localTransform.apply({ x, y })
+      const n = i * 8 + corner * 2
+      assert.ok(Math.abs(positions[n] - at.x) < 1e-4 && Math.abs(positions[n + 1] - at.y) < 1e-4, `turn ${turn.toString(16)}, corner ${corner}`)
+    })
+  })
+  assert.deepEqual([...uvs.slice(0, 8)], [0.25, 0, 0.5, 0, 0.5, 0.25, 0.25, 0.25])
+  const kept = meshes(root)[0]
+  let freed = false
+  ;(kept.geometry as unknown as { on(e: string, f: () => void): void }).on('destroy', () => (freed = true))
+  root.destroy({ children: true })
+  assert.equal(freed, true, 'its corners leave the graphics card with it')
+  assert.equal(a.destroyed, false, 'the sheet stays')
+})
+
+test('tiles taller than the grid keep the order they overlap in', () => {
+  const [a, b] = [sheetOf(64, 64), sheetOf(32, 32)]
+  const root = paintRow([1, 1, 2, 1], { 1: tileOf(a, 0, 0, 16, 32), 2: tileOf(b, 0, 0) }, [a, b])
+  assert.deepEqual(meshes(root).map((m) => m.texture), [a, b, a])
+})
+
+test('a token is scaled while the view zooms and drawn again only as it needs to be', () => {
+  const colours = new Proxy({}, { get: () => '#445566' })
+  const engine = { theme: colours, tweens: { to: nothing, cancel: nothing }, invalidate: nothing, input: { unbind: nothing }, assets: { release: nothing } } as unknown as GameEngine
+  const token = { at: { x: 0, y: 0 }, visitor: { sheet: 's', name: 'Bren', image: null, hp: { cur: 3, max: 10 } } } as unknown as MapToken
+  const view = new TokenView(engine, token, { base: 40, smallest: 10, label: false, border: '#112233' })
+  const medal = view.root.children[0].children[0] as Container
+  const frame = medal.children.at(-1) as Graphics
+  let drawn = 0
+  const clear = frame.clear.bind(frame)
+  frame.clear = () => (drawn++, clear())
+
+  view.layout(1)
+  assert.equal(drawn, 1)
+  view.layout(1)
+  view.layout(1.1)
+  assert.equal(drawn, 1, 'only scaled')
+  assert.ok(Math.abs(medal.scale.x - 1.1) < 1e-9)
+  assert.ok(Math.abs(view.worldSize - 40) < 1e-9)
+  assert.equal(view.stale(true), false)
+  assert.equal(redrawTokens([view], true), false, 'there is still a sharper one to draw')
+  assert.equal(drawn, 1)
+  assert.equal(redrawTokens([view], false), true)
+  assert.equal(drawn, 2)
+  assert.equal(medal.scale.x, 1)
+  view.layout(1.5)
+  assert.equal(view.stale(true), true, 'stretched far enough to show')
+  view.setSelected(true)
+  view.layout(1.5)
+  assert.equal(drawn, 3, 'what it shows changed: drawn at once')
+  view.layout(0.01)
+  view.redraw()
+  view.layout(0.02)
+  assert.equal(view.stale(false), false, 'at its smallest it stays as drawn')
+  view.destroy()
+})
+
+test('tokens are drawn again a few a frame, never all at once', () => {
+  const real = globalThis.performance
+  let now = 0
+  Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, configurable: true, writable: true })
+  try {
+    const views = Array.from({ length: 5 }, () => {
+      let old = true
+      return { stale: () => old, redraw: () => ((old = false), void (now += 1)) }
+    })
+    const left = () => views.filter((v) => v.stale()).length
+    assert.equal(redrawTokens(views, false), false)
+    assert.equal(left(), 3)
+    assert.equal(redrawTokens(views, false), false)
+    assert.equal(redrawTokens(views, false), true)
+    assert.equal(left(), 0)
+  } finally {
+    Object.defineProperty(globalThis, 'performance', { value: real, configurable: true, writable: true })
+  }
+})
+
+const noPictures ={ useAll: async () => new Map(), releaseAll: () => undefined } as unknown as AssetManager
 
 async function playing() {
   const kept = stored(walled())

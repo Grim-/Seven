@@ -36,6 +36,7 @@ function markdown(world: string, key: string): string {
     `# ${use.instance.name}`,
     `world: ${worlds.meta(world).name}`,
     `id: ${use.map}`,
+    ...(worlds.mainMap(world) === key ? ['main map: yes'] : []),
     `made from: @map:${use.template}`,
     `map layers: ${mapSpaces(use.instance).map((l) => `${l.name} (${l.id})`).join(', ')}`,
     ...(places.length ? [`places: ${places.map((id) => worldLink(world, 'place', id)).join(' ')}`] : []),

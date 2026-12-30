@@ -1,20 +1,44 @@
 [meta]
 id = sanctuary_rest_hearth
-name = "Sanctuary · Rest Hearthfire"
-tags = rest, heal, sanctuary
+name = "Resting Place"
+tags = rest, heal, camp
 category = mechanics
 dmCallable = true
 signals = sanctuary_rest
-description = "Opens the Sanctuary Hearthfire Rest & Recovery screen, restores the party's HP, and plays a warm healing mote burst on the active map."
+description = "A hearth, inn or camp: the party takes a long or short rest and gets its Health back."
 order = 26
 
+[properties]
+title = string(value="Sanctuary Hearthfire") name="Name" section="Rest" hint="Shown while resting" exposed=true
+long_rest = bool(value=true) name="Long Rest" section="Rest" hint="Off: a short rest" exposed=true
+restore = bool(value=true) name="Heal the Party" section="Rest" hint="Gives the whole party its Health back at once" exposed=true
+effect = vfxPrefab(value=heal_motes) name="Effect" section="Look" hint="Played over the resting place" exposed=true
+effect_strength = float(value=1, span={ min: 0, max: 3, step: 0.1 }) name="Effect Strength" section="Look" hint="How strong the effect is" exposed=true
+
 [nodes]
-root: logic_root "On Use Hearthfire"
-rest: logic_rest "Rest at Hearthfire" in:title="Sanctuary Hearthfire" in:mode="long" in:fullRestore=1
-fx: logic_play_vfx "Healing Motes" in:prefab="heal_motes" in:intensity=1
+root: logic_root "On Rest"
+v_title: logic_string "Name" property=title
+v_long: logic_bool "Long Rest" property=long_rest
+v_restore: logic_bool "Heal the Party" property=restore
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+v_strength: logic_float "Effect Strength" property=effect_strength
+which: logic_branch "Long Rest?"
+rest: logic_rest "Long Rest" in:mode=long
+nap: logic_rest "Short Rest" in:mode=short
+fx: logic_play_vfx "Resting Effect"
 
 [edges]
-root.exec -> rest.exec
+root.exec -> which.exec
+v_long.value -> which.condition
+which.true -> rest.exec
+which.false -> nap.exec
+v_title.value -> rest.title
+v_restore.value -> rest.fullRestore
+v_title.value -> nap.title
+v_restore.value -> nap.fullRestore
 rest.next -> fx.exec
+nap.next -> fx.exec
 root.activeMap -> fx.targetMap
 root.position -> fx.position
+v_effect.value -> fx.prefab
+v_strength.value -> fx.intensity

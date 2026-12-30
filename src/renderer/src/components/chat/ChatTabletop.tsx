@@ -25,6 +25,7 @@ import { failed } from '../../lib/notify'
 import { useDashboards } from '../../store/dashboards'
 import { useSessions } from '../../store/sessions'
 import { askText, BrowsePick, Button, openMenu, Popover } from '../ui'
+import { skinSurface } from '../skins/skinSurface'
 import { AddPicker } from '../dashboards/AddPicker'
 import { BoardTabletop } from '../dashboards/BoardTabletop'
 import { BackdropPicker } from '../backdrop/Backdrop'
@@ -106,6 +107,7 @@ export function UserBoardBar() {
   const decksToggle = (
     <button
       type="button"
+      {...skinSurface('button-secondary')}
       onClick={() => setMode({ showDecks: !mode.showDecks })}
       title={mode.showDecks ? 'Hide card decks on chat' : 'Show card decks on chat'}
       className={cn(
@@ -153,6 +155,7 @@ export function UserBoardBar() {
           />
           <button
             type="button"
+            {...skinSurface('button-secondary')}
             onClick={toggleSwitcher}
             title="SurfaceTop Overview Switcher (Ctrl+Space)"
             className={cn(
@@ -188,6 +191,7 @@ export function UserBoardBar() {
         <>
           <button
             type="button"
+            {...skinSurface('button-secondary')}
             onClick={() => setMode({ pinnedChat: !mode.pinnedChat, peekTable: false })}
             title={
               mode.pinnedChat
@@ -207,6 +211,7 @@ export function UserBoardBar() {
 
           <button
             type="button"
+            {...skinSurface('button-secondary')}
             onClick={openAddPicker}
             title="Add entry or widget to this SurfaceTop"
             className="flex h-6 items-center gap-1 border border-line/60 tone-well-60 px-1.5 font-label text-[9.5px] caps-5 text-dim hover:border-accent hover:text-ink cursor-pointer"
@@ -221,6 +226,7 @@ export function UserBoardBar() {
         title="Board options"
         side="top"
         align="start"
+        triggerSurface="button-secondary"
         className="flex w-72 flex-col gap-2.5 p-3 font-ui text-[11px]"
         triggerClassName="flex h-6 w-6 items-center justify-center border border-line/60 tone-well-60 text-dim hover:border-accent hover:text-ink"
         trigger={<SlidersHorizontal className="h-3 w-3" />}

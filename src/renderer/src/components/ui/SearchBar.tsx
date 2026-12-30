@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Filter, Search as SearchIcon, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { skinSurface } from '../skins/skinSurface'
 
 export interface SearchBarScope {
   /** Short label shown inside the inline scope pill (e.g. 'Global', 'Folder', 'Characters'). */
@@ -50,6 +51,8 @@ export interface SearchBarProps {
   inputRef?: RefObject<HTMLInputElement | null>
   /** Optional custom input renderer (e.g. `cmdk`'s `<Command.Input>` in the global shell bar). */
   renderInput?: (props: SearchBarInputRenderProps) => ReactNode
+  /** The main thing on its window (a picker): taller, with bigger text. */
+  large?: boolean
   className?: string
 }
 
@@ -75,6 +78,7 @@ export function SearchBar({
   hasActiveFilters = false,
   inputRef: externalRef,
   renderInput,
+  large = false,
   className
 }: SearchBarProps) {
   const internalRef = useRef<HTMLInputElement>(null)
@@ -119,17 +123,19 @@ export function SearchBar({
     },
     onKeyDown: handleKeyDown,
     placeholder,
-    className: 'min-w-[3.5rem] flex-1 bg-transparent font-body text-[12.5px] text-ink outline-none placeholder:text-faint'
+    className: cn('min-w-[3.5rem] flex-1 bg-transparent font-body text-[12.5px] text-ink outline-none placeholder:text-faint', large && 'text-[15px]')
   }
 
   return (
     <div
+      {...skinSurface('field')}
       data-roomy="off"
       title={title}
       onClick={() => ref.current?.focus()}
       className={cn(
         'flex min-h-7 max-w-full cursor-text flex-wrap items-center gap-1.5 border px-2 py-0.5 transition-[border-color,background-color] duration-150',
         isLit ? 'border-accent/50 bg-accent/[0.04]' : 'border-line/40 hover:border-line',
+        large && 'min-h-10 gap-2 px-3',
         className
       )}
     >

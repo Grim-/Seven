@@ -7,15 +7,13 @@ import { checkMadeChunks, joinMade, madeGrids, madeLayout, splitMade, withMadeGr
 import { wholeCut } from './chunkCut'
 import { gridChunks } from './chunkGrid'
 import { numberGrid } from './numberGrid'
+import { sameValue } from '../sameValue'
 
 type Node = Record<string, unknown>
 
 const isNode = (v: unknown): v is Node => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 
 const whole = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(1, Math.round(n)) : 1)
-
-/** Whether two stored values are the same: the same object, or written out alike. */
-export const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
 
 const chunksOf = (part: unknown): Node => (isNode(part) && isNode(part.chunks) ? part.chunks : {})
 

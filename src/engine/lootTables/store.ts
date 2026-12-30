@@ -3,6 +3,7 @@ import { notFound } from '@shared/errors'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { toId } from '@shared/ids'
+import { weightedIndex } from '@shared/random'
 import {
   cleanLootTable,
   evaluateDice,
@@ -97,7 +98,7 @@ export class LootTableStore extends EventEmitter {
     this.emit('changed')
   }
 
-  roll(id: string, depth = 0): ResolvedLootDrop {
+  roll(id: string, random: () => number = Math.random, depth = 0): ResolvedLootDrop {
     if (depth > 5) {
       return { gold: 0, items: [], repoPulls: [], summary: 'Maximum loot recursion depth reached', subTablesRolled: [] }
     }
@@ -110,35 +111,24 @@ export class LootTableStore extends EventEmitter {
 
     // 1. Process Guaranteed Drops
     if (table.guaranteed?.gold) {
-      totalGold += evaluateDice(table.guaranteed.gold, 0)
+      totalGold += evaluateDice(table.guaranteed.gold, 0, random)
     }
     if (table.guaranteed?.items) {
       for (const gi of table.guaranteed.items) {
-        const count = evaluateDice(gi.quantity, 1)
+        const count = evaluateDice(gi.quantity, 1, random)
         if (count > 0) items.push({ itemId: gi.itemId, quantity: count })
       }
     }
 
     // 2. Process Random Weighted Rolls
-    const rollCount = Math.max(1, evaluateDice(table.rolls, 1))
+    const rollCount = Math.max(1, evaluateDice(table.rolls, 1, random))
     let availableEntries = [...table.entries]
 
     for (let r = 0; r < rollCount; r++) {
       if (availableEntries.length === 0) break
-      const totalWeight = availableEntries.reduce((sum, e) => sum + e.weight, 0)
-      if (totalWeight <= 0) break
-
-      const pick = Math.random() * totalWeight
-      let acc = 0
-      let chosen = availableEntries[0]
-
-      for (const entry of availableEntries) {
-        acc += entry.weight
-        if (pick <= acc) {
-          chosen = entry
-          break
-        }
-      }
+      const picked = weightedIndex(availableEntries.map((e) => e.weight), random)
+      if (picked < 0) break
+      const chosen = availableEntries[picked]
 
       if (table.unique) {
         availableEntries = availableEntries.filter((e) => e.id !== chosen.id)
@@ -146,10 +136,10 @@ export class LootTableStore extends EventEmitter {
 
       // Execute chosen entry
       if (chosen.type === 'gold') {
-        totalGold += evaluateDice(chosen.gold, 0)
+        totalGold += evaluateDice(chosen.gold, 0, random)
       } else if (chosen.type === 'item') {
         if (chosen.itemId) {
-          const qty = evaluateDice(chosen.quantity, 1)
+          const qty = evaluateDice(chosen.quantity, 1, random)
           if (qty > 0) {
             const existing = items.find((i) => i.itemId === chosen.itemId)
             if (existing) {
@@ -173,7 +163,7 @@ export class LootTableStore extends EventEmitter {
         if (chosen.tableId && chosen.tableId !== id) {
           subTablesRolled.push(chosen.tableId)
           try {
-            const subResult = this.roll(chosen.tableId, depth + 1)
+            const subResult = this.roll(chosen.tableId, random, depth + 1)
             totalGold += subResult.gold
             for (const subItem of subResult.items) {
               const ex = items.find((i) => i.itemId === subItem.itemId)

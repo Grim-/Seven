@@ -35,7 +35,7 @@ const areaKey = (layer: string) => 'area/' + layer
 const madeKey = (layer: string) => 'made/' + layer
 
 /** The sorts of thing kept in each space, merged one thing at a time. */
-const SPACE_LISTS: readonly (keyof SpaceLists)[] = ['triggers', 'spawners', 'spawnPoints']
+const SPACE_LISTS: readonly (keyof SpaceLists)[] = ['triggers', 'spawners', 'spawnPoints', 'links']
 
 /**
  * A layer as its baseline sees it: without its cells, and without what is merged on its own (what is placed in its
@@ -43,7 +43,7 @@ const SPACE_LISTS: readonly (keyof SpaceLists)[] = ['triggers', 'spawners', 'spa
  */
 function layerItem(layer: MapLayer): Node {
   const bare = withoutCells(layer)
-  const [item] = eachSpaceIn([bare], ({ triggers: _t, spawners: _s, spawnPoints: _p, ...rest }) => rest)
+  const [item] = eachSpaceIn([bare], ({ triggers: _t, spawners: _s, spawnPoints: _p, links: _l, ...rest }) => rest)
   const without = (l: MapLayer): Node => {
     const kids = childLayers(l)
     if (!kids) return l as unknown as Node
@@ -151,7 +151,8 @@ export function refreshTemplate(use: WorldMapUse, instance: ChunkedMapRead, temp
       ...space,
       triggers: merge(at('triggers'), 'triggers', ours.triggers ?? [], given.triggers ?? []),
       spawners: merge(at('spawners'), 'spawners', ours.spawners ?? [], given.spawners ?? []),
-      spawnPoints: merge(at('spawnPoints'), 'spawnPoints', ours.spawnPoints ?? [], given.spawnPoints ?? [])
+      spawnPoints: merge(at('spawnPoints'), 'spawnPoints', ours.spawnPoints ?? [], given.spawnPoints ?? []),
+      links: merge(at('links'), 'links', ours.links ?? [], given.links ?? [])
     }
   })
   // The template's new baseline: each of its chunks' hashes, read once, to compare against.

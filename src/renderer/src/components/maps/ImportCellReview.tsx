@@ -7,14 +7,14 @@ import { failed } from '../../lib/notify'
 import { Button } from '../ui'
 import { CellLossesChip, TEMPLATE_LOSS_NOTE } from './tools/cellTools'
 
-/** Reviewing a file's cells on the canvas before importing it over a map: the file read over the map, with its cells. */
-export function useImportCellReview(map: MapData, file: string | null) {
+/** Reviewing a file's cells on the canvas before importing it over a map: the file read over the map as it is then (`latest`), with its cells. */
+export function useImportCellReview(latest: () => MapData, file: string | null) {
   const [preview, setPreview] = useState<CellPreview | null>(null)
   useEffect(() => {
     if (!file) return
     let live = true
     setPreview(null)
-    engine('maps.previewCells', { map, file }).then(
+    engine('maps.previewCells', { map: latest(), file }).then(
       (result) => {
         if (live) setPreview(result)
       },

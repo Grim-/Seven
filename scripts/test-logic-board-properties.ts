@@ -15,6 +15,7 @@ const { cleanBattleArena } = await import('../src/shared/game/state/battle')
 
 type Given = Record<string, import('../src/shared/graphTypes').GraphValue>
 type Board = import('../src/shared/game/storyboards').Storyboard
+type PieceRun = import('../src/shared/extensions/logicBoards/nodes').PieceRun
 
 const read = (text: string): Board => {
   const parsed = parseLogicRecipe(text)
@@ -58,15 +59,16 @@ root.exec -> call.exec
 const run = (board: Board, more: { boardInputs?: Given; boards?: Board[]; services?: object } = {}) => {
   const dealt: number[] = []
   const called: { id: string; given: Given }[] = []
+  const mock = createMockLogicServices().services
   const services = {
-    ...createMockLogicServices().services,
-    dealDamage: (_target: string, amount: number) => {
-      dealt.push(amount)
-      return { dealt: amount, summary: '' }
+    ...mock,
+    runPieces: (ran: PieceRun) => {
+      dealt.push(...ran.defs.map((def) => Number(def.amount)))
+      return mock.runPieces(ran)
     },
     callLogicBoard: (id: string, given: Given) => {
       called.push({ id, given })
-      return ''
+      return { ok: true, summary: '' }
     }
   }
   const res = evaluateLogicBoard(storyboardToLogicGraphDoc(board), {
@@ -154,7 +156,7 @@ test('a Storyboard never keeps properties', () => {
 })
 
 test('an entry a property holds goes along with the board', () => {
-  const refs = boardExportRefs(read(TRAP), { world: 'w' })
+  const refs = boardExportRefs(read(TRAP), { world: 'w' }, () => assert.fail('no node here has a setting of its own'))
   assert.ok(refs.some((r) => r.id === 'silver_dagger'))
 })
 

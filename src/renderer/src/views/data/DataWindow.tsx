@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTools } from '../../store/tools'
-import { openDataStudio, useDataStudio, type DataStudioId } from '../../lib/openDataStudio'
+import { openDataStudio, showDataStudio, useDataStudio, type DataStudioId } from '../../lib/openDataStudio'
 import { DATA_STUDIOS } from './studios'
 import { ArrowLeft } from 'lucide-react'
 import { Button, ListPane, ListToggle, MainPane, ReadingPane, SearchBox, Split } from '../../components/ui'
@@ -54,7 +54,7 @@ export function DataWindow() {
   const studios = DATA_STUDIOS.filter((s) => !s.module || modules.some((m) => m.id === s.module && m.state === 'on'))
   const studioId = useDataStudio((s) => s.studio)
   const studio = studios.find((s) => s.id === studioId) ?? null
-  const leaveStudio = () => useDataStudio.setState({ studio: null })
+  const leaveStudio = () => showDataStudio(null)
   // Opening an entry or a kind from anywhere else (a link, a favourite, Back) shows it in place of the studio.
   const selectedKey = selected ? `${selected.kind}/${selected.id}` : ''
   const lastKey = useRef(selectedKey)

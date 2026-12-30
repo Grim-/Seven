@@ -194,7 +194,7 @@ export class Buffs extends Component implements BuffHolder {
     if (same) {
       same.stacks = Math.min(Number(same.params.maxStacks), same.stacks + 1)
       if (upheld) same.upheld = upheld
-      if (Number(same.params.duration) > 0) same.remaining = Number(same.params.duration)
+      if (Number(made.params.duration) > 0) same.remaining = Number(made.params.duration)
       this.entity?.emit(OnBuffStacked, BuffStackPayload.of({ buff: same.id, stacks: same.stacks }))
       return same
     }

@@ -34,6 +34,7 @@ class SkillCheckNode extends LogicNodeDef {
     const checkId = strOf(io.input('checkId'), 'perception') || 'perception'
     const dc = Math.round(numOf(io.input('dc'), 12))
     const res = io.env.services.skillCheck(targetId, checkId, dc)
+    if (res.problem) io.issue(res.problem)
     io.note(res.summary, res.passed ? 'pass' : 'fail')
     io.fire(res.passed ? 'pass' : 'fail', { total: numberValue('int', [res.total]) })
   }

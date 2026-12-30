@@ -84,17 +84,19 @@ test('propertyOverrides cascade cleanly (instance -> template -> graph default) 
   const doc = storyboardToLogicGraphDoc(spikeTrapBoard)
 
   // 1. No overrides -> uses graph defaults (2d6, piercing)
-  const defaultDeals: { amount: number; type: string }[] = []
-  const defaultMock = createMockLogicServices()
-  const origDeal = defaultMock.services.dealDamage.bind(defaultMock.services)
-  defaultMock.services.dealDamage = (id, amount, type) => {
-    defaultDeals.push({ amount, type })
-    return origDeal(id, amount, type)
+  /** Runs the trap and says what it dealt. */
+  const dealtWith = (boardInputs?: ReturnType<typeof propertyOverridesToGraphInputs>) => {
+    const deals: { amount: number; type: string }[] = []
+    const { services } = createMockLogicServices()
+    const { runPieces } = services
+    services.runPieces = (run) => {
+      deals.push(...run.defs.map((def) => ({ amount: Number(def.amount), type: String(def.damageType) })))
+      return runPieces(run)
+    }
+    evaluateLogicBoard(doc, { triggererId: 'npc_goblin', boardInputs, services })
+    return deals
   }
-  evaluateLogicBoard(doc, {
-    triggererId: 'npc_goblin',
-    services: defaultMock.services
-  })
+  const defaultDeals = dealtWith()
   assert.equal(defaultDeals.length, 1)
   assert.ok(defaultDeals[0].amount >= 2 && defaultDeals[0].amount <= 12)
   assert.equal(defaultDeals[0].type, 'piercing')
@@ -105,17 +107,7 @@ test('propertyOverrides cascade cleanly (instance -> template -> graph default) 
     cleanPropertyOverrides({ damage: '18' })
   )
   const inputs = propertyOverridesToGraphInputs(doc.properties, merged)
-  const customDeals: { amount: number; type: string }[] = []
-  const customMock = createMockLogicServices()
-  customMock.services.dealDamage = (id, amount, type) => {
-    customDeals.push({ amount, type })
-    return origDeal(id, amount, type)
-  }
-  evaluateLogicBoard(doc, {
-    triggererId: 'npc_goblin',
-    boardInputs: inputs,
-    services: customMock.services
-  })
+  const customDeals = dealtWith(inputs)
   assert.equal(customDeals.length, 1)
   assert.equal(customDeals[0].amount, 18)
   assert.equal(customDeals[0].type, 'poison')
@@ -156,6 +148,7 @@ test('TriggerZone ECS component on a Map Object synthesizes spatial trigger with
 
   assert.equal(triggers.length, 1)
   const tz = triggers[0]
+  assert.equal(tz.object, 'obj_spike_9', 'it names the object carrying it, which is what is on the map')
   assert.equal(tz.fires, 'enter')
   assert.deepEqual(tz.shape, { kind: 'box', x: 92, y: 192, w: 48, h: 48 })
   assert.equal(tz.targets.length, 2)

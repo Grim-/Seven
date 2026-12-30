@@ -10,6 +10,12 @@ export function tilesOfPiece(layer: TileLayerData, piece: TileChunk, reader: Dra
   return out
 }
 
+/** How many squares past its own a tile's picture can reach, whichever way it is turned. */
+export function tileReach({ tilesets, tile }: Pick<DrawContext, 'tilesets' | 'tile'>): number {
+  const longest = Math.max(0, ...tilesets.map((t) => Math.max(t.tile.w, t.tile.h)))
+  return Math.max(0, Math.ceil(longest / Math.max(1, Math.min(tile.w, tile.h))) - 1)
+}
+
 /**
  * Draws one chunk of a tile layer onto `g`, its top-left at the canvas origin, in map pixels (scale `g` to draw it
  * smaller). False when a tile's picture wasn't loaded yet, so it was left out.

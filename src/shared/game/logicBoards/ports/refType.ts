@@ -18,8 +18,9 @@ export function registerRefType(spec: {
   valueNode?: GraphValueNodeSpec
   widget?: string
   tagged?: boolean
+  names?: string
 }): void {
-  const { id, valueNode, widget, tagged, ...rest } = spec
+  const { id, valueNode, widget, tagged, names, ...rest } = spec
   registerGraphType({
     id,
     ...rest,
@@ -29,6 +30,7 @@ export function registerRefType(spec: {
     widget: widget ?? id,
     ...(valueNode ? { valueNode } : {}),
     ...(tagged ? { tagged } : {}),
+    ...(names ? { names } : {}),
     inline: (raw): GraphValue | null => (typeof raw === 'string' ? refValue(id, raw) : null),
     stored: (value) => (value.kind === 'ref' ? value.id : null)
   })

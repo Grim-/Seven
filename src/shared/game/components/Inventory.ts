@@ -314,6 +314,18 @@ export class Inventory extends ItemHolder {
     return taken
   }
 
+  /** How many of an item it holds, all stacks together. */
+  countOf(id: string): number {
+    return this.items.reduce((sum, item) => (item.id === id ? sum + item.count : sum), 0)
+  }
+
+  /** Takes up to `count` of an item, from as many stacks as it needs; returns how many went. */
+  takeOf(id: string, count: number): number {
+    let left = count
+    for (const stack of this.items) if (left > 0 && stack.id === id) left -= this.take(stack, left)
+    return count - left
+  }
+
   changeGold(amount: number): boolean {
     if (this.gold + amount < 0) return false
     this.gold += amount

@@ -1,0 +1,24 @@
+{
+  "id": "swamp",
+  "label": "Swamp",
+  "description": "Mossy marshland, bog pools, murky channels, mud flats, toxic mire pockets, and dark earth rises.",
+  "edge": "deep_water",
+  "code": 7,
+  "order": 60,
+  "rules": [
+    { "id": "deep_sea", "label": "Deep mire", "material": "deep_water", "when": [{ "band": "sea" }, { "field": "height", "lt": -6 }] },
+    { "id": "sea", "label": "Bog water", "material": "bog", "when": [{ "band": "sea" }] },
+    { "id": "shallows", "label": "Murky shallows", "material": "shallows_mud", "when": [{ "band": "shallows" }] },
+    { "id": "beach", "label": "Soggy bank", "material": "loam", "when": [{ "band": "beach" }] },
+    { "id": "frozen", "label": "Frozen bog", "material": "ice", "when": [{ "field": "water", "gt": 0 }, { "field": "temperature", "lt": 0 }] },
+    { "id": "river", "label": "Bog channel", "material": "bog", "when": [{ "field": "water", "gte": 80 }] },
+    { "id": "river_bank", "label": "Murky bank", "material": "shallows_mud", "when": [{ "field": "water", "gte": 60 }] },
+    { "id": "river_edge", "label": "Channel edge", "material": "loam", "when": [{ "field": "water", "gt": 0 }] },
+    { "id": "rises", "label": "Dry rises", "material": "dark_earth", "when": [{ "field": "height", "gt": 9 }] },
+    { "id": "path", "label": "Boardwalks", "material": "dirt", "when": [{ "field": "road", "gte": 0.5 }] },
+    { "id": "toxic_pools", "label": "Toxic pools", "material": "toxic_water", "when": [{ "field": "moisture", "gte": 0.84 }, { "field": "height", "gt": 5 }] },
+    { "id": "pools", "label": "Bog pools", "material": "bog", "when": [{ "field": "moisture", "gte": 0.72 }, { "field": "height", "lte": 4 }] },
+    { "id": "mud_flats", "label": "Mud flats", "material": "mud", "when": [{ "field": "moisture", "gte": 0.42 }, { "field": "moisture", "lt": 0.56 }, { "field": "height", "lte": 5 }] },
+    { "id": "ground", "label": "Mossy mire", "material": "forest_grass", "when": [] }
+  ]
+}

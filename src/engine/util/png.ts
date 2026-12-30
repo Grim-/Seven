@@ -1,4 +1,4 @@
-import { inflateSync } from 'node:zlib'
+import { crc32, deflateSync, inflateSync } from 'node:zlib'
 
 /** A picture's pixels, four bytes (red, green, blue, alpha) each, row by row. */
 export interface Pixels {
@@ -55,6 +55,29 @@ function index(row: Uint8Array, at: number, x: number, depth: number): number {
   if (depth === 8) return row[at + x]
   const bit = x * depth
   return (row[at + (bit >> 3)] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1)
+}
+
+function pngChunk(name: string, data: Uint8Array): Buffer {
+  const out = Buffer.alloc(data.length + 12)
+  out.writeUInt32BE(data.length, 0)
+  out.write(name, 4, 'latin1')
+  out.set(data, 8)
+  out.writeUInt32BE(crc32(out.subarray(4, data.length + 8)), data.length + 8)
+  return out
+}
+
+/** Writes pixels as a PNG file, packed quickly rather than as small as can be. */
+export function writePng({ width, height, rgba }: Pixels): Buffer {
+  const stride = width * 4
+  // Each row starts with its filter: 0, none.
+  const rows = Buffer.alloc((stride + 1) * height)
+  for (let y = 0; y < height; y++) rows.set(rgba.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1)
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(width, 0)
+  head.writeUInt32BE(height, 4)
+  head[8] = 8
+  head[9] = 6
+  return Buffer.concat([Buffer.from(SIGNATURE), pngChunk('IHDR', head), pngChunk('IDAT', deflateSync(rows, { level: 1 })), pngChunk('IEND', Buffer.alloc(0))])
 }
 
 /** Reads a PNG file's pixels (not interlaced). Throws, naming what it can't read, for anything else. */

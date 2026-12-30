@@ -8,25 +8,34 @@ import { dataRoot } from '../../util/paths'
 import { registerConversion } from '../registry'
 
 /**
- * The bundled tileset's marked picture when it has no material links at all (marked before materials were linked
- * on the tileset). Links set since, even emptied, are never touched.
+ * The bundled tileset's marked picture when it is missing any of the material links the bundled sheet ships with
+ * (either before materials were linked on the tileset, or after new bundled materials were added). Existing links
+ * are kept untouched; only missing shipped links are filled in.
  */
-function pending(): { asset: AssetMeta; atlas: SpriteAtlasMeta } | null {
+function pending(): { asset: AssetMeta; atlas: SpriteAtlasMeta; missing: string[] } | null {
   const { asset, atlas } = bundledTilesetPicture()
-  if (!asset?.atlas || asset.atlas.materialTerrains) return null
-  return { asset, atlas: { ...asset.atlas, materialTerrains: atlas.materialTerrains } }
+  const shipped = atlas.materialTerrains
+  if (!asset?.atlas || !shipped) return null
+  const current = asset.atlas.materialTerrains ?? {}
+  const missing = Object.keys(shipped).filter((id) => !current[id])
+  if (!missing.length) return null
+  const merged = { ...current }
+  for (const id of missing) merged[id] = shipped[id]
+  return { asset, atlas: { ...asset.atlas, materialTerrains: merged }, missing }
 }
 
 registerConversion({
-  id: 'bundled-tileset-materials-v1',
+  id: 'bundled-tileset-materials-v2',
   domain: 'bundled-tileset-materials',
   title: 'The bundled tileset links its materials',
   description:
-    'Map generator materials (grass, rock, sea…) no longer carry the bundled sheet’s terrain names; the tileset says which of its terrains draws each one. The bundled tileset picture in your files gets the links it ships with, the same ones materials used before. Until then generated maps draw every material as the map edge.',
+    'Map generator materials (grass, rock, sea, loam, basalt, toxic/arcane water, chasms…) draw from the terrains linked on the tileset picture. The bundled tileset picture in your files gets any missing shipped material links while keeping any links you already set.',
   blocking: true,
   inspect() {
     const found = pending()
-    return found ? { affects: [`${found.asset.name} (material links)`] } : null
+    return found
+      ? { affects: [`${found.asset.name} (${found.missing.length} material link${found.missing.length === 1 ? '' : 's'})`] }
+      : null
   },
   collectBackup() {
     const found = pending()
@@ -39,6 +48,8 @@ registerConversion({
     if (!found) return { summary: 'Nothing to change.' }
     data.assets.setAtlas(found.asset.id, found.atlas)
     if (pending()) throw new Error('Could not verify the material links on ' + found.asset.name)
-    return { summary: `Linked the materials on ${found.asset.name}.` }
+    return {
+      summary: `Linked ${found.missing.length} material${found.missing.length === 1 ? '' : 's'} on ${found.asset.name}.`
+    }
   }
 })

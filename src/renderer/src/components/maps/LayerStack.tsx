@@ -1,7 +1,8 @@
-import { checkConditionGating, resolveObjectState, showsAt, type ConditionGating, type MapLayer, type MapSpace } from '@shared/maps'
+import { useMemo } from 'react'
+import { checkConditionGating, showsAt, type ConditionGating, type MapLayer, type MapSpace } from '@shared/maps'
 import { useViewZoom } from '../space/viewZoom'
 import { OffsetViewArea } from '../space/OffsetViewArea'
-import { layerTypeOf } from './layerTypes'
+import { layerTypeOf, type LayerType } from './layerTypes'
 import './layers'
 
 interface Props {
@@ -12,53 +13,47 @@ interface Props {
   flags?: Record<string, string | number | boolean>
 }
 
+interface ResolvedLayer {
+  type: LayerType
+  layer: MapLayer
+}
+
 export function LayerStack({ map, layers = map.layers, gating, propGating, flags }: Props) {
   const zoom = useViewZoom()
+  const resolved = useMemo<ResolvedLayer[]>(() => {
+    const resolveCtx = { propGating, flags }
+    const out: ResolvedLayer[] = []
+    for (const l of layers) {
+      if (!l.visible || !showsAt(l, zoom)) continue
+      if (!checkConditionGating(gating?.[l.id], flags)) continue
+      const type = layerTypeOf(l)
+      if (!type) continue
+      const effective = type.resolve ? type.resolve(l, resolveCtx) : l
+      if (!effective) continue
+      out.push({ type, layer: effective })
+    }
+    return out
+  }, [layers, zoom, gating, propGating, flags])
+
   return (
     <>
-      {layers
-        .filter((l) => {
-          if (!l.visible || !showsAt(l, zoom)) return false
-          if (!checkConditionGating(gating?.[l.id], flags)) return false
-          if (l.kind === 'object') {
-            if (!checkConditionGating(propGating?.[l.id], flags)) return false
-            const state = resolveObjectState(l, flags)
-            if (!state.visible) return false
-          }
-          return true
-        })
-        .map((l) => {
-          const type = layerTypeOf(l)
-          if (!type) return null
-
-          const effectiveLayer =
-            l.kind === 'object'
-              ? (() => {
-                  const state = resolveObjectState(l, flags)
-                  return {
-                    ...l,
-                    image: state.image,
-                    opacity: state.opacity,
-                    collision: state.collision
-                  }
-                })()
-              : l
-
-          return (
-            <div
-              key={l.id}
-              className="pointer-events-none absolute left-0 top-0"
-              style={{
-                transform: `translate(${effectiveLayer.offset.x}px, ${effectiveLayer.offset.y}px)`,
-                opacity: typeof effectiveLayer.opacity === 'number' && effectiveLayer.opacity > 0 ? effectiveLayer.opacity : 1
-              }}
-            >
-              <OffsetViewArea offset={effectiveLayer.offset}>
-                <type.Layer layer={effectiveLayer as any} map={map} />
-              </OffsetViewArea>
-            </div>
-          )
-        })}
+      {resolved.map(({ type, layer }) => {
+        const Component = type.Layer
+        return (
+          <div
+            key={layer.id}
+            className="pointer-events-none absolute left-0 top-0"
+            style={{
+              transform: `translate(${layer.offset.x}px, ${layer.offset.y}px)`,
+              opacity: typeof layer.opacity === 'number' && layer.opacity > 0 ? layer.opacity : 1
+            }}
+          >
+            <OffsetViewArea offset={layer.offset}>
+              <Component layer={layer} map={map} />
+            </OffsetViewArea>
+          </div>
+        )
+      })}
     </>
   )
 }

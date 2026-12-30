@@ -164,6 +164,25 @@ export class MapCells {
     return best
   }
 
+  /** Nearest grabbable corner or border-edge point within `within` (prefers existing corners over edge projections). */
+  borderPoint(at: Point, within: number): { point: Point; isCorner: boolean } | null {
+    const existing = this.corner(at, within)
+    if (existing) return { point: existing, isCorner: true }
+    let best: { point: Point; isCorner: boolean } | null = null
+    let bestDistance = within
+    for (const part of this.parts) {
+      const found = part.grid.borderPoint(local(part, at), within)
+      if (!found) continue
+      const p = { x: found.point.x + part.origin.x, y: found.point.y + part.origin.y }
+      const distance = Math.hypot(p.x - at.x, p.y - at.y)
+      if (distance <= bestDistance) {
+        best = { point: p, isCorner: found.isCorner }
+        bestDistance = distance
+      }
+    }
+    return best
+  }
+
   /** A line from `a` to `b` split where it crosses cell borders (holes and narrow pieces included): the points, in order. */
   crossings(a: Point, b: Point): Point[] {
     const cuts = new Set<number>()

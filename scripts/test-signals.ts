@@ -2,28 +2,19 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { Catalog } from '../src/shared/game/core'
 import './support/viteGlob'
+import { thingsIn, traits } from './support/gameThing'
 
 // Loaded after the glob hook: the game pieces, defs and signals load their folders.
 const { Body, MAX_CHAIN_DEPTH } = await import('../src/shared/game/components')
-const { createComponent, GameEntity, SignalPayload, blankPayload, signalDef, signalFields, signals, signalsCarrying } = await import('../src/shared/game/core')
+const { SignalPayload, blankPayload, signalDef, signalFields, signals, signalsCarrying } = await import('../src/shared/game/core')
 const { catalogData, catalogFrom, defTypes, starterDefs } = await import('../src/shared/game/defs')
 const { DamagePayload } = await import('../src/shared/game/signals/payloads/DamagePayload')
 const { BeforeDeathPayload } = await import('../src/shared/game/signals/payloads/BeforeDeathPayload')
 const { OnHurt } = await import('../src/shared/game/signals/body/OnHurt')
-type GameEntity = InstanceType<typeof GameEntity>
 
 const cat: Catalog = catalogFrom(catalogData(Object.fromEntries(defTypes().map((t) => [t.type, starterDefs(t)]))))
 
-function thing(name: string, defs: Parameters<typeof createComponent>[0][]): GameEntity {
-  const entity = new GameEntity(name, { kind: 'character_template', id: '' }, name, cat)
-  for (const def of defs) {
-    const made = createComponent(def)
-    assert.ok(made, `could not build ${def.type}`)
-    entity.add(made)
-  }
-  entity.start()
-  return entity
-}
+const thing = thingsIn(cat)
 
 describe('Typed signals', () => {
   it('declares every game signal with a payload class', () => {
@@ -68,7 +59,7 @@ describe('Typed signals', () => {
     const sent: string[] = []
     const thorns = thing('bush', [
       { type: 'body', stat: 'health', base: { health: 50 } },
-      { type: 'trait', id: 'mark', label: 'Mark', comps: [{ type: 'reaction', signal: 'OnHurt', target: 'self', comps: [{ type: 'world.setFlag', on: 'OnUse', flag: 'hit', value: 'true', scope: 'own' }] }] }
+      traits({ type: 'trait', id: 'mark', label: 'Mark', comps: [{ type: 'reaction', signal: 'OnHurt', target: 'self', comps: [{ type: 'world.setFlag', on: 'OnUse', flag: 'hit', value: 'true', scope: 'own' }] }] })
     ])
     const view = (e: { kind: string }) => void sent.push(e.kind)
     thorns.comp(Body)!.damage(1, { type: 'slashing', cause: 'test', source: null }, { view, chainDepth: MAX_CHAIN_DEPTH - 1 })

@@ -1,9 +1,13 @@
 import { tagLine } from '../../tags'
 import { referencesIn } from '../../text'
-import { STORY_NODE_BY_KIND } from './catalog'
+import { isMissingNode, resolveStoryNodeMeta, STORY_NODE_BY_KIND } from './catalog'
 import { storyboardEntryNodeId } from './ports'
 import type { StoryEdge, StoryNode, Storyboard } from './types'
 import { resolveSceneLines, resolveVarOps } from './vars'
+
+/** The texts set on a node that is not one of Seven's own (a Module's, or one that is missing), whose settings may be of any shape; null for Seven's own. */
+export const foreignTexts = (node: StoryNode): string[] | null =>
+  STORY_NODE_BY_KIND[node.kind] ? null : Object.values(node.data as Record<string, unknown>).filter((v): v is string => typeof v === 'string')
 
 /**
  * Extracts all variables/flags read or written by a Storyboard graph so agents & editors
@@ -24,6 +28,11 @@ export function extractStoryboardVars(board: Storyboard): { reads: string[]; wri
   for (const n of board.nodes) {
     const d = n.data
     scanTemplate(n.title)
+    const foreign = foreignTexts(n)
+    if (foreign) {
+      foreign.forEach(scanTemplate)
+      continue
+    }
     scanTemplate(d.text)
     scanTemplate(d.caption)
     scanTemplate(d.subtitle)
@@ -110,6 +119,11 @@ export function extractStoryboardEntityRefs(board: Storyboard): string[] {
 
   for (const n of board.nodes) {
     const d = n.data
+    const foreign = foreignTexts(n)
+    if (foreign) {
+      foreign.forEach(scanText)
+      continue
+    }
     addTyped('sheet', d.speakerSheet)
     addTyped('sheet', d.speakerRef)
     addTyped('sheet', d.actorRef)
@@ -210,7 +224,7 @@ export function describeStoryboardForAgent(board: Storyboard): string {
   }
 
   for (const n of ordered) {
-    const meta = STORY_NODE_BY_KIND[n.kind]
+    const badge = resolveStoryNodeMeta(n.kind)?.badge ?? (isMissingNode(n.kind) ? `MISSING ${n.kind}` : n.kind)
     const entryTag = n.id === entryId ? ' ★ENTRY' : ''
     const d = n.data
     let detail = ''
@@ -253,7 +267,7 @@ export function describeStoryboardForAgent(board: Storyboard): string {
       detail = `Calls sub-graph \`@storyboard:${d.storyboardId || '?'}\`${argPairs.length ? ` (${argPairs.join(', ')})` : ''}${overrideCount ? ` + ${overrideCount} field override(s)` : ''}`
     } else if (n.kind === 'chat_handoff') {
       detail = d.openingPrompt ? `Returns directive: "${d.openingPrompt.slice(0, 100)}"` : 'Returns Chronicle & vars to caller'
-    } else if (d.text || d.caption) {
+    } else if ((d.text || d.caption) && typeof (d.text || d.caption) === 'string') {
       detail = `"${(d.text || d.caption || '').slice(0, 90)}"`
     }
 
@@ -261,7 +275,7 @@ export function describeStoryboardForAgent(board: Storyboard): string {
       const tgt = nodeById.get(e.toNodeId)
       return `[${e.fromPort}] → ${tgt ? tgt.title : e.toNodeId}`
     })
-    lines.push(`- **${n.title}** \`[${meta.badge}]\`${entryTag}${detail ? ` — ${detail}` : ''}${outs.length ? `  \n  ↳ ${outs.join(' · ')}` : ''}`)
+    lines.push(`- **${n.title}** \`[${badge}]\`${entryTag}${detail ? ` — ${detail}` : ''}${outs.length ? `  \n  ↳ ${outs.join(' · ')}` : ''}`)
   }
 
   lines.push('')

@@ -9,12 +9,12 @@ class EntitiesInRadiusNode extends LogicNodeDef {
   readonly subgroupId = 'characters'
   readonly icon = 'Radar'
   readonly tone = 'accent' as const
-  readonly description = 'Find all characters or objects within Radius tiles of Center (great for area traps & auras).'
+  readonly description = 'Find everyone standing within Radius tiles of Center, or of where this happened (great for area traps & auras).'
   readonly order = 303
   readonly inputs = [
     dataIn('map', 'Map', 'mapRef', { optional: true, hint: 'Defaults to the current map when unwired' }),
     dataIn('layer', 'Map Layer', 'string', { optional: true, section: 'Map Layer', hint: 'Map layer id; left out, uses the map’s main layer' }),
-    dataIn('center', 'Center', 'vec2', { default: numberValue('vec2', [0, 0]), hint: 'Center tile coordinates' }),
+    dataIn('center', 'Center', 'vec2', { optional: true, hint: 'The tile in the middle; left out, where this happened' }),
     dataIn('radius', 'Radius', 'float', { default: numberValue('float', [3]), span: { min: 0.5, max: 50, step: 0.5 }, hint: 'Search distance in tiles' })
   ]
   readonly outputs = [dataOut('entities', 'Found Group', 'entityList', 'Everyone standing inside the radius')]

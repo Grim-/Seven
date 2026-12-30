@@ -411,7 +411,6 @@ export function UnifiedAvatarStage({
       {/* Floating Always-Live Status & Direct Framing Bar */}
       <div
         data-canvas-ui
-        data-slate-avoid="top"
         className="pointer-events-none absolute inset-x-3 top-2.5 z-20 flex flex-wrap items-center justify-between gap-2 font-ui text-[10.5px]"
       >
         <div className="pointer-events-auto flex items-center gap-1.5">{headerLeft}</div>
@@ -483,8 +482,7 @@ export function UnifiedAvatarStage({
         </div>
       )}
 
-      <div data-canvas-ui className="contents">
-        <GraphSlateStackProvider>
+      <GraphSlateStackProvider>
           <GraphCanvasSlate
             open={slates.statesOpen}
             storageKey={`${storagePrefix}.states.v3`}
@@ -539,7 +537,6 @@ export function UnifiedAvatarStage({
             />
           </GraphCanvasSlate>
         </GraphSlateStackProvider>
-      </div>
 
       <TilePicker
         open={tileOpen}

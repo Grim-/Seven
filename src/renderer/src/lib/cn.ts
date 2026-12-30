@@ -9,7 +9,7 @@ const twMerge = extendTailwindMerge<'type-role'>({
       shadow: ['panel', 'glow', 'glow-strong']
     },
     classGroups: {
-      'type-role': ['type-eyebrow', 'type-label', 'type-title', 'type-heading', 'type-data'],
+      'type-role': ['type-eyebrow', 'type-label', 'type-title', 'type-heading', 'type-body', 'type-input', 'type-data'],
       'text-transform': ['caps', { caps: [(v: string) => /^\d+(\.\d+)?$/.test(v)] }],
       'bg-color': [{ tone: [(v: string) => /^(panel|card|card-hover|surface|well|sidebar|bg)-\d+$/.test(v)] }]
     }

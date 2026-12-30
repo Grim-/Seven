@@ -1,5 +1,6 @@
-import { useRef, useState, type MouseEvent, type PointerEvent } from 'react'
-import type { Bounds, Point } from '@shared/shapes'
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import type { Bounds, Point, Size } from '@shared/shapes'
+import { swallowNextContextMenu } from '../../../lib/contextMenuSwallow'
 import { useEscapeLayer } from '../../../lib/escape'
 import { spotOver } from '../../space/boxFrame'
 import { linkableThing, thingsAt, type MapThing } from './registry'
@@ -17,12 +18,13 @@ interface Options {
   enabled: boolean
   things: () => MapThing[]
   selection: string[]
+  snapTile?: Size
   onSelection?: (keys: string[]) => void
   onSelectionMenu?: (e: MouseEvent, keys: string[]) => void
   wireDrag?: (from: string, to: string) => void
   intercept?: (thing: MapThing) => boolean
-  /** Dragging one of several picked things moves them all; `done` is true on release. */
-  onMoveSelection?: (keys: string[], by: Point, done: boolean) => void
+  /** Dragging one of several picked things moves them all; `done` is true on release, `'cancel'` on abort. */
+  onMoveSelection?: (keys: string[], by: Point, done: boolean | 'cancel') => void
   /** Takes a click at this spot (map pixels) before any thing under it; true when it did. */
   claim?: (at: Point) => boolean
 }
@@ -30,13 +32,57 @@ interface Options {
 const SAME_SPOT = 5
 const CLICK_SLOP = 4
 
-export function useThingPicking({ area, enabled, things, selection, onSelection, onSelectionMenu, wireDrag, intercept, onMoveSelection, claim }: Options) {
+function snapGroupDelta(by: Point, snapTile: Size | undefined, alt: boolean): Point {
+  const snap = Boolean(snapTile) !== alt
+  if (!snap) return { x: Math.round(by.x), y: Math.round(by.y) }
+  const w = snapTile?.w ?? 32
+  const h = snapTile?.h ?? 32
+  return { x: Math.round(by.x / w) * w, y: Math.round(by.y / h) * h }
+}
+
+export function useThingPicking({
+  area,
+  enabled,
+  things,
+  selection,
+  snapTile,
+  onSelection,
+  onSelectionMenu,
+  wireDrag,
+  intercept,
+  onMoveSelection,
+  claim
+}: Options) {
   const group = useRef<{ from: Point; x: number; y: number; by: Point; moved: boolean } | null>(null)
+  const rafRef = useRef<number | null>(null)
   const down = useRef<{ x: number; y: number } | null>(null)
   const last = useRef<{ x: number; y: number; keys: string; index: number } | null>(null)
   const [chip, setChip] = useState<PickChipState | null>(null)
+  const [groupMoving, setGroupMoving] = useState(false)
 
-  useEscapeLayer(Boolean(onSelection && selection.length), () => onSelection?.([]))
+  const clearRaf = () => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+  }
+  useEffect(() => clearRaf, [])
+
+  const abortGroupMove = () => {
+    clearRaf()
+    const g = group.current
+    group.current = null
+    setGroupMoving(false)
+    if (g?.moved) onMoveSelection?.(selection, { x: 0, y: 0 }, 'cancel')
+  }
+
+  useEscapeLayer(groupMoving || Boolean(onSelection && selection.length), () => {
+    if (group.current?.moved) {
+      abortGroupMove()
+      return
+    }
+    onSelection?.([])
+  })
 
   const mapPoint = (e: MouseEvent): Point => spotOver(e.currentTarget, area, e)
   const skip = (e: MouseEvent) => !enabled || Boolean((e.target as Element).closest('[data-keep]'))
@@ -53,28 +99,52 @@ export function useThingPicking({ area, enabled, things, selection, onSelection,
   const onPointerMove = (e: PointerEvent) => {
     const g = group.current
     if (!g || !onMoveSelection) return
+    if (e.button === 2 || (e.buttons & 2) !== 0) {
+      e.preventDefault()
+      e.stopPropagation()
+      swallowNextContextMenu()
+      abortGroupMove()
+      return
+    }
     if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) <= CLICK_SLOP) return
-    g.moved = true
+    if (!g.moved) {
+      g.moved = true
+      setGroupMoving(true)
+    }
     const p = mapPoint(e)
-    g.by = { x: p.x - g.from.x, y: p.y - g.from.y }
-    onMoveSelection(selection, g.by, false)
+    g.by = snapGroupDelta({ x: p.x - g.from.x, y: p.y - g.from.y }, snapTile, e.altKey)
+    if (rafRef.current === null) {
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null
+        if (group.current) onMoveSelection(selection, group.current.by, false)
+      })
+    }
   }
 
   const onPointerUpCapture = (e: PointerEvent) => {
+    clearRaf()
     const g = group.current
     group.current = null
+    setGroupMoving(false)
     if (g?.moved) onMoveSelection?.(selection, g.by, true)
     const from = source.current
     source.current = null
     if (!wireDrag || !from || !down.current || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) <= CLICK_SLOP) return
-    const to = thingsAt(things(), mapPoint(e)).find(t => linkableThing(t.key))
+    const to = thingsAt(things(), mapPoint(e)).find((t) => linkableThing(t.key))
     if (to && from !== to.key) wireDrag(from, to.key)
   }
 
   const onPointerDownCapture = (e: PointerEvent) => {
+    if (e.button === 2 && group.current) {
+      e.preventDefault()
+      e.stopPropagation()
+      swallowNextContextMenu()
+      abortGroupMove()
+      return
+    }
     source.current = null
     if (wireDrag && !skip(e) && e.button === 0) {
-      source.current = thingsAt(things(), mapPoint(e)).find(t => linkableThing(t.key))?.key ?? null
+      source.current = thingsAt(things(), mapPoint(e)).find((t) => linkableThing(t.key))?.key ?? null
       if (source.current) {
         e.stopPropagation()
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -140,5 +210,16 @@ export function useThingPicking({ area, enabled, things, selection, onSelection,
     setChip(null)
   }
 
-  return { handlers: { onPointerDownCapture, onPointerMove, onPointerUpCapture, onClickCapture, onContextMenuCapture }, chip, clearChip }
+  return {
+    handlers: {
+      onPointerDownCapture,
+      onPointerMove,
+      onPointerUpCapture,
+      onPointerCancelCapture: abortGroupMove,
+      onClickCapture,
+      onContextMenuCapture
+    },
+    chip,
+    clearChip
+  }
 }

@@ -1,5 +1,6 @@
 import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue } from '../../../../../graphTypes'
+import { tell } from '../../parts'
 import { numOf } from '../../read'
 
 class AdvanceClockNode extends LogicNodeDef {
@@ -9,7 +10,7 @@ class AdvanceClockNode extends LogicNodeDef {
   readonly subgroupId = 'world'
   readonly icon = 'Clock'
   readonly tone = 'ok' as const
-  readonly description = 'Advance the World Almanac clock by Minutes.'
+  readonly description = 'Moves the World’s clock on by Minutes: buffs run down, and whatever waits for a time happens.'
   readonly order = 622
   readonly inputs = [
     execIn(),
@@ -18,7 +19,7 @@ class AdvanceClockNode extends LogicNodeDef {
   readonly outputs = [execOut()]
 
   execute(io: LogicNodeIO): void {
-    io.note(io.env.services.advanceClock(Math.round(numOf(io.input('minutes'), 60))), 'pass')
+    tell(io, io.env.services.advanceClock(Math.max(1, Math.round(numOf(io.input('minutes'), 60)))))
     io.fire('next')
   }
 }

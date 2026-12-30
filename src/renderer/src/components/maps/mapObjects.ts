@@ -1,4 +1,5 @@
 import { createContext } from 'react'
+import type { Size } from '@shared/shapes'
 import type { MenuEvent } from '../ui/ContextMenu'
 import type { LayerBase, ObjectLayerData, PictureLayer } from '@shared/maps'
 import type { Component, GameEntity } from '@shared/game/core'
@@ -7,6 +8,8 @@ export type PicturePatch = Partial<Pick<LayerBase & PictureLayer, 'offset' | 'sc
 
 export interface MapObjectHandlers {
   selected?: string | null
+  /** Active studio tile grid size when grid snap is enabled (`Alt` inverts). */
+  snapTile?: Size
   locked?: (id: string) => boolean
   onPick?: (object: ObjectLayerData, e: MenuEvent) => void
   onMenu?: (object: ObjectLayerData, e: MenuEvent) => void

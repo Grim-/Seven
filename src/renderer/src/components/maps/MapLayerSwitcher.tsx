@@ -7,6 +7,7 @@ import { overviewKeysOver, overviewLevels, overviewPlace } from '@shared/mapLaye
 import { mapSpaces } from '@shared/mapLayers/completeMap'
 import { cn } from '../../lib/cn'
 import { openMenu, type MenuItem } from '../ui'
+import { OverviewTileCanvas } from './OverviewPictures'
 import { useOverviewPictures } from './useOverviewPictures'
 
 /** A thumbnail's side, in screen pixels. */
@@ -18,22 +19,22 @@ export function MapLayerThumb({ held, space, size = THUMB_PX }: { held: HeldMap 
   const side = Math.max(1, area.columns, area.rows)
   const level = Math.min(overviewLevels(area) - 1, Math.max(0, Math.ceil(Math.log2(side / COLLISION_CHUNK))))
   const keys = useMemo(() => overviewKeysOver(area, level), [area, level])
-  const urls = useOverviewPictures(held, space.id, level, keys)
+  const canvases = useOverviewPictures(held, space.id, level, keys)
   const scale = size / side
   return (
     <span className="relative block overflow-hidden" style={{ width: area.columns * scale, height: area.rows * scale }}>
       {keys.map((key) => {
-        const url = urls.get(key)
-        if (!url) return null
+        const source = canvases.get(key)
+        if (!source) return null
         const { column, row, span } = overviewPlace(key, level)
         return (
-          <img
+          <OverviewTileCanvas
             key={key}
-            src={url}
-            alt=""
-            draggable={false}
-            className="absolute max-w-none [image-rendering:pixelated]"
-            style={{ left: (column - area.column) * scale, top: (row - area.row) * scale, width: span * scale, height: span * scale }}
+            source={source}
+            left={(column - area.column) * scale}
+            top={(row - area.row) * scale}
+            width={span * scale}
+            height={span * scale}
           />
         )
       })}
@@ -79,7 +80,7 @@ export function MapLayerSwitcher({ map, held, active, onPick, onAdd, onRemove, c
     openMenu(e, target ? target.name : 'Map layers', items)
   }
   return (
-    <div data-slate-avoid="bottom" onContextMenu={(e) => menuFor(e)} className={cn('pointer-events-auto flex items-end gap-1.5 border border-line/60 tone-panel-90 p-1.5 shadow-panel', className)}>
+    <div onContextMenu={(e) => menuFor(e)} className={cn('pointer-events-auto flex items-end gap-1.5 border border-line/60 tone-panel-90 p-1.5 shadow-panel', className)}>
       {spaces.map((s) => (
         <div key={s.id} className="group relative shrink-0" onContextMenu={(e) => menuFor(e, s)}>
           <button

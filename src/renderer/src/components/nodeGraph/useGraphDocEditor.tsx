@@ -1,7 +1,8 @@
 import { useCallback, useMemo } from 'react'
-import { ClipboardPaste, Copy, ListTree, Plug, Wrench } from 'lucide-react'
+import { ClipboardPaste, Copy, Eraser, ListTree, Plug, Wrench } from 'lucide-react'
 import {
   ADDED_INPUTS_KEY,
+  addedInputs,
   boundProperty,
   makeNodeProperty,
   COLLAPSED_KEY,
@@ -29,8 +30,13 @@ import {
   valueNodeFor,
   valuePart,
   valueParts,
+  addNode,
+  fittingInputs,
+  insertOnWire,
+  makePlacedNode,
   wireConversionNote,
   wireFit,
+  wireInput,
   wireTarget,
   type GraphNodeRun,
   type GraphNodeSpec,
@@ -57,7 +63,7 @@ import { useGraphClipboardProps } from './useGraphClipboardProps'
 import { useExtensions } from '../../lib/useExtensions'
 import { noteFailure } from '../../store/problems'
 import type { NodeGraphEditorProps } from './NodeGraphEditor'
-import type { GraphNodeItem, GraphNodeTemplate, GraphPort, GraphPortTone } from './types'
+import type { GraphNodeItem, GraphNodeTemplate, GraphPort, GraphPortTone, GraphWiring } from './types'
 
 /** The port colour of a type, from its registration. */
 export const toneOf = (type: PortType | null | undefined): GraphPortTone => (graphTypeRegistry.get(type?.type ?? '')?.tone ?? 'default') as GraphPortTone
@@ -150,6 +156,7 @@ export type GraphDocEditorProps<N> = Pick<
   | 'onConnect'
   | 'canConnect'
   | 'describeConnection'
+  | 'wiring'
   | 'onDisconnect'
   | 'onAddNode'
   | 'onDeleteNodes'
@@ -268,6 +275,8 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     if (!hasPortEditor(targetSpec)) return false
     const targetType = graphTypeRegistry.get(targetSpec.type.type)
     if (!targetType?.inline) return false
+    // What such a setting holds is its own shape, so it only goes back into the same setting.
+    if (targetType.unwired) return targetSpec.type.type === clip.typeId && targetSpec.id === clip.portId
     if (targetSpec.type.type === clip.typeId) return true
     const sourceType = graphTypeRegistry.get(clip.typeId)
     if (!sourceType) return false
@@ -532,6 +541,7 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
                 flow: i.flow ?? flowOf(i.type),
                 shape: i.shape ?? portShapeOf(i.type.type, inSpatial),
                 typeLabel: portTypeLabel(i.type),
+                wireable: !graphTypeRegistry.get(i.type.type)?.unwired,
                 defaultNote: defaultNoteOf(spec),
                 removable: added(node).has(i.id),
                 preset: i.default !== undefined || i.stored !== undefined || !!i.optional,
@@ -597,17 +607,24 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
   )
   const onRemoveInput = useCallback(
     (nodeId: string, portId: string) =>
-      setGraph((prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) => {
-          if (n.id !== nodeId) return n
-          const params = { ...n.params, [ADDED_INPUTS_KEY]: stringList(n.params[ADDED_INPUTS_KEY]).filter((id) => id !== portId) }
-          delete params[inlineKey(portId)]
-          return { ...n, params }
-        }),
-        edges: prev.edges.filter((e) => !(e.toNodeId === nodeId && splitPort(e.toPort ?? '')[0] === portId))
-      })),
-    [setGraph]
+      setGraph((prev) => {
+        const node = prev.nodes.find((n) => n.id === nodeId)
+        const def = node && lookup.get(node.kind)
+        if (!node || !def) return prev
+        const params: Record<string, unknown> = { ...node.params, [ADDED_INPUTS_KEY]: addedInputs(node.params).filter((id) => id !== portId) }
+        delete params[inlineKey(portId)]
+        // An output that came with the input goes with it, and so do its wires.
+        const kept = new Set(nodeOutputs(def, params, prev).map((o) => o.id))
+        const gone = new Set(nodeOutputs(def, node.params, prev).flatMap((o) => (kept.has(o.id) ? [] : [o.id])))
+        return {
+          ...prev,
+          nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, params } : n)),
+          edges: prev.edges.filter(
+            (e) => !(e.toNodeId === nodeId && splitPort(e.toPort ?? '')[0] === portId) && !(e.fromNodeId === nodeId && gone.has(e.fromPort))
+          )
+        }
+      }),
+    [setGraph, lookup]
   )
   const onTogglePortExpand = useCallback(
     (nodeId: string, portId: string, side: 'in' | 'out') =>
@@ -799,6 +816,9 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
           }
         }
       ]
+      if (node.params[inlineKey(spec.id)] !== undefined) {
+        items.push({ label: `Clear "${spec.label}"`, icon: <Eraser className="h-3.5 w-3.5" />, onSelect: () => setInline(node.id, spec.id, undefined) })
+      }
 
       if (copiedPort && canPastePort(spec, copiedPort)) {
         const pasteLabel = copiedPort.label === spec.label ? `Paste "${copiedPort.label}"` : `Paste "${copiedPort.label}" into "${spec.label}"`
@@ -884,58 +904,107 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     [setGraph]
   )
 
+  /** The graph with a new wire; with no input named it goes into the one that suits it best, and nothing is wired when none does. */
+  const connected = useCallback(
+    (prev: G, fromNodeId: string, fromPort: string, toNodeId: string, toPort?: string): G => {
+      const resolvedToPort = toPort ?? wireInput(lookup, prev, fromNodeId, fromPort, toNodeId, run)
+      if (!resolvedToPort) return prev
+      const targetNode = prev.nodes.find((n) => n.id === toNodeId)
+      const targetDef = targetNode ? lookup.get(targetNode.kind) : undefined
+      const targetInputs = targetDef && targetNode ? nodeInputs(targetDef, targetNode.params) : []
+      const firstInput = targetInputs[0]?.id
+      const fromOrdered = isOrderedOut(prev, fromNodeId, fromPort)
+      if (!fromOrdered) {
+        const exists = prev.edges.some(
+          (e) => e.fromNodeId === fromNodeId && e.fromPort === fromPort && e.toNodeId === toNodeId && e.toPort === resolvedToPort
+        )
+        if (exists) return prev
+      }
+      const targetSpec = targetInputs.find((i) => i.id === resolvedToPort)
+      const isEventTarget = Boolean(targetSpec && (targetSpec.flow === 'event' || flowOf(targetSpec.type) === 'event'))
+      // Data inputs take a single incoming wire (replacing any previous wire); event/flow inputs accept fan-in and multi-step sequences.
+      const filtered = isEventTarget ? prev.edges : prev.edges.filter((e) => !(e.toNodeId === toNodeId && (e.toPort ?? firstInput) === resolvedToPort))
+      const created = { id: newId('e'), fromNodeId, fromPort, toNodeId, toPort: resolvedToPort }
+      const edges = fromOrdered ? insertOrderedEdgeByY(prev.nodes, filtered, created) : [...filtered, created]
+      return { ...prev, edges }
+    },
+    [lookup, run, isOrderedOut]
+  )
+
   const onConnect = useCallback(
     (fromNodeId: string, fromPort: string, toNodeId: string, toPort?: string) => {
-      if (fromNodeId === toNodeId) return
-      setGraph((prev) => {
-        const targetNode = prev.nodes.find((n) => n.id === toNodeId)
-        const targetDef = targetNode ? lookup.get(targetNode.kind) : undefined
-        const targetInputs = targetDef && targetNode ? nodeInputs(targetDef, targetNode.params) : []
-        const firstInput = targetInputs[0]?.id
-        const resolvedToPort = toPort ?? firstInput
-        const fromOrdered = isOrderedOut(prev, fromNodeId, fromPort)
-        if (!fromOrdered) {
-          const exists = prev.edges.some(
-            (e) => e.fromNodeId === fromNodeId && e.fromPort === fromPort && e.toNodeId === toNodeId && e.toPort === resolvedToPort
-          )
-          if (exists) return prev
-        }
-        const targetSpec = targetInputs.find((i) => i.id === resolvedToPort)
-        const isEventTarget = Boolean(targetSpec && (targetSpec.flow === 'event' || flowOf(targetSpec.type) === 'event'))
-        // Data inputs take a single incoming wire (replacing any previous wire); event/flow inputs accept fan-in and multi-step sequences.
-        const filtered =
-          resolvedToPort && !isEventTarget
-            ? prev.edges.filter((e) => !(e.toNodeId === toNodeId && (e.toPort ?? firstInput) === resolvedToPort))
-            : prev.edges
-        const created = { id: newId('e'), fromNodeId, fromPort, toNodeId, toPort: resolvedToPort }
-        const edges = fromOrdered ? insertOrderedEdgeByY(prev.nodes, filtered, created) : [...filtered, created]
-        return { ...prev, edges }
-      })
+      if (fromNodeId !== toNodeId) setGraph((prev) => connected(prev, fromNodeId, fromPort, toNodeId, toPort))
     },
-    [setGraph, lookup, isOrderedOut]
+    [setGraph, connected]
   )
 
   const onDisconnect = useCallback((edgeId: string) => setGraph((prev) => ({ ...prev, edges: prev.edges.filter((e) => e.id !== edgeId) })), [setGraph])
 
+  /** A new node of a kind, with the settings kept for that kind and any given. */
+  const newNode = useCallback(
+    (kind: string, at: { x: number; y: number }, params?: Record<string, unknown>) => makePlacedNode(lookup, kind, at, { ...(nodeDefaults[kind] ?? {}), ...params }) as N,
+    [lookup, nodeDefaults]
+  )
+
   const onAddNode = useCallback(
     (kind: string, at: { x: number; y: number }, autoConnectFrom?: { fromNodeId: string; fromPort: string }, params?: Record<string, unknown>) => {
-      const def = lookup.get(kind)
-      const id = newId('n')
-      const saved = { ...(nodeDefaults[kind] ?? {}), ...params }
-      const nextNode = { id, kind, x: Math.round(at.x), y: Math.round(at.y), params: def ? nodeParams(def, saved) : { ...saved } } as N
-      const firstInput = def ? nodeInputs(def, nextNode.params)[0] : undefined
-      setGraph((prev) => ({
-        ...prev,
-        nodes: [...prev.nodes, nextNode],
-        edges:
-          autoConnectFrom && firstInput
-            ? [...prev.edges, { id: newId('e'), fromNodeId: autoConnectFrom.fromNodeId, fromPort: autoConnectFrom.fromPort, toNodeId: id, toPort: firstInput.id }]
-            : prev.edges
-      }))
-      onSelectNode(id)
-      return id
+      const node = newNode(kind, at, params)
+      setGraph((prev) => {
+        const next = addNode(prev, node)
+        return autoConnectFrom ? connected(next, autoConnectFrom.fromNodeId, autoConnectFrom.fromPort, node.id) : next
+      })
+      onSelectNode(node.id)
+      return node.id
     },
-    [lookup, nodeDefaults, setGraph, onSelectNode]
+    [newNode, connected, setGraph, onSelectNode]
+  )
+
+  const wiring = useMemo<GraphWiring>(
+    () => ({
+      offerFrom: (nodeId, portId) => {
+        const type = outputType(lookup, graph, nodeId, portId, run)
+        if (!type) return null
+        return {
+          title: `Connect ${portTypeLabel(type)}`,
+          fit: ({ kind, params }) => {
+            const def = lookup.get(kind)
+            const best = def && fittingInputs(def, newNode(kind, { x: 0, y: 0 }, params).params, type)[0]
+            return best ? { into: best.input.label, rank: best.rank } : null
+          }
+        }
+      },
+      offerBetween: (edgeId) => {
+        const edge = graph.edges.find((e) => e.id === edgeId)
+        const type = edge && outputType(lookup, graph, edge.fromNodeId, edge.fromPort, run)
+        if (!type) return null
+        return {
+          title: `Insert on ${portTypeLabel(type)} wire`,
+          fit: ({ kind, params }) => {
+            const node = newNode(kind, { x: 0, y: 0 }, params)
+            const best = insertOnWire(lookup, addNode(graph, node), edgeId, node.id, run)?.input
+            return best ? { into: best.input.label, rank: best.rank } : null
+          }
+        }
+      },
+      insertPorts: (edgeId, nodeId) => {
+        const made = insertOnWire(lookup, graph, edgeId, nodeId, run)
+        return made && { inPort: made.input.input.id, outPort: made.outPort }
+      },
+      insertNode: (edgeId, nodeId, at) =>
+        setGraph((prev) => {
+          const moved = { ...prev, nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, x: Math.round(at.x), y: Math.round(at.y) } : n)) }
+          return insertOnWire(lookup, moved, edgeId, nodeId, run)?.graph ?? moved
+        }, 'Insert node on wire'),
+      addBetween: (edgeId, { kind, params }, at) => {
+        const node = newNode(kind, at, params)
+        setGraph((prev) => {
+          const next = addNode(prev, node)
+          return insertOnWire(lookup, next, edgeId, node.id, run)?.graph ?? next
+        }, 'Insert node on wire')
+        onSelectNode(node.id)
+      }
+    }),
+    [lookup, graph, run, newNode, setGraph, onSelectNode]
   )
 
   /** Places the Value node of a property's type, bound to it (a property dragged onto the canvas). */
@@ -1007,6 +1076,7 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     onConnect,
     canConnect,
     describeConnection,
+    wiring,
     onDisconnect,
     onAddNode,
     onDeleteNodes,

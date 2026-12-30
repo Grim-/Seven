@@ -61,7 +61,12 @@ const ROWS: [string, string, Expect, string?][] = [
   ['map', 'map', 'same', 'map'],
   ['map', 'float', 'converted', 'float'],
   ['map', 'tile', 'converted', 'tile'],
-  ['map', 'biome', 'converted', 'biome']
+  ['map', 'biome', 'converted', 'biome'],
+  // Image
+  ['image', 'image', 'same', 'image'],
+  ['image', 'float', 'rejected'],
+  ['image', 'map', 'rejected'],
+  ['float', 'image', 'rejected']
 ]
 
 const LIFTS: [string[], string][] = [

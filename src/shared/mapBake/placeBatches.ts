@@ -12,7 +12,7 @@ import { CoverKeeper } from './coverKeeper'
 import { draftEdit, heldDraft, layerTree } from './draft'
 import { generatedParts } from './generatedParts'
 import { outlineCellsEdit, withCellHeaders } from './heldHost'
-import { madeLand, NO_MADE_LAND } from './change'
+import { madeLand, NO_LAND } from './change'
 import { placeGenerated, withCellsRemade, type PlaceInput } from './place'
 import { bakeTarget } from './registry'
 import type { BakeHost } from './runner'
@@ -39,7 +39,7 @@ function areaWithLand(area: TileArea, land: TileArea | null, lies: TileArea): Ti
  * hold it: each batch of `batch` chunks the result covers is held with the layers inside that complete map, gets the
  * result there (read over those chunks and as far past as its tiles' blends reach), is saved and let go, so memory stays
  * one batch whatever the map's size (`placeGenerated` says what goes in). With `covers`, the chunks only the old land
- * reached lose it first; what lies outside both is never read. A `changing` result goes in where there is made land.
+ * reached lose it first; what lies outside both is never read. A `changing` result goes in where the map has land.
  * Steps `work` by chunks and stops between batches once its signal aborts. Returns the outline as saved.
  */
 export async function placeInBatches(start: MapData, input: PlaceSourceInput, stored: BakeHost, batch: number, work: WorkHandle | null): Promise<MapData> {
@@ -49,9 +49,8 @@ export async function placeInBatches(start: MapData, input: PlaceSourceInput, st
   if (!was) throw new Error(`${start.name} has no map to place into.`)
   const land = madeLand(was)
   const whole = { column, row, columns: source.width, rows: source.height }
-  const changeable = land && areaShared(land, was.area)
-  const lies = input.changing ? changeable && areaShared(whole, changeable) : whole
-  if (!lies) throw new Error(`${was.name} ${NO_MADE_LAND}`)
+  const lies = input.changing ? areaShared(whole, was.area) : whole
+  if (!lies) throw new Error(`${was.name} ${NO_LAND}`)
   const area = input.changing ? was.area : covers ? areaWithLand(was.area, land, lies) : areaAround(was.area, lies)
   checkArea(area, was.name)
   const sized = { ...start, layers: changeLayer(start.layers, was.id, () => ({ ...was, area })) }
@@ -66,6 +65,9 @@ export async function placeInBatches(start: MapData, input: PlaceSourceInput, st
   const cut = new Set(keep && land ? chunkKeysOver(land).filter((key) => !keep.whole(key)) : [])
   const beyond = [...cut].filter((key) => !covered.has(key))
   work?.total(beyond.length + keys.length)
+  // Yield a macrotask so engine work-start IPC flushes to the renderer before heavy synchronous chunk work starts.
+  const yieldTick = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+  if (work) await yieldTick()
   let now = outline
   for (const keysNow of inBatches(beyond, batch)) {
     if (work?.signal.aborted) break
@@ -78,6 +80,7 @@ export async function placeInBatches(start: MapData, input: PlaceSourceInput, st
       host.release?.()
     }
     work?.step(keysNow.length)
+    if (work) await yieldTick()
   }
   for (const keysNow of inBatches(keys, batch)) {
     if (work?.signal.aborted) break
@@ -113,6 +116,7 @@ export async function placeInBatches(start: MapData, input: PlaceSourceInput, st
       host.release?.()
     }
     work?.step(keysNow.length)
+    if (work) await yieldTick()
   }
   // Stopped part way, what the result made is not whole, so the map keeps none of it.
   if (keeper) {

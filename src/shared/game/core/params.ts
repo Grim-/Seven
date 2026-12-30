@@ -83,6 +83,9 @@ const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typ
 const objects = (spec: ParamSpec, raw: unknown): unknown => (Array.isArray(raw) ? raw.filter(isObject) : spec.default)
 const named = (v: unknown): v is string => typeof v === 'string' && v !== ''
 const NUMBER: ParamKindDef = {
+  // Scrubbed where it has a start and both ends; the param's own editor also shows one that is not set.
+  port: ({ min, max, default: start }) =>
+    typeof start === 'number' && min !== undefined && max !== undefined ? { type: 'float', span: { min, max, step: max - min > 10 ? 1 : 0.05 } } : { type: 'float', ownEditor: true },
   clean: (spec, raw) => {
     const n = typeof raw === 'number' ? raw : Number(raw)
     if (!Number.isFinite(n)) return spec.default
@@ -91,9 +94,15 @@ const NUMBER: ParamKindDef = {
 }
 
 registerParamKind('number', { ...NUMBER, schema: () => ({ type: ['number', 'null'] }) })
-registerParamKind('duration', NUMBER)
-registerParamKind('flag', { clean: (_, raw) => raw === true, schema: () => ({ type: ['boolean', 'null'] }) })
+registerParamKind('duration', { ...NUMBER, port: () => ({ type: 'float', ownEditor: true }) })
+registerParamKind('gameTag', { port: () => ({ type: 'string', ownEditor: true }) })
+registerParamKind('flag', { port: () => ({ type: 'bool' }), clean: (_, raw) => raw === true, schema: () => ({ type: ['boolean', 'null'] }) })
+registerParamKind('text', { port: () => ({ type: 'string' }) })
+registerParamKind('signal', { port: () => ({ type: 'signal' }) })
+registerParamKind('worldPlace', { port: () => ({ type: 'place' }) })
+registerParamKind('worldFaction', { port: () => ({ type: 'faction' }) })
 registerParamKind('formula', {
+  port: () => ({ type: 'dice', ownEditor: true }),
   clean: (spec, raw) => (typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : typeof raw === 'string' ? raw : spec.default),
   schema: () => ({ type: ['string', 'number', 'null'] })
 })
@@ -102,6 +111,7 @@ registerParamKind('color', {
   schema: () => ({ type: ['string', 'null'], pattern: '^#[0-9a-fA-F]{6}$' })
 })
 registerParamKind('choice', {
+  port: (spec) => ({ type: 'string', choices: (spec.choices ?? []).map((value) => ({ value, label: choiceLabel(spec, value) })) }),
   clean: (spec, raw) => (typeof raw === 'string' && spec.choices?.includes(raw) ? raw : spec.default),
   schema: (spec) => (spec.choices?.length ? { enum: [...spec.choices, null] } : { type: ['string', 'null'] })
 })
@@ -119,7 +129,8 @@ registerParamKind('entry', {
 })
 registerParamKind('storedAction', {
   refs: (_, value, walk) => walk.entry('storyboard', value),
-  swap: (_, value, swap) => (named(value) ? swap.entry(value, 'storyboard') : value)
+  swap: (_, value, swap) => (named(value) ? swap.entry(value, 'storyboard') : value),
+  port: () => ({ type: 'storyboardRef' })
 })
 registerParamKind('values', {
   clean: (spec, raw) => (isObject(raw) ? Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : spec.default),
@@ -234,6 +245,9 @@ registerParamKind('inlineBoard', {
 })
 
 export const choiceLabel = (spec: ParamSpec, value: string): string => spec.labels?.[value] ?? value
+
+/** A param's name for people: its own label, or its key made readable. */
+export const paramLabel = (key: string, spec: ParamSpec): string => spec.label ?? key.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
 
 export function cleanInteractionPoints(raw: unknown): ComponentDef[] {
   return cleanComponents(raw).filter(def => componentClass(def.type)?.AUTHORING === 'interactionPoints')

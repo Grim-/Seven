@@ -104,6 +104,11 @@ export class MapUndoRecord {
     }
   }
 
+  /** The chunks changed since the record started, by layer. */
+  changed(): Record<string, string[]> {
+    return Object.fromEntries([...this.kept].map(([layer, keys]) => [layer, [...keys]]))
+  }
+
   /** The map as it was when the record started, however much of it has been changed since: `start` is how it was read then. */
   asItWas(start: ChunkedMapRead): ChunkedMapRead {
     return {

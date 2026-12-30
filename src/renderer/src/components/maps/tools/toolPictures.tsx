@@ -156,6 +156,92 @@ export function RectModePicture() {
   )
 }
 
+export function HollowRectModePicture() {
+  return (
+    <svg viewBox="0 0 64 40" fill="none" strokeWidth={1.5} strokeLinejoin="round">
+      <TileGrid />
+      <path fillRule="evenodd" d="M10 6 H50 V32 H10 Z M18 13 H42 V25 H18 Z" className={FILL} />
+    </svg>
+  )
+}
+
+export function EllipseModePicture() {
+  return (
+    <svg viewBox="0 0 64 40" fill="none" strokeWidth={1.5}>
+      <TileGrid />
+      <ellipse cx="32" cy="20" rx="20" ry="12" className={FILL} />
+    </svg>
+  )
+}
+
+export function HollowEllipseModePicture() {
+  return (
+    <svg viewBox="0 0 64 40" fill="none" strokeWidth={1.5}>
+      <TileGrid />
+      <path
+        fillRule="evenodd"
+        d="M11 20 A21 13 0 1 0 53 20 A21 13 0 1 0 11 20 Z M19 20 A13 7 0 1 0 45 20 A13 7 0 1 0 19 20 Z"
+        className={FILL}
+      />
+    </svg>
+  )
+}
+
+export function LassoModePicture() {
+  return (
+    <svg viewBox="0 0 64 40" fill="none" strokeWidth={1.5} strokeLinejoin="round">
+      <TileGrid />
+      <path d="M12 24 C10 10, 26 6, 36 12 C48 18, 54 10, 52 24 C50 34, 20 36, 12 24 Z" className={FILL} strokeDasharray="3 2" />
+      <circle cx="12" cy="24" r="2.5" className="fill-accent stroke-accent" />
+    </svg>
+  )
+}
+
+export function ReplaceModePicture() {
+  return (
+    <svg viewBox="0 0 64 40" fill="none" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <TileGrid />
+      <rect x="10" y="8" width="16" height="24" className="fill-warn/20 stroke-warn/70" />
+      <rect x="38" y="8" width="16" height="24" className={FILL} />
+      <path d="M27 16 H37 M34 13 L37 16 L34 19 M37 24 H27 M30 21 L27 24 L30 27" className={MARK} />
+    </svg>
+  )
+}
+
+export function LineScatterPicture() {
+  return (
+    <svg viewBox="0 0 64 40" fill="none" strokeWidth={1.5} strokeLinejoin="round">
+      <path d="M8 32 L56 8" className="stroke-line/70" strokeDasharray="3 2" />
+      {[
+        [10, 31],
+        [24, 24],
+        [38, 17],
+        [52, 10]
+      ].map(([x, y]) => (
+        <rect key={`${x}`} x={x - 3.5} y={y - 3.5} width="7" height="7" className={FILL} />
+      ))}
+    </svg>
+  )
+}
+
+export function BoxScatterPicture() {
+  return (
+    <svg viewBox="0 0 64 40" fill="none" strokeWidth={1.5} strokeLinejoin="round">
+      <rect x="10" y="6" width="44" height="28" className="stroke-accent/70" strokeDasharray="3 2" />
+      {[
+        [18, 14],
+        [32, 14],
+        [46, 14],
+        [18, 26],
+        [32, 26],
+        [46, 26]
+      ].map(([x, y]) => (
+        <rect key={`${x}-${y}`} x={x - 3} y={y - 3} width="6" height="6" className={FILL} />
+      ))}
+    </svg>
+  )
+}
+
 export function LineModePicture() {
   return (
     <svg viewBox="0 0 64 40" fill="none" strokeWidth={1.5} strokeLinecap="round">

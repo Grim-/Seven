@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react'
 import { cn } from '../../lib/cn'
+import { pointerLight } from '../../lib/pointerLight'
 import type { ShellHandlers, ShellItem, ShellViewProps } from './shellTypes'
 import { Pressable } from './Pressable'
 import { VirtualGrid } from './VirtualGrid'
@@ -37,7 +38,7 @@ const GalleryCell = memo(function GalleryCell({
       <span className="shell-corner bottom-0 right-0 border-b border-r" />
       {item.action && <ShellAction className="absolute right-2 top-2 z-10">{item.action}</ShellAction>}
       {item.thumb ? (
-        <span className="shell-clip relative block aspect-[4/3] w-full overflow-hidden">
+        <span {...pointerLight} data-on={picked} className="light shell-clip relative block aspect-[4/3] w-full overflow-hidden">
           {item.thumb}
           {(item.tag || item.subtitle) && (
             <span className="pointer-events-none absolute bottom-1 left-1.5 max-w-[calc(100%-0.75rem)] truncate border border-secondary-ink/40 tone-panel-85 px-1 py-0.5 font-label text-[9px] font-semibold tracking-[0.12em] text-secondary-ink opacity-0 transition-opacity group-hover:opacity-100">

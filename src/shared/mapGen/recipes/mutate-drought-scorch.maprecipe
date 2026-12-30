@@ -12,16 +12,39 @@ description = Raises temperature and drains moisture across the map, turning lus
 heat = float(value=0.45, span={ min: 0, max: 1, step: 0.01 }) name="Heat Spike" section="Climate" exposed=true
 aridity = float(value=0.5, span={ min: 0, max: 1, step: 0.01 }) name="Moisture Loss" section="Climate" exposed=true
 
+dry_rivers = bool(value=true) name="Dry Up Rivers" section="Rivers" exposed=true
+riverbed = tile(value=cracked_earth) name="Riverbed" section="Rivers" exposed=true
+repaint = bool(value=false) name="Repaint as One Biome" section="Repaint" hint="Off, every place keeps its own Biome" exposed=true
+biome = biome(value=temperate) name="Biome" section="Repaint" hint="Used when Repaint is on" exposed=true
+
 [nodes]
+n_heat = value_unit property=heat at=-260,180
+n_arid = value_unit property=aridity at=-260,280
+p_dry = value_bool property=dry_rivers at=-260,380
+p_bed = value_tile property=riverbed at=-260,480
+p_repaint = value_bool property=repaint at=-260,580
+p_biome = value_biome property=biome at=-260,680
 n_map = map_in at=60,180
-n_heat = value_unit property=heat at=60,380
-n_arid = value_unit property=aridity at=60,520
-n_add_t = math_add at=380,340
-n_sub_m = math_subtract at=380,500
-n_fill = fill_map(fill=temperate, invert=false) at=720,180
-n_out = map_output(layerName="Drought", goBetween=true) at=1040,180
+n_add_t = math_add at=380,420
+n_sub_m = math_subtract at=380,700
+n_fill = fill_map at=720,180
+n_river = value_tile(value=fresh_water) at=720,700
+n_rivers = select_tile at=1040,560
+n_drying = math_multiply at=1340,560
+n_dried = fill_map at=1340,180
+n_out = map_output(layerName="Drought", goBetween=true) at=1640,180
 
 [wires]
+p_biome.value -> n_fill.fill
+p_repaint.value -> n_fill.mask
+n_map.out.tiles -> n_rivers.tiles
+n_river.value -> n_rivers.tile
+n_rivers.mask -> n_drying.a
+p_dry.value -> n_drying.b
+n_fill.out -> n_dried.in
+n_drying.out -> n_dried.mask
+p_bed.value -> n_dried.fill
+n_dried.out -> n_out.map
 n_map.out -> n_fill.in
 n_map.out.temperature -> n_add_t.a
 n_heat.value -> n_add_t.b
@@ -29,4 +52,3 @@ n_add_t.out -> n_fill.in.temperature
 n_map.out.moisture -> n_sub_m.a
 n_arid.value -> n_sub_m.b
 n_sub_m.out -> n_fill.in.moisture
-n_fill.out -> n_out.map

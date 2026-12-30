@@ -50,6 +50,8 @@ import { clearPersonal, isLockedError, useVault } from './vault'
 import { useStyleList } from './styles'
 import { focusedConversation, openChat, openConversations, recheckOpen } from '../lib/conversation'
 import { useWindows } from './windows'
+import { leaveEverything, listenUnsaved } from './unsaved'
+import { allowedRequest } from '../lib/transport'
 import { usePlaces } from './places'
 import { useDownloads } from './downloads'
 import { checkConversions } from './conversions'
@@ -138,6 +140,8 @@ export async function bootstrap(windowMode: WindowMode = 'app'): Promise<void> {
   useWindows.getState().setHome('chat')
 
   on('app.focusSession', ({ sessionId }) => openChat(sessionId))
+  on('app.quitAsked', () => leaveEverything(() => void main('app.quit').catch(failed('Could not quit Seven'))))
+  if (allowedRequest('main', 'app.unsaved')) listenUnsaved((any) => void main('app.unsaved', { any }).catch(noteFailure('app', 'Could not note what is not saved')))
 
   on('engine.status', (status) => {
     const previous = useApp.getState().engine

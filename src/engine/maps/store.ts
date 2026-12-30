@@ -9,7 +9,7 @@ import { childLayers, cleanMap, mapMeta, type MapLayer, type MapData, type MapMe
 import { dataRoot } from '../util/paths'
 import { readJson, removePath, writeJson } from '../util/fs'
 import { checkedCells, checkedParts, checkedWant, mapEdits, readChunkParts, readOutline, removeChunks, storedMapRead, wholeMapRead, writeChunkParts, type ChunkedMapRead } from './chunkFiles'
-import { outlineEdit, type MapEdit, type MapOutline } from '@shared/mapLayers'
+import { outlineEdit, type MapEdit, type MapOutline, type SavedChunkPictures } from '@shared/mapLayers'
 import { notFlat } from './flatMap'
 import { keepOverview, MapOverviews, OVERVIEW_FOLDER, redrawOverview } from './overviews'
 import { mapSpaces } from '@shared/mapLayers/completeMap'
@@ -179,7 +179,13 @@ class MapStore extends EventEmitter {
     return readChunkParts(readJson(file, {}), this.chunkDir(id), checkedWant(want))
   }
 
-  /** Saves an edit to a map held a chunk at a time: its outline, its cells and only the chunks the edit changed (see `writeChunkParts`). */
+  /** Some of a map's chunks as they are drawn at middle zoom, per tile layer by chunk key (see `ChunkPictureFiles.read`). */
+  chunkPictures(id: string, want: Record<string, string[]>): SavedChunkPictures {
+    const read = this.read(id)
+    if (!read) throw notFound(new MapError(`There is no map "${id}"`))
+    return this.overviews(id).chunkPictures.read(read, this.chunkDir(id), checkedWant(want))
+  }
+
   /** Pictures of one level of one map layer's overview, by key (see `MapOverviews.read`). */
   overview(id: string, layer: string, level: number, keys: readonly string[]): Record<string, string | null> {
     const outline = this.outline(id)
@@ -188,6 +194,7 @@ class MapStore extends EventEmitter {
     return this.overviews(id).read(layer, level, keys)
   }
 
+  /** Saves an edit to a map held a chunk at a time: its outline, its cells and only the chunks the edit changed (see `writeChunkParts`). */
   saveParts(edit: MapEdit): MapData {
     const id = edit.map.id
     const file = this.file(id)

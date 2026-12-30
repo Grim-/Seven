@@ -1,4 +1,3 @@
-import { StudioWork } from '../work/StudioWork'
 import { PlaceDoors } from './PlaceDoors'
 import { PassageEditor, PassagePickBar, withReturnPassageObject } from './PassageEditor'
 import { PointPreview } from './pointPreview'
@@ -6,7 +5,7 @@ import { PassagePiece } from '@shared/game/components/world/Passage'
 import { useGameCatalog } from '../game/useGameCatalog'
 import { WorldMapThumb } from '../worlds/WorldMapPick'
 import { EntranceOverlay, type EntranceCanvas } from './EntrancePointPicker'
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import {
   CanvasStoreContext,
@@ -29,7 +28,6 @@ import {
   PenLine,
   Plus,
   RotateCw,
-  Search,
   Skull,
   Sparkles,
   Stamp,
@@ -37,7 +35,7 @@ import {
   Unlink,
   UserPlus,
   Users,
-  X,
+  Workflow,
   Zap
 } from 'lucide-react'
 import {
@@ -53,7 +51,6 @@ import {
   TOKEN_THING,
   TRIGGER_THING,
   type Wire,
-  mapBounds,
   mapCenter, mapObjects, newCreatureSpawner, objectCenter, objectSpot, placeContext,
   moveLayer,
   placeId,
@@ -81,7 +78,6 @@ import { triggerBadgeLabel } from '@shared/game/triggers'
 import type { MapCellEdit } from '@shared/game/cells/mapCellEdits'
 import { doorMarks } from '@shared/game/doorMarks'
 import { cellEditStep, regionsStep, trimStep, type UseCellStep } from '@shared/game/cells/useCellSteps'
-import { MapCells } from '@shared/game/cells/MapCells'
 import { useTerrainSource } from './useTerrainSource'
 import { resolveRegionAt } from '@shared/game/zones'
 import { WireCard, wireLabel, outputs } from '../worlds/mapLayers/WireCard'
@@ -92,7 +88,7 @@ import {
   LoadingScreen,
   Modal,
   Popover,
-  SaveState,
+  SearchBar,
   askText,
   confirmDelete,
   openMenu,
@@ -100,38 +96,39 @@ import {
 } from '../ui'
 import type { HeldMap, WorldMapOutline } from '@shared/mapLayers'
 import { engine } from '../../lib/ipc'
-import { useLive } from '../../lib/useLive'
+import { useLibraryData, useLive } from '../../lib/useLive'
 import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
 import { cn } from '../../lib/cn'
 import { entryMenuAt } from '../../views/data/entryMenu'
 import type { MapInsides } from './MapCanvas'
 import { LiveMapCanvas } from './studio/LiveMapCanvas'
-import { MapMutatorSlate } from './studio/MapMutatorSlate'
+import { ChunkGridOverlay } from './studio/ChunkGridOverlay'
+import { MapRecipeSlate } from './studio/MapRecipeSlate'
+import { MapBusyOverlay } from './studio/MapBusyOverlay'
+import { MapOverviewEditor } from './studio/MapOverviewEditor'
 import { MapSizeSlate } from './studio/MapSizeSlate'
 import { StudioMapGenerator } from './studio/StudioMapGenerator'
+import { DraftSaveState, StudioMapReadout } from './studio/StudioMapReadout'
 import { useStudioMap } from './studio/useStudioMap'
 import { placeInsides, type PlaceInside } from '@shared/game/placeInsides'
 import type { StoredMapObject } from '@shared/game/mapObjects'
-import { TerritoryPainter, type PaintTarget } from './TerritoryPainter'
+import type { CharacterSheet } from '@shared/types'
 import { BuildPaletteDock } from './BuildPaletteDock'
 import { ToolOptionsSlate, useCanvasToolController } from '../canvasEditor'
-import type { AtlasToolContext } from './tools/AtlasTool'
-import { WORLD_STUDIO_TOOLS, placedProp, type AnyMapTool } from './tools/MapTool'
+import type { AtlasToolContext, PendingRegion, PlaceEntranceTarget } from './tools/AtlasTool'
+import { WORLD_STUDIO_TOOLS, placedProp, stampSize, type AnyMapTool } from './tools/MapTool'
 import { pickObjectLayer } from './addImageLayer'
 import { placedPropActions, type PlacedPropOps } from './placedPropActions'
-import { deleteKeys, keySpec, registerKeybinds, undoKeys, useKeyActions, type KeyAction } from '../../store/keybinds'
+import { ANY_STATE, deleteKeys, keySpec, registerKeybinds, SAVE_KEY, undoKeys, useKeyActions, type KeyAction } from '../../store/keybinds'
 import { useCollisionTypes } from '../game/useCollisionTypes'
 import { mergeToolPalettes } from './tools/toolPalette'
-import { PointPlaceLayer } from './tools/layers/PointPlaceLayer'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { swallowNextContextMenu } from '../../lib/contextMenuSwallow'
+import type { CellChange } from '@shared/game/cellEdits'
 import { cellLosses } from '@shared/game/cellLosses'
 import { MapCellsDrawing } from './cells/MapCellsDrawing'
 import { cellMenuItems, WORLD_LOSS_NOTE } from './tools/cellTools'
-import { MapReviewStrip } from './MapReviewStrip'
-import { MapChangeReviewBar } from './tools/MapChangeReviewBar'
-import { ReplacedCellMarks } from './tools/layers/ReplacedCellMarks'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
 import { placeName } from './placeShapes'
 import { usePlacesWithRegions, usePlaceData, useRegionRecords, type PlaceData, type WorldLayer } from './usePlaceRecords'
@@ -144,9 +141,8 @@ import { useViewPlace } from '../../lib/viewPlace'
 import { useHeldMap, useHeldWorldMaps, useWorldMapOutlines, type WorldOutlines } from './useMap'
 
 const NO_OUTLINES: WorldMapOutline[] = []
-/** The size of a map with no map layer to show. */
-const NO_AREA = { x: 0, y: 0, w: 0, h: 0 }
 import { MAP_USE_LENS, useHeldDraft } from './useHeldDraft'
+import { useUnsavedMap } from './useUnsavedMap'
 import { OnLiveMap } from './HeldLayers'
 import { MapLayerSwitcher } from './MapLayerSwitcher'
 import { changeMapSpace, changeSpaceLayers, mapLayerHolding, mapSpace, mapSpaces, thingsInSpaces, withMapSpace } from '@shared/mapLayers/completeMap'
@@ -166,12 +162,13 @@ import { assignFaction } from '../factions/FactionSelect'
 import { AtlasInspector, type AtlasTarget } from '../worlds/AtlasInspector'
 import { askRemoveWorldMap } from '../worlds/removeMap'
 import { AtlasTopToolbar, StampPickerPanel, type StampBrush } from './AtlasToolDock'
+import { TilesetManagerPanel } from './TilesetManagerModal'
 import { LayerTree } from '../worlds/mapLayers/LayerTree'
 import { wiringTabs } from '../worlds/mapLayers/ThingWiring'
 import { useMapOrganise } from '../worlds/mapLayers/useMapOrganise'
 import { layerFlags } from '../worlds/mapLayers/layerOps'
 import { dragProps } from '../worlds/mapLayers/thingDrag'
-import { groupActions, linkableThing, removeThings, type MapThing } from './things'
+import { groupActions, linkableThing, removeThings } from './things'
 
 /** The key state a selected region puts World Studio in. */
 const REGION_KEY_STATE = 'selected:region'
@@ -180,15 +177,8 @@ registerKeybinds([{ id: EDIT_TERRITORY_KEY, group: 'canvas-tools', label: 'Edit 
 
 export type AtlasCreation = (
   | { place: { key: string; name: string }; region?: never }
-  | { region: PaintTarget; place?: never }
+  | { region: { key: string; name: string; parent?: string }; place?: never }
 ) & { onCreated: (key: string) => void }
-
-interface PendingCreate {
-  key: string
-  name: string
-  parent: string | null
-  existing: boolean
-}
 
 type OutlinerFilter = 'all' | 'zones' | 'cast' | 'items' | 'groups'
 
@@ -467,7 +457,9 @@ function PlacesOnMap({
   initialStampNpc = null,
   onConsumeStamp,
   inside, onMap, creation,
-  onStart
+  onStart,
+  flushRef,
+  workKey
 }: {
   world: string
   /** The map, held a chunk at a time. */
@@ -483,12 +475,23 @@ function PlacesOnMap({
   onMap: (map: string, inside: string | null, target: AtlasTarget | null) => void
   creation?: AtlasCreation
   onStart?: (place: string) => void
+  flushRef?: MutableRefObject<(() => Promise<void>) | null>
+  /** Names its unsaved changes for its host, which asks about them before showing something else (`leaveKey`). */
+  workKey?: string
 }) {
   const terrain = useTerrainSource()
   const { places: records, here } = data
   const regions = useRegionRecords(world, 'template')
   const saved = useHeldDraft(source, held, MAP_USE_LENS, (use, edit) => engine('worlds.saveMapParts', { id: world, use, edit }))
   const { draft, latest, flush: flushDraft } = saved
+  const leaveMap = useUnsavedMap(saved, { name: draft.instance.name, partOf: [{ kind: 'world', id: world }, { kind: 'world_map', id: `${world}/${source.map}` }] }, workKey)
+  useEffect(() => {
+    if (!flushRef) return
+    flushRef.current = flushDraft
+    return () => {
+      if (flushRef.current === flushDraft) flushRef.current = null
+    }
+  }, [flushRef, flushDraft])
   const mapDraft = draft.instance
   const viewPlace = `world.${world}.${mapDraft.id}`
   // The space worked on opens on the Place asked for.
@@ -498,8 +501,8 @@ function PlacesOnMap({
     const object = entry && mapObjects(source.instance.layers).find(o => o.id === entry.object)
     return object && mapLayerHolding(source.instance.layers, object.id) ? objectSpot(source.instance, object) : null
   })
-  const cellLossesOf = async (removed: string[]) =>
-    cellLosses([{ world, worldName: 'This world', cellRegions: draft.cellRegions, regionName: (key) => placeName(regions, key) }], removed)
+  const cellLossesOf = async (change: CellChange) =>
+    cellLosses([{ world, worldName: 'This world', cellRegions: draft.cellRegions, regionName: (key) => placeName(regions, key) }], change)
   // Everything World Studio shares with Map Studio; here it edits the world's own copy of the map, with how the world uses it.
   const studio = useStudioMap<WorldMapUse>({
     saved,
@@ -508,15 +511,14 @@ function PlacesOnMap({
     place: viewPlace,
     opening,
     target: { kind: 'world', world, map: draft.map },
-    chunks: (want) => engine('worlds.mapChunks', { id: world, map: draft.map, want }),
     // Its map layers grow to hold what a change put, or stood, past their edge.
     grown: worldMapGrown,
-    lossesOf: cellLossesOf,
     // Regions follow the cells they were on.
     follow: regionsStep
   })
-  const { space, spaceId, latestSpace, inSpace, begin, live, change, history: edits, changeReview } = studio
+  const { space, spaceId, latestSpace, inSpace, begin, live, change, commit, history: edits } = studio
   const changeSpace = (edit: (s: MapSpace) => MapSpace) => change((u) => inSpace(u, edit))
+  const commitSpace = (edit: (s: MapSpace) => MapSpace, label?: string) => commit((u) => inSpace(u, edit), label)
   /** This map as held now (chunks read since it was last edited in it), for what draws over it and for its tools. */
   const liveInstance = () => latest().instance
   /** A change to the map; one made from the map as the draft has it now (a function) is made again if it reaches parts not loaded yet. */
@@ -524,18 +526,18 @@ function PlacesOnMap({
     typeof update === 'function' ? change((u) => ({ ...u, instance: update(u.instance) })) : change({ ...draft, instance: update })
   const allUses = useMemo(() => uses.map(u => u.map === draft.map ? draft : u), [uses, draft])
   const bindings = Object.assign({}, ...allUses.map(u => u.entrances)) as Record<string, PlaceEntrance>
+  const boundPlaces = useMemo(() => new Set(Object.keys(bindings)), [bindings])
   const sourceFor = (key: string) => allUses.find(u => u.entrances?.[key])
-  const saveAtlasChange = (next: WorldMapUse, create?: AtlasCreationRecord) =>
-    studio.saveStep(next, async (value, edit) => {
-      const { use, versions } = await engine('worlds.saveMapParts', { id: world, use: value, edit, create })
-      return { value: use, versions }
-    })
-  const goMap = async (id: string, parent: string | null, target: AtlasTarget | null = null) => {
-    await flushDraft()
-    onMap(id, parent, target)
-  }
-  const [paint, setPaint] = useState<PaintTarget | null>(() => creation?.region
-    ? { ...creation.region, parent: creation.region.parent ?? '' } : null)
+  const saveAtlasChange = (next: WorldMapUse, create?: AtlasCreationRecord, label = 'Edit') =>
+    studio.saveStep(
+      next,
+      async (value, edit) => {
+        const { use, versions } = await engine('worlds.saveMapParts', { id: world, use: value, edit, create })
+        return { value: use, versions }
+      },
+      label
+    )
+  const goMap = (id: string, parent: string | null, target: AtlasTarget | null = null) => leaveMap(() => onMap(id, parent, target))
   const owners = useMemo(() => draft.cellRegions ?? {}, [draft.cellRegions])
   const painted = useMemo(() => new Set(Object.values(owners)), [owners])
   const places = usePlacesWithRegions(world, records, 'template')
@@ -543,6 +545,7 @@ function PlacesOnMap({
   // Collapsible & Resizable Left Atlas Outliner
   const [treeOpen, setTreeOpen] = useViewPlace<boolean>('worldAtlasTreeOpen', false)
   const [catalogOpen, setCatalogOpen] = useViewPlace<boolean>('worldAtlasCatalogOpen', false)
+  const [toolSlateReopen, setToolSlateReopen] = useState(0)
   const [outlinerFilter, setOutlinerFilter] = useState<OutlinerFilter>('all')
   const [filterQuery, setFilterQuery] = useState('')
   const [sectionClosed, setSectionClosed] = useState<Record<string, boolean>>({ groups: true })
@@ -618,78 +621,101 @@ function PlacesOnMap({
   const [addSpawnerAt, setAddSpawnerAt] = useState<Point | null>(null)
 
   const player = useWorldPlayer(world)
-  const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(() => creation?.place ? { ...creation.place, parent: inside, existing: false } : null)
   const [wire, setWire] = useState<Wire | null>(null)
   const [gatingOpen, setGatingOpen] = useState(false)
-  const [stampingAt, setStampingAt] = useState(false)
+  const stampQueueRef = useRef<Promise<void>>(Promise.resolve())
 
-  const stampAtPoint = async (at: Point, brush: StampBrush) => {
-    if (stampingAt) return
-    if (!spaceId) throw new Error(`${showName(mapDraft.name)} has no map layer to stamp on.`)
-    setStampingAt(true)
-    const placeKey = inside
-    const spot = { layer: spaceId, at }
+  const executeStamp = async (at: Point, brush: StampBrush, spotLayer: string, placeKey: string | null): Promise<{ npcIds: string[]; actorCount: number; label: string }> => {
+    const spot = { layer: spotLayer, at }
+    if (brush.source === 'world-npc') {
+      const res = await engine('npcs.stamp', {
+        world,
+        target: brush.id,
+        source: 'world-npc',
+        count: brush.count,
+        faction: brush.faction,
+        disposition: brush.disposition,
+        map: source.map,
+        at: spot,
+        place: placeKey
+      })
+      return { npcIds: res.npcIds, actorCount: res.actorIds.length, label: brush.name }
+    }
+    const { entry } = await engine('dnd.get', { kind: 'monster', id: brush.id })
+    const sheetInput = monsterToSheetInput({
+      monster: entry,
+      customName: entry.name,
+      factionId: brush.faction
+    })
+    const tempTpl = await engine('npcs.save', {
+      world,
+      npc: {
+        title: sheetInput.title,
+        fields: sheetInput.fields,
+        values: sheetInput.values,
+        dnd: sheetInput.dnd,
+        faction: sheetInput.faction,
+        disposition: brush.disposition,
+        archetype: true
+      }
+    })
     try {
-      if (brush.source === 'world-npc') {
-        const res = await engine('npcs.stamp', {
-          world,
-          target: brush.id,
-          source: 'world-npc',
-          count: brush.count,
-          faction: brush.faction,
-          disposition: brush.disposition,
-          map: source.map,
-          at: spot,
-          place: placeKey
-        })
+      const res = await engine('npcs.stamp', {
+        world,
+        target: tempTpl.id,
+        source: 'world-npc',
+        count: brush.count,
+        name: entry.name,
+        faction: brush.faction,
+        disposition: brush.disposition,
+        map: source.map,
+        at: spot,
+        place: placeKey
+      })
+      return { npcIds: res.npcIds, actorCount: res.actorIds.length, label: entry.name }
+    } finally {
+      await engine('npcs.delete', { world, id: tempTpl.id })
+    }
+  }
+
+  const stampAtPoint = (at: Point, brush: StampBrush): Promise<void> => {
+    if (!spaceId) return Promise.reject(new Error(`${showName(mapDraft.name)} has no map layer to stamp on.`))
+    const spotLayer = spaceId
+    const placeKey = inside
+    const snapshotBrush = { ...brush }
+    const job = stampQueueRef.current.then(async () => {
+      try {
+        const first = await executeStamp(at, snapshotBrush, spotLayer, placeKey)
+        let activeNpcIds = first.npcIds
         toast.success(
           'Stamped on Map',
-          `${brush.name} ×${res.actorIds.length}${placeKey ? ` at ${placeName(places, placeKey)}` : ` (${at.x}, ${at.y})`}`
+          `${first.label} ×${first.actorCount}${placeKey ? ` at ${placeName(places, placeKey)}` : ` (${at.x}, ${at.y})`}`
         )
-      } else {
-        const { entry } = await engine('dnd.get', { kind: 'monster', id: brush.id })
-        const sheetInput = monsterToSheetInput({
-          monster: entry,
-          customName: entry.name,
-          factionId: brush.faction
-        })
-        const tempTpl = await engine('npcs.save', {
-          world,
-          npc: {
-            title: sheetInput.title,
-            fields: sheetInput.fields,
-            values: sheetInput.values,
-            dnd: sheetInput.dnd,
-            faction: sheetInput.faction,
-            disposition: brush.disposition,
-            archetype: true
+        saved.change((u) => ({ ...u, instance: grownToPoint(u.instance, spotLayer, at) }))
+        studio.record({
+          label: `Stamp ${first.label}`,
+          undo: async () => {
+            try {
+              for (const npcId of activeNpcIds) await engine('npcs.delete', { world, id: npcId, saveOnly: true })
+            } catch (err) {
+              failed(`Could not undo stamp ${first.label}`)(err)
+            }
+          },
+          execute: async () => {
+            try {
+              const redone = await executeStamp(at, snapshotBrush, spotLayer, placeKey)
+              activeNpcIds = redone.npcIds
+            } catch (err) {
+              failed(`Could not redo stamp ${first.label}`)(err)
+            }
           }
         })
-        const res = await engine('npcs.stamp', {
-          world,
-          target: tempTpl.id,
-          source: 'world-npc',
-          count: brush.count,
-          name: entry.name,
-          faction: brush.faction,
-          disposition: brush.disposition,
-          map: source.map,
-          at: spot,
-          place: placeKey
-        })
-        await engine('npcs.delete', { world, id: tempTpl.id })
-        toast.success(
-          'Stamped on Map',
-          `${entry.name} ×${res.actorIds.length}${placeKey ? ` at ${placeName(places, placeKey)}` : ` (${at.x}, ${at.y})`}`
-        )
+      } catch (err) {
+        failed('Could not stamp on map')(err)
       }
-      // They stand in the save, so nothing on the map itself shows where: it is grown to hold the spot here.
-      saved.change((u) => ({ ...u, instance: grownToPoint(u.instance, spot.layer, at) }))
-    } catch (err) {
-      failed('Could not stamp on map')(err)
-    } finally {
-      setStampingAt(false)
-    }
+    })
+    stampQueueRef.current = job
+    return job
   }
 
   const [entranceCanvas, setEntranceCanvas] = useState<EntranceCanvas | null>(null)
@@ -711,12 +737,11 @@ function PlacesOnMap({
   const flags = liveFlags ?? {}
   const entranceFlags = useMemo(() => liveFlags ?? {}, [liveFlags])
   const org = useMapOrganise()
-  useEscapeLayer(Boolean(org.linking), () => org.setLinking(null))
   const [showVoronoi, setShowVoronoi] = useState(true)
   const libraryObjects: StoredMapObject[] = useLive(() => engine('mapObjects.list'), 'mapObjects.changed') ?? []
   const templateNpcs: WorldNpc[] = useLive(() => engine('npcs.list', { world, layer: 'template' }), 'npcs.changed', [world]) ?? []
+  const sheets: CharacterSheet[] = useLibraryData(() => engine('sheets.list'), 'sheets') ?? []
   const { refs: monsters } = useCompendiumList('monster')
-  const area = space ? mapBounds(space) : NO_AREA
 
   /**
    * A change applied as one undo step: the regions on the cells it replaces go, and come back on undo. It and its undo
@@ -727,7 +752,6 @@ function PlacesOnMap({
     saved.change(step.done, before)
     studio.record({ label, execute: () => saved.change(step.done, before), undo: () => saved.change(step.undone, after) })
   }
-  const proposed = changeReview.proposed
   const applyCellEdit = (edit: MapCellEdit, label: string) => {
     const before = latest()
     runCellStep(label, cellEditStep(before, edit), before)
@@ -740,6 +764,8 @@ function PlacesOnMap({
     lossNote: WORLD_LOSS_NOTE,
     terrainSource: terrain,
     world,
+    inside,
+    boundPlaces,
     get map() {
       return latestSpace()
     },
@@ -754,13 +780,19 @@ function PlacesOnMap({
     libraryObjects,
     monsters,
     templateNpcs,
+    sheets,
     showVoronoi,
+    canPaintRegions: layerVis.regions && !layerLocked.regions,
+    canPlaceEntrances: layerVis.places && !layerLocked.places && !layerLocked.props,
     toggleVoronoi: () => setShowVoronoi((v) => !v),
     selectRegion: (key) => selectRegion(key),
     selectPlace: (key) => select(key),
     panTo,
-    startCreateRegion: () => startCreateRegion(),
-    startCreatePlace: () => startCreatePlace(),
+    regionEnabled: (key) => enabled(key),
+    startCreateRegion: (parent, onNamed) => startCreateRegion(parent, onNamed),
+    applyRegionOwners: (nextOwners, label, pending) => applyRegionOwners(nextOwners, label, pending),
+    startCreatePlace: (regionKey, insideKey) => startCreatePlace(regionKey, insideKey),
+    placeEntranceObject: (target, placement) => placeObject(target, placedProp(placement)),
     stamp: (brush, at) => {
       stampAtPoint(at, brush).catch(failed('Could not stamp on map'))
     },
@@ -774,6 +806,7 @@ function PlacesOnMap({
       if (!more) {
         navigateTarget(null)
         setSelectedObjectId(last.id)
+        org.setSelection([mapThingKey(PROP_THING, last.id)])
       }
       return keys
     },
@@ -787,6 +820,7 @@ function PlacesOnMap({
       if (!more) {
         navigateTarget(null)
         setSelectedSpawnerId(last.id)
+        org.setSelection([mapThingKey(SPAWNER_THING, last.id)])
       }
       return keys
     },
@@ -797,23 +831,34 @@ function PlacesOnMap({
       live((u) => gone.reduce((next, key) => forgetMapThing(next, key), inSpace(u, (s) => removeThings(s, gone))))
       setSelectedObjectId(null)
       setSelectedSpawnerId(null)
+      setSelectedTriggerId(null)
     },
     addCustomProp: () =>
       void pickObjectLayer(mapCenter(latestSpace()))
         .then((made) => {
           if (!made) return
-          change((u) => org.claim(inSpace(u, (s) => changeSpaceLayers(s, (list) => [...list, made])), mapThingKey(PROP_THING, made.id)))
+          commit((u) => org.claim(inSpace(u, (s) => changeSpaceLayers(s, (list) => [...list, made])), mapThingKey(PROP_THING, made.id)), 'Add prop')
           setSelectedObjectId(made.id)
+          org.setSelection([mapThingKey(PROP_THING, made.id)])
         })
         .catch(failed('Could not add the custom prop')),
     askObjectAt: setAddObjectAt,
     askSpawnerAt: setAddSpawnerAt,
     addTrigger: (shape) => {
       const trigger = newTrigger(shape, { name: 'Trigger Zone', fires: 'enter' })
-      change((u) => org.claim(inSpace(u, (s) => ({ ...s, triggers: [...(s.triggers ?? []), trigger] })), mapThingKey(TRIGGER_THING, trigger.id)))
+      commit((u) => org.claim(inSpace(u, (s) => ({ ...s, triggers: [...(s.triggers ?? []), trigger] })), mapThingKey(TRIGGER_THING, trigger.id)), 'Add trigger')
       navigateTarget(null)
       setSelectedTriggerId(trigger.id)
+      org.setSelection([mapThingKey(TRIGGER_THING, trigger.id)])
     },
+    pickTrigger: (id) => {
+      if (layerLocked.triggers || !layerVis.triggers) return
+      navigateTarget(null)
+      setSelectedTriggerId(id)
+      org.setSelection([mapThingKey(TRIGGER_THING, id)])
+    },
+    openWire: (from, to) => startWire(from, to),
+    placeCharacterSheet: (sheetId, at) => people.placeSheetAt(sheetId, at),
     stationCharacter: (at) => people.putHere(at).onSelect?.(),
     pickTool: (id, opts) => tools.selectTool(id, opts),
     isActive: (id) => tools.activeToolId === id,
@@ -838,18 +883,19 @@ function PlacesOnMap({
     }
   }
   const tools = useCanvasToolController<AtlasToolContext, AnyMapTool>(WORLD_STUDIO_TOOLS, atlasCtx, {
-    keysEnabled: !(paint || pendingCreate),
+    keysEnabled: true,
     keyAgainLeaves: true,
-    onPick: (tool) => {
+    place: viewPlace,
+    onPick: () => {
       entranceCanvas?.close()
-      setPendingCreate(null)
-      if (!tool.linksThings) org.setLinking(null)
     }
   })
+  studio.bindTilesetListener((ts) => tools.updateOptions((tool, opts) => tool.tilesetPicked(ts, opts)))
   const activeTool = tools.activeTool
   const activeToolProps = activeTool ? tools.propsOf(activeTool) : null
   const regionsShown = showVoronoi && layerVis.regions
-  const cellLook = proposed ? 'cells' : (activeTool?.cellLook ?? 'clear')
+  const cellLook = activeTool?.cellLook ?? 'clear'
+  const stampHeld = activeTool && activeToolProps ? activeTool.stampPlacement(activeToolProps.opts) : null
   const [catalogCat, setCatalogCat] = useState<string | null>(null)
   const catalogSections = mergeToolPalettes(tools.tools.flatMap((tool) => tool.palette(tools.propsOf(tool)) ?? []))
   const shownCatalog = catalogSections.find((s) => s.category.id === catalogCat) ?? catalogSections[0] ?? null
@@ -889,7 +935,6 @@ function PlacesOnMap({
 
 
   const clearOtherSelections = () => {
-    setPendingCreate(null)
     setSelectedTriggerId(null)
     setSelectedSpawnerId(null)
     setSelectedObjectId(null)
@@ -906,7 +951,7 @@ function PlacesOnMap({
       const owner = sourceFor(next.key)
       const parent = parentOf(places, next.key)
       if (owner && (owner.map !== draft.map || parent !== inside)) {
-        void goMap(owner.map, parent, next).catch(failed('Could not locate Place'))
+        goMap(owner.map, parent, next)
         return
       }
       if (owner) {
@@ -933,7 +978,6 @@ function PlacesOnMap({
 
   useEscapeLayer(
     open || regionOpen ||
-      Boolean(pendingCreate) ||
       tools.busy ||
       Boolean(selectedTriggerId) ||
       Boolean(selectedSpawnerId) ||
@@ -941,11 +985,6 @@ function PlacesOnMap({
       Boolean(selectedCharacterSheet),
     () => {
       if (entranceCanvas) return entranceCanvas.close()
-      if (pendingCreate) {
-        setPendingCreate(null)
-        tools.disarm()
-        return
-      }
       if (tools.busy) {
         tools.disarm()
         return
@@ -962,23 +1001,49 @@ function PlacesOnMap({
   }
 
 
-  const beginPaint = (target: PaintTarget) => {
-    if (!layerVis.regions || layerLocked.regions || !enabled(target.key)) {
+  useEffect(() => {
+    if (!creation?.region) return
+    const { key, name, parent = '' } = creation.region
+    setShowVoronoi(true)
+    tools.selectTool('region', { region: key, pending: { key, name, parent }, mode: 'claim' })
+  }, [creation?.region?.key])
+
+  const applyRegionOwners = async (nextOwners: Record<string, string>, label: string, pending?: PendingRegion | null) => {
+    if (layerLocked.regions || !layerVis.regions) throw new Error('Show and unlock the Regions layer first.')
+    if (pending) {
+      if (!Object.values(nextOwners).includes(pending.key)) throw new Error('Paint at least one cell to create a Region.')
+      if (regions[pending.key]) throw new Error('This Region ID is already in use.')
+      const next = org.claim(latest(), mapThingKey(REGION_THING, pending.key))
+      if (!layerOn(next, mapThingKey(REGION_THING, pending.key), flags)) throw new Error('Select an active map layer first.')
+      await saveAtlasChange(
+        { ...next, cellRegions: nextOwners },
+        { type: REGION_TYPE_KEY, key: pending.key, name: pending.name, parent: pending.parent },
+        label
+      )
+      setShowVoronoi(true)
+      if (creation?.region?.key === pending.key) creation.onCreated(pending.key)
+      selectRegion(pending.key)
+      return
+    }
+    setShowVoronoi(true)
+    studio.commit((u) => ({ ...u, cellRegions: nextOwners }), label)
+  }
+
+  const editTerritory = (key: string) => {
+    if (!layerVis.regions || layerLocked.regions || !enabled(key)) {
       toast.info('Region unavailable', 'Show and unlock the Region layer before editing.')
       return
     }
-    if (target.parent !== undefined && !layerOn(org.claim(draft, mapThingKey(REGION_THING, target.key)), mapThingKey(REGION_THING, target.key), flags)) {
-      toast.info('Region unavailable', 'Select an active map layer first.')
+    setShowVoronoi(true)
+    tools.selectTool('region', { region: key, pending: null })
+  }
+
+  const startCreateRegion = (parent = '', onNamed?: (pending: PendingRegion) => void) => {
+    if (!layerVis.regions || layerLocked.regions) {
+      toast.info('Region unavailable', 'Show and unlock the Region layer before editing.')
       return
     }
-    clearOtherSelections()
-    org.setLinking(null)
-    tools.disarm()
-    setPaint(target)
-  }
-  const editTerritory = (key: string) => beginPaint({ key, name: placeName(regions, key) })
-  const startCreateRegion = (parent = '') => {
-    askText('New Region', 'Region name', '', async raw => {
+    askText('New Region', 'Region name', '', async (raw) => {
       const name = raw.trim()
       const key = recordKey(name)
       if (!name || !key) return
@@ -986,53 +1051,62 @@ function PlacesOnMap({
         toast.info('Region already exists', 'Select Edit territory on the existing Region or use another name.')
         return
       }
-      beginPaint({ key, name, parent })
+      if (!layerOn(org.claim(latest(), mapThingKey(REGION_THING, key)), mapThingKey(REGION_THING, key), flags)) {
+        toast.info('Region unavailable', 'Select an active map layer first.')
+        return
+      }
+      const pending: PendingRegion = { key, name, parent }
+      setShowVoronoi(true)
+      if (onNamed) onNamed(pending)
+      else tools.selectTool('region', { region: key, pending, mode: 'claim' })
     })
   }
 
+  useEffect(() => {
+    if (!creation?.place) return
+    tools.selectTool('place', {
+      targetMode: 'new',
+      placeKey: creation.place.key,
+      placeName: creation.place.name,
+      parent: inside
+    })
+  }, [creation?.place?.key])
+
   const canPlace = layerVis.places && !layerLocked.places && !layerLocked.props
-  const beginPlacement = (pending: PendingCreate, at?: Point) => {
-    if (!canPlace) {
-      toast.info('Place unavailable', 'Show Places and unlock Places and Props.')
-      return
-    }
-    clearOtherSelections()
-    setHistoryIdx(-1)
-    tools.disarm()
-    setPendingCreate(pending)
-    if (at) setAddObjectAt(at)
-  }
-  const startCreatePlace = (_regionKey = '', insideKey: string | null = null, at?: Point) => {
+  const startCreatePlace = (_regionKey = '', insideKey: string | null = null) => {
     if (insideKey && insideKey !== inside) {
       const doors = bindings[insideKey]?.doors ?? []
-      if (doors.length === 1) void goMap(doors[0].destination, insideKey).catch(failed('Could not open interior'))
+      if (doors.length === 1) goMap(doors[0].destination, insideKey)
       else {
         select(insideKey)
         toast.info('Choose an interior', 'Open the destination of an entrance before placing a child.')
       }
       return
     }
-    askText('New Place', 'Place name', '', async raw => {
-      const name = raw.trim()
-      const key = recordKey(name)
-      if (!key || Object.hasOwn(records, key)) return void toast.info('Choose a unique Place name')
-      beginPlacement({ name, key, parent: inside, existing: false }, at)
-    })
+    if (!canPlace) {
+      toast.info('Place unavailable', 'Show Places and unlock Places and Props.')
+      return
+    }
+    tools.selectTool('place', { targetMode: 'new', placeKey: null, placeName: '', parent: inside })
   }
-  const placeObject = async (pending: PendingCreate, object: ObjectLayerData, gating?: ConditionGating) => {
+  const placeObject = async (pending: PlaceEntranceTarget, object: ObjectLayerData, gating?: ConditionGating) => {
     if (!canPlace) throw new Error('Unlock Places and Props first.')
     const { key, name, parent, existing } = pending
     if (bindings[key]) throw new Error('This Place already has a map object.')
-    const next = org.claim({
-      ...draft,
-      instance: spaceId ? changeMapSpace(mapDraft, spaceId, (s) => changeSpaceLayers(s, (list) => [...list, object])) : mapDraft,
-      propGating: gating ? { ...draft.propGating, [object.id]: gating } : draft.propGating,
-      entrances: {
-        ...draft.entrances,
-        [key]: { object: object.id, collision: object.collision ?? '', doors: [] }
-      }
-    }, mapThingKey(PLACE_THING, key))
-    await saveAtlasChange(next, existing ? undefined : { type: PLACE_TYPE_KEY, key, name, parent })
+    const cur = latest()
+    const next = org.claim(
+      {
+        ...cur,
+        instance: spaceId ? changeMapSpace(cur.instance, spaceId, (s) => changeSpaceLayers(s, (list) => [...list, object])) : cur.instance,
+        propGating: gating ? { ...cur.propGating, [object.id]: gating } : cur.propGating,
+        entrances: {
+          ...cur.entrances,
+          [key]: { object: object.id, collision: object.collision ?? '', doors: [] }
+        }
+      },
+      mapThingKey(PLACE_THING, key)
+    )
+    await saveAtlasChange(next, existing ? undefined : { type: PLACE_TYPE_KEY, key, name, parent }, `Place ${name}`)
     select(key)
     if (creation?.place?.key === key) creation.onCreated(key)
   }
@@ -1093,7 +1167,7 @@ function PlacesOnMap({
       onInspectPlace={fromPlace ? undefined : (pk) => { setSelectedObjectId(null); select(pk) }}
       onInspectObject={fromPlace ? inspectPhysicalObject : undefined}
       onMakePlace={boundByObject.has(object.id) ? undefined : () => makeObjectAPlace(object)}
-      openMap={(id, key) => void goMap(id, key).catch(failed('Could not open interior'))}
+      openMap={(id, key) => goMap(id, key)}
       change={saveDoors}
     />
   )
@@ -1184,7 +1258,7 @@ function PlacesOnMap({
                 doorCount: entry?.doors.length ?? 0,
                 firstMapId: firstDoor?.destination,
                 firstLayerId: firstDoor?.destinationLayer,
-                onOpenMap: firstDoor ? () => void goMap(firstDoor.destination, pk).catch(failed('Could not open interior')) : undefined
+                onOpenMap: firstDoor ? () => goMap(firstDoor.destination, pk) : undefined
               }
             : undefined
         }
@@ -1202,7 +1276,7 @@ function PlacesOnMap({
       <span className="text-warn">{entry ? 'Missing Place object' : 'No map object placed'}</span>
       {parent && !bindings[parent] && <span className="text-warn">Parent has no entrance</span>}
       <Button size="sm" disabled={!canPlace || parent !== inside}
-        onClick={() => beginPlacement({ key: selected, name: placeName(places, selected), parent, existing: true })}>
+        onClick={() => tools.selectTool('place', { targetMode: 'existing', placeKey: selected, placeName: placeName(places, selected), parent })}>
         Place object
       </Button>
     </div>
@@ -1287,7 +1361,7 @@ function PlacesOnMap({
     () => placeInsides(draft.entrances ?? {}, displayMap.layers, outlines?.outlines ?? []),
     [draft.entrances, displayMap.layers, outlines]
   )
-  const goInside = (within: PlaceInside) => void goMap(within.door.destination, within.place).catch(failed('Could not open interior'))
+  const goInside = (within: PlaceInside) => goMap(within.door.destination, within.place)
   const insides: MapInsides = { world, list: insideList }
   const handleUpdateObject = (next: ObjectLayerData) => {
     if (lockedObject(next.id)) return
@@ -1328,7 +1402,7 @@ function PlacesOnMap({
     const { id } = mapThingOf(key)
     return key === mapThingKey(PROP_THING, id) && (lockedObject(id) || boundByObject.has(id))
   }
-  const moveGroup = (keys: string[], by: Point, done: boolean) => studio.moveGroup(keys.filter((k) => !fixedThing(k)), by, done)
+  const moveGroup = (keys: string[], by: Point, done: boolean | 'cancel') => studio.moveGroup(keys.filter((k) => !fixedThing(k)), by, done)
   const removeGroup = (keys: string[]) => {
     const gone = keys.filter((k) => !fixedThing(k))
     if (!gone.length) return
@@ -1389,7 +1463,7 @@ function PlacesOnMap({
       },
       onChange: (id, patch) => {
         if (lockedObject(id)) return
-        changeMap(m => ({ ...m, layers: changeLayer(m.layers, id, l => ({ ...l, ...patch })) }))
+        commit((u) => ({ ...u, instance: { ...u.instance, layers: changeLayer(u.instance.layers, id, (l) => ({ ...l, ...patch })) } }), 'Edit prop')
       }
   }
 
@@ -1446,7 +1520,7 @@ function PlacesOnMap({
     places,
     editing: true, inside,
     player,
-    save: (next) => change(Object.keys(draft.stand).filter((k) => !(k in next.stand)).reduce((u, k) => forgetMapThing(u, mapThingKey(TOKEN_THING, k)), next)),
+    save: (next) => commit(Object.keys(draft.stand).filter((k) => !(k in next.stand)).reduce((u, k) => forgetMapThing(u, mapThingKey(TOKEN_THING, k)), next), 'Move character'),
     onSelect: (sheet) => {
       navigateTarget(null)
       setSelectedCharacterSheet(sheet)
@@ -1482,34 +1556,39 @@ function PlacesOnMap({
   const piecesOf = (key: string) => pieceSources.get(key) ?? []
   const startWire = (from: string, to: string) => {
     setWire({ id: crypto.randomUUID(), from, to, signal: outputs(piecesOf(from))[0]?.signal ?? '', act: { type: 'signal', signal: '' } })
-    org.setLinking(null)
   }
+  const saveWire = (next: Wire) =>
+    commitSpace((s) => {
+      const links = s.links ?? []
+      return { ...s, links: links.some((l) => l.id === next.id) ? links.map((l) => (l.id === next.id ? next : l)) : [...links, next] }
+    }, 'Save wire')
+  const unlinkWire = (id: string) =>
+    commitSpace((s) => ({ ...s, links: (s.links ?? []).filter((l) => l.id !== id) }), 'Remove wire')
   const linkFocus = [...org.selection, ...(selectedObjectId ? [mapThingKey(PROP_THING, selectedObjectId)] : []), ...(selectedTriggerId ? [mapThingKey(TRIGGER_THING, selectedTriggerId)] : [])]
-  const linkTo = (from: string) => org.setLinking(from)
+  const linkTo = (from: string) => tools.selectTool('link', { from })
   const linkMenuItem = (key: string): MenuItem => ({ label: 'Link to…', icon: <Cable className="h-4 w-4 text-accent" />, onSelect: () => linkTo(key) })
-  const linksThings = Boolean(activeTool?.linksThings)
-  const interceptLink =
-    org.linking || linksThings
-      ? (thing: MapThing) => {
-          if (!linkableThing(thing.key)) {
-            toast.info("Can't link that", 'Links join props and triggers.')
-            return true
-          }
-          // Stage 1 -> Stage 2: Pick Source
-          if (!org.linking) {
-            org.setLinking(thing.key)
-            return true
-          }
-          // Stage 2 -> Complete Link
-          const from = org.linking
-          if (from === thing.key) {
-            toast.info('Pick a different target', 'Choose another prop or trigger to link to.')
-            return true
-          }
-          startWire(from, thing.key)
-          return true
-        }
-      : undefined
+  const handleSelectionChange = (keys: string[]) => {
+    org.setSelection(keys)
+    if (keys.length === 1 && keys[0]) {
+      const { type, id } = mapThingOf(keys[0])
+      if (type === PLACE_THING) {
+        select(id)
+        return
+      }
+      if (type === REGION_THING) {
+        selectRegion(id)
+        return
+      }
+      setHistoryIdx(-1)
+      setSelectedObjectId(type === PROP_THING ? id : null)
+      setSelectedSpawnerId(type === SPAWNER_THING ? id : null)
+      setSelectedTriggerId(type === TRIGGER_THING ? id : null)
+      setSelectedCharacterSheet(type === TOKEN_THING ? id : null)
+    } else if (keys.length > 1) {
+      setHistoryIdx(-1)
+      clearOtherSelections()
+    }
+  }
   const selectionMenu = (e: MouseEvent, keys: string[]) =>
     openMenu(e, `${keys.length} selected`, [
       ...(keys.length === 2 && keys.every(linkableThing) ? [{ label: `Link ${nameOf(keys[0])} → ${nameOf(keys[1])}`, icon: <Cable />, onSelect: () => startWire(keys[0], keys[1]) }] : []),
@@ -1519,15 +1598,15 @@ function PlacesOnMap({
       ...groupActions(keys, { onDelete: removeGroup, onClear: () => org.setSelection([]) })
     ])
   const linkMenu = (e: MouseEvent, link: Wire) =>
-    openMenu(e, `${nameOf(link.from)} → ${nameOf(link.to)}`, [{ label: 'Edit wire', icon: <Cable />, onSelect: () => setWire(link) }, { label: 'Remove link', icon: <Trash2 />, danger: true, onSelect: () => change((u) => org.unlinked(u, link.id)) }])
+    openMenu(e, `${nameOf(link.from)} → ${nameOf(link.to)}`, [{ label: 'Edit wire', icon: <Cable />, onSelect: () => setWire(link) }, { label: 'Remove link', icon: <Trash2 />, danger: true, onSelect: () => unlinkWire(link.id) }])
   const linkPropsFor = (key: string) => ({
     thing: key,
-    links: draft.links ?? [],
+    links: space?.links ?? [],
     name: nameOf,
     piecesOf,
     onStartLink: () => linkTo(key),
     onEdit: setWire,
-    onUnlink: (id: string) => change((u) => org.unlinked(u, id))
+    onUnlink: unlinkWire
   })
   const wiring = (key: string, comps: ComponentDef[], onComps: (next: ComponentDef[]) => void) =>
     wiringTabs({
@@ -1575,9 +1654,9 @@ function PlacesOnMap({
         icon: <Layers className="h-4 w-4 text-accent-soft" />,
         children: [
           { label: 'Paint new Region…', icon: <Layers />, onSelect: () => startCreateRegion() },
-          { label: 'New Place here…', icon: <MapPin />, onSelect: () => startCreatePlace('', null, at) },
+          { label: 'New Place here…', icon: <MapPin />, onSelect: () => startCreatePlace('', null) },
           ...(selected
-            ? [{ label: `New Room inside ${placeName(places, selected)}…`, icon: <Plus />, onSelect: () => startCreatePlace('', selected, at) }]
+            ? [{ label: `New Room inside ${placeName(places, selected)}…`, icon: <Plus />, onSelect: () => startCreatePlace('', selected) }]
             : [])
         ]
       },
@@ -1595,8 +1674,9 @@ function PlacesOnMap({
       },
       ...(space ? cellMenuItems(space, tools, at) : []),
       { label: '', separator: true },
-      { label: 'Run Map Mutator…', icon: <Sparkles />, onSelect: () => studio.setMutatorOpen(true) },
-    { label: 'Open Generator & Stamps…', icon: <Sparkles />, onSelect: () => studio.openGenerator() },
+      { label: 'Run Map Mutator…', icon: <Sparkles />, onSelect: () => studio.setMutateOpen(true) },
+      { label: 'Generate…', icon: <Sparkles />, onSelect: () => studio.setGenerateOpen(true) },
+      { label: 'Graph editor', icon: <Workflow />, onSelect: () => studio.openGenerator() },
       { label: 'Map size & grid…', icon: <Maximize2 />, onSelect: () => studio.setSizeOpen(true) },
       {
         label: 'Map',
@@ -1612,29 +1692,15 @@ function PlacesOnMap({
       }
     ])
 
-  const hasActiveCanvasMode =
-    Boolean(entranceCanvas) || Boolean(org.linking) || Boolean(pendingCreate) || tools.busy
+  const hasActiveCanvasMode = Boolean(entranceCanvas) || tools.busy
 
-  /** Ends a World Studio mode that isn't a tool (picking an entrance, linking, a pending create); false when none is on. */
+  /** Ends a World Studio mode that isn't a tool (picking an entrance); false when none is on. */
   const endEditorMode = (): boolean => {
     if (entranceCanvas) {
       entranceCanvas.close()
       return true
     }
-    if (org.linking) {
-      org.setLinking(null)
-      return true
-    }
-    if (pendingCreate) {
-      setPendingCreate(null)
-      return true
-    }
     return false
-  }
-
-  /** Escape: ends the mode that's on, else leaves the active tool. */
-  const cancelActiveCanvasMode = () => {
-    if (!endEditorMode() && tools.busy) tools.disarm()
   }
 
   /** Right-click on the canvas: ends the mode that's on, else the active tool lets go of what it holds. */
@@ -1644,21 +1710,38 @@ function PlacesOnMap({
 
   /** World Studio's keys: the tools', Delete for what is selected, and G editing a selected region's territory (that state's own G). */
   const regionKeys: KeyAction[] =
-    selectedRegion && !(paint || pendingCreate)
+    selectedRegion
       ? [{ id: EDIT_TERRITORY_KEY, state: REGION_KEY_STATE, overridesAny: true, run: () => editTerritory(selectedRegion) }]
       : []
   useKeyActions(
     [
       ...tools.keys,
       ...regionKeys,
-      ...undoKeys(paint ? undefined : edits.canvasHistory),
-      ...deleteKeys(org.selection.length > 1 ? () => removeGroup(org.selection) : selectedObject && !lockedObject(selectedObject.id) ? propOps(selectedObject).onDelete : null)
+      ...undoKeys(edits),
+      { id: SAVE_KEY, state: ANY_STATE, run: () => void flushDraft() },
+      ...deleteKeys(
+        org.selection.length > 1
+          ? () => removeGroup(org.selection)
+          : selectedObject && !lockedObject(selectedObject.id)
+            ? propOps(selectedObject).onDelete
+            : selectedTrigger
+              ? () => {
+                  setSelectedTriggerId(null)
+                  commit((u) => forgetMapThing(inSpace(u, (s) => ({ ...s, triggers: (s.triggers ?? []).filter((t) => t.id !== selectedTrigger.id) })), mapThingKey(TRIGGER_THING, selectedTrigger.id)), 'Delete trigger')
+                }
+              : selectedSpawner
+                ? () => {
+                    setSelectedSpawnerId(null)
+                    commit((u) => forgetMapThing(inSpace(u, (s) => ({ ...s, spawners: (s.spawners ?? []).filter((one) => one.id !== selectedSpawner.id) })), mapThingKey(SPAWNER_THING, selectedSpawner.id)), 'Delete spawner')
+                  }
+                : null
+      )
     ],
     [tools.keyState, ...(selectedRegion ? [REGION_KEY_STATE] : [])]
   )
 
   const toolLayer = !activeTool || !activeToolProps ? null : <OnLiveMap>{() => activeTool.canvas(activeToolProps)}</OnLiveMap>
-  const overlay = pendingCreate ? <PointPlaceLayer host={atlasCtx} place={setAddObjectAt} /> : toolLayer
+  const overlay = toolLayer
 
   const qLower = filterQuery.trim().toLowerCase()
 
@@ -1735,76 +1818,29 @@ function PlacesOnMap({
   const showItemsSection = activeFilter === 'all' || activeFilter === 'items'
   const showGroupsSection = activeFilter === 'all' || activeFilter === 'groups'
 
-  const [cellsError, setCellsError] = useState<string | null>(null)
-  const painting = !paint ? null : { map: space && (held.hasCells || MapCells.of(space).any) ? space : null }
-  // Cells are made where the map is stored, from its tiles read a chunk at a time: nothing of it is loaded here for that.
-  // The edits not saved yet are saved first, so the cells follow them; the new cells come back as the stored map changes.
-  const makeCells = async () => {
-    setCellsError(null)
-    try {
-      await flushDraft()
-      await engine('worlds.makeMapCells', { id: world, map: draft.map })
-    } catch (err) {
-      setCellsError(err instanceof Error ? err.message : String(err))
-      failed('Could not make the cells')(err)
-    }
-  }
-
-  const renderPainter = () => {
-    if (!paint || !painting) return null
-    const terrain = painting.map
-    if (!terrain) return <EmptyState title={cellsError ? 'Cells cannot be made' : 'This map has no cells'}>
-      {cellsError && <div role="alert">{cellsError}</div>}
-      <div className="flex gap-2">
-        {!cellsError && <Button size="sm" variant="primary" onClick={() => void makeCells()}>Make cells</Button>}
-        <Button size="sm" onClick={() => { setCellsError(null); setPaint(null) }}>Back to Atlas</Button>
-      </div>
-    </EmptyState>
-    return (
-      <TerritoryPainter map={terrain} held={held} live={liveInstance} place={`world.${world}.${mapDraft.id}`} owners={owners} regions={regions}
-        target={paint} enabled={enabled} onCancel={() => setPaint(null)}
-        onApply={async cellRegions => {
-          const { key, name, parent } = paint
-          if (layerLocked.regions || !layerVis.regions || !enabled(key)) throw new Error('Region layer unavailable.')
-          if (parent !== undefined) {
-            if (!Object.values(cellRegions).includes(key)) throw new Error('Paint at least one cell to create a Region.')
-            if (regions[key]) throw new Error('This Region ID is already in use.')
-          }
-          const next = parent !== undefined ? org.claim(draft, mapThingKey(REGION_THING, key)) : draft
-          if (!layerOn(next, mapThingKey(REGION_THING, key), flags)) throw new Error('Select an active map layer first.')
-          await saveAtlasChange({ ...next, cellRegions },
-            parent === undefined ? undefined : { type: REGION_TYPE_KEY, key, name, parent })
-          setShowVoronoi(true)
-          setPaint(null)
-          if (creation?.region?.key === key) creation.onCreated(key)
-          selectRegion(key)
-        }} />
-    )
-  }
-
-  const mapSubjects = [mapDraft.id]
-
   return (
     <CanvasStoreContext.Provider value={canvasStore}>
-    <div className={cn('min-h-0 flex-1 flex-col overflow-hidden tone-panel-40', paint && painting ? 'hidden' : 'flex')}>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden tone-panel-40">
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        {/* What it puts on the map shows first with the regions that lose cells, until kept. */}
-        <StudioMapGenerator studio={studio} tools={tools} tileset={mapDraft.tilesets[0]} review onCleared={() => navigateTarget(null)} />
+        <MapBusyOverlay mapId={mapDraft.id} mapName={mapDraft.name} />
+        <StudioMapGenerator studio={studio} tools={tools} tileset={studio.terrainCatalog.tileset} onCleared={() => navigateTarget(null)} />
         <GraphSlateStackProvider>
-          <ToolOptionsSlate key={tools.activeTool?.id ?? ''} tool={tools.activeTool} props={tools.activeTool ? tools.propsOf(tools.activeTool) : null} />
+          <ToolOptionsSlate
+            key={tools.activeTool?.id ?? ''}
+            tool={tools.activeTool}
+            props={tools.activeTool ? tools.propsOf(tools.activeTool) : null}
+            reopenCount={toolSlateReopen}
+          />
           <AtlasTopToolbar
             studio={studio}
-            saving={<><StudioWork subjects={mapSubjects} /><SaveState status={saved.status} error={saved.error} /></>}
-            regionCount={Object.keys(regions).length}
-            placeCount={Object.keys(places).length}
+            saving={<DraftSaveState saving={saved.saving} />}
             backToPlace={inside ? { label: placeName(places, inside), mapName: mapDraft.name, onBack: () => select(inside) } : null}
             outlinerOpen={treeOpen}
             onToggleOutliner={() => setTreeOpen(!treeOpen)}
             catalogOpen={catalogOpen}
             onToggleCatalog={() => setCatalogOpen(!catalogOpen)}
             tools={tools}
-            linkingSourceLabel={org.linking ? nameOf(org.linking) : null}
-            onCancelLink={() => org.setLinking(null)}
+            onReopenToolSlate={() => setToolSlateReopen((n) => n + 1)}
             onEditTerritory={selectedRegion ? () => editTerritory(selectedRegion) : undefined}
             showVoronoi={showVoronoi}
             onToggleVoronoi={() => setShowVoronoi((v) => !v)}
@@ -1816,8 +1852,6 @@ function PlacesOnMap({
                 failed('Could not toggle flag')
               )
             }
-            pendingCreateLabel={pendingCreate?.name ?? null}
-            onCancelPendingCreate={cancelActiveCanvasMode}
           />
           <GraphCanvasSlate
             open={treeOpen}
@@ -1835,25 +1869,12 @@ function PlacesOnMap({
           >
             <div className="flex h-full min-h-0 flex-1 flex-col bg-bg font-ui select-none">
               <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line/45 tone-panel-50 px-1.5">
-                <div className="relative flex min-w-0 flex-1 items-center">
-                  <Search className="pointer-events-none absolute left-2 h-3 w-3 text-faint" />
-                  <input
-                    value={filterQuery}
-                    onChange={(e) => setFilterQuery(e.target.value)}
-                    placeholder="Filter atlas…"
-                    className="h-6 w-full border border-line/45 tone-well-50 pl-6 pr-5 text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-                  />
-                  {filterQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setFilterQuery('')}
-                      title="Clear filter"
-                      className="absolute right-1 text-faint hover:text-ink cursor-pointer"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
+                <SearchBar
+                  value={filterQuery}
+                  onChange={setFilterQuery}
+                  placeholder="Filter atlas…"
+                  className="min-w-0 flex-1"
+                />
 
                 <Popover
                   align="end"
@@ -2354,6 +2375,15 @@ function PlacesOnMap({
                   })}
                 </div>
               )}
+              <StudioMapReadout studio={studio}>
+                {zoneCount > 0 && (
+                  <>
+                    <span className="text-line/70">·</span>
+                    <span className="text-ok">{Object.keys(regions).length}R</span>
+                    <span className="text-tint-cyan">{Object.keys(places).length}P</span>
+                  </>
+                )}
+              </StudioMapReadout>
             </div>
 
               <div
@@ -2386,8 +2416,11 @@ function PlacesOnMap({
                 ) : !shownCanvas ? (
                   <EmptyState title="This map has no map layer" />
                 ) : (
+                <div className="relative h-full w-full">
                 <LiveMapCanvas
                   map={shownCanvas}
+                  stamp={stampHeld && stampSize(stampHeld)}
+                  overview={!studio.overviewMode}
                   grid={studio.grid}
                   held={held}
                   live={liveInstance}
@@ -2403,15 +2436,11 @@ function PlacesOnMap({
                   here={here}
                   place={viewPlace}
                   focus={studio.focus}
-                  suspendHits={Boolean(pendingCreate || toolLayer)}
+                  suspendHits={hasActiveCanvasMode || studio.overviewMode}
                   onPickRegion={layerLocked.regions ? undefined : selectRegion}
-                  onBlank={
-                    pendingCreate
-                      ? undefined
-                      : () => {
-                          navigateTarget(null)
-                        }
-                  }
+                  onBlank={() => {
+                    navigateTarget(null)
+                  }}
                   onRegionMenu={hasActiveCanvasMode || layerLocked.regions ? undefined : regionMenu}
                   onBlankMenu={hasActiveCanvasMode ? undefined : mapMenu}
                   onCharacterMenu={hasActiveCanvasMode || layerLocked.tokens ? undefined : characterMenu}
@@ -2433,26 +2462,32 @@ function PlacesOnMap({
                       ? undefined
                       : (id, delta) => {
                           if (!delta.x && !delta.y) return
-                          changeSpace((s) => ({
-                            ...s,
-                            triggers: (s.triggers ?? []).map((t) =>
-                              t.id === id ? { ...t, shape: movedForm(t.shape, delta.x, delta.y) } : t
-                            )
-                          }))
+                          commitSpace(
+                            (s) => ({
+                              ...s,
+                              triggers: (s.triggers ?? []).map((t) =>
+                                t.id === id ? { ...t, shape: movedForm(t.shape, delta.x, delta.y) } : t
+                              )
+                            }),
+                            'Move trigger'
+                          )
                         }
                   }
                   onReshapeTrigger={
                     layerLocked.triggers
                       ? undefined
                       : (id, bounds) => {
-                          changeSpace((s) => ({
-                            ...s,
-                            triggers: (s.triggers ?? []).map((t) =>
-                              t.id === id && t.shape.kind === 'box'
-                                ? { ...t, shape: { ...t.shape, ...bounds } }
-                                : t
-                            )
-                          }))
+                          commitSpace(
+                            (s) => ({
+                              ...s,
+                              triggers: (s.triggers ?? []).map((t) =>
+                                t.id === id && t.shape.kind === 'box'
+                                  ? { ...t, shape: { ...t.shape, ...bounds } }
+                                  : t
+                              )
+                            }),
+                            'Resize trigger'
+                          )
                         }
                   }
                   spawners={layerVis.spawners ? (shownCanvas.spawners ?? []) : []}
@@ -2469,10 +2504,13 @@ function PlacesOnMap({
                     layerLocked.spawners
                       ? undefined
                       : (id, at) => {
-                          changeSpace((s) => ({
-                            ...s,
-                            spawners: (s.spawners ?? []).map((one) => (one.id === id ? { ...one, at } : one))
-                          }))
+                          commitSpace(
+                            (s) => ({
+                              ...s,
+                              spawners: (s.spawners ?? []).map((one) => (one.id === id ? { ...one, at } : one))
+                            }),
+                            'Move spawner'
+                          )
                         }
                   }
                   onSpawnerMenu={(spawner, e) => {
@@ -2534,13 +2572,11 @@ function PlacesOnMap({
                   propGating={draft.propGating}
                   flags={flags}
                   selection={org.selection}
-                  onSelection={org.setSelection}
+                  onSelection={handleSelectionChange}
                   onSelectionMenu={selectionMenu}
                   onMoveSelection={moveGroup}
                   dragSelects={Boolean(activeTool?.dragSelects)}
-                  wireDrag={linksThings ? startWire : undefined}
-                  intercept={interceptLink}
-                  links={draft.links ?? []}
+                  links={space?.links ?? []}
                   linkFocus={linkFocus}
                   linkLabel={(link) => wireLabel(link, nameOf, piecesOf)}
                   onLinkMenu={linkMenu}
@@ -2550,7 +2586,7 @@ function PlacesOnMap({
                     <MapCellsDrawing
                       map={shownCanvas}
                       look={cellLook}
-                      owners={regionsShown ? visibleOwners : undefined}
+                      owners={regionsShown || (layerVis.regions && cellLook === 'cells') ? visibleOwners : undefined}
                       regions={regions}
                       selectedRegion={selectedRegion}
                       thingAt={selectedObject ? objectCenter(selectedObject, mapDraft.layers) : (selectedSpawner?.at ?? null)}
@@ -2559,17 +2595,40 @@ function PlacesOnMap({
                   )}
                   overlay={
                     <>
-                      {proposed && <ReplacedCellMarks area={area} removed={proposed.cells.removed} map={shownCanvas} before={proposed.before} />}
+                      {activeTool?.showsChunkGrid && (
+                        <ChunkGridOverlay
+                          activeChunks={studio.activeChunks}
+                          tile={shownCanvas.tile}
+                          zoom={studio.zoom}
+                          stamping={stampHeld !== null}
+                          onAddChunk={studio.addChunk}
+                        />
+                      )}
                       {overlay}
                     </>
                   }
                   className="h-full"
                 />
+                {studio.overviewMode && space && (
+                  <div className="absolute inset-0 z-20">
+                    <MapOverviewEditor
+                      held={held}
+                      space={space}
+                      activeChunks={studio.activeChunks}
+                      emptyChunks={studio.emptyChunks}
+                      onAddChunk={studio.addChunk}
+                      onDeleteChunk={(key) => void studio.deleteChunk(key)}
+                      onPruneEmpty={() => void studio.pruneEmptyChunks()}
+                      onJumpToPoint={(pt) => studio.lookAt({ layer: space.space, at: pt })}
+                      onExit={() => studio.setOverviewMode(false)}
+                      generateHost={studio.generateHost}
+                      stampOpts={stampHeld}
+                      onPatchStamp={(patch) => activeToolProps?.setOpts(patch)}
+                      onOpenGenerator={() => studio.setGenerateOpen(true)}
+                    />
+                  </div>
                 )}
-                {proposed && (
-                  <MapReviewStrip>
-                    <MapChangeReviewBar review={changeReview} lossNote={WORLD_LOSS_NOTE} />
-                  </MapReviewStrip>
+                </div>
                 )}
               </div>
           </div>
@@ -2582,19 +2641,55 @@ function PlacesOnMap({
             onChange={(next) => studio.commit((u) => ({ ...u, instance: withMapSpace(u.instance, next) }), 'Map size')}
           />
 
-          <MapMutatorSlate
+          <MapRecipeSlate
+            use="make"
+            open={studio.generateOpen}
+            onClose={() => studio.setGenerateOpen(false)}
             studio={studio}
-            storageKey="seven.worldAtlas.slate.mutators.v1"
-            tileset={mapDraft.tilesets[0]}
-            review
+            tools={tools}
+            storageKey="seven.worldAtlas.slate.generate.v1"
+            tileset={studio.terrainCatalog.tileset}
+            onCleared={() => navigateTarget(null)}
           />
+          <MapRecipeSlate
+            use="change"
+            open={studio.mutateOpen}
+            onClose={() => studio.setMutateOpen(false)}
+            studio={studio}
+            storageKey="seven.worldAtlas.slate.mutate.v1"
+            tileset={studio.terrainCatalog.tileset}
+          />
+
+          <GraphCanvasSlate
+            open={studio.tilesetsOpen}
+            storageKey="seven.worldAtlas.slate.tilesets.v1"
+            defaultDock="left"
+            title="World Map Tilesets"
+            shortTitle="Tilesets"
+            tag="TILESETS"
+            defaultWidth={420}
+            defaultHeight={520}
+            minWidth={320}
+            anchor="left"
+            zIndex={45}
+            onClose={() => studio.setTilesetsOpen(false)}
+          >
+            <TilesetManagerPanel
+              tilesets={mapDraft.tilesets}
+              layers={mapDraft.layers}
+              defaultTileSize={mapDraft.tile}
+              activeTilesetId={studio.activeTilesetId}
+              onSelectActive={studio.pickTileset}
+              onChange={(tilesets) => studio.commit((u) => ({ ...u, instance: { ...u.instance, tilesets } }), 'Update tilesets')}
+            />
+          </GraphCanvasSlate>
 
           {/* FLOATING / DOCKABLE LEFT CATALOG SLATE */}
           <GraphCanvasSlate
-            open={catalogOpen && !pendingCreate && !entranceCanvas}
+            open={catalogOpen && !entranceCanvas}
             storageKey="seven.worldAtlas.slate.catalog.v2"
             defaultDock="left"
-            title="Atlas Catalog (Cast · Props · Regions · Spawners · Triggers)"
+            title="Atlas Catalog (Terrain · Cast · Props · Regions · Spawners · Triggers)"
             shortTitle="Catalog"
             tag="CATALOG"
             defaultWidth={380}
@@ -2621,7 +2716,7 @@ function PlacesOnMap({
           {/* FLOATING / DOCKABLE RIGHT INSPECTOR SLATE */}
           {(() => {
             const hasInspector = Boolean(
-              (activeTarget && (open || regionOpen) && !pendingCreate) ||
+              (activeTarget && (open || regionOpen)) ||
                 selectedTrigger ||
                 selectedObject ||
                 selectedSpawner ||
@@ -2663,7 +2758,7 @@ function PlacesOnMap({
               >
                 <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-bg">
                   {/* ATLAS INSPECTOR */}
-                  {activeTarget && (open || regionOpen) && !pendingCreate && (
+                  {activeTarget && (open || regionOpen) && (
                       <AtlasInspector
                         world={world}
                         target={activeTarget}
@@ -2712,15 +2807,11 @@ function PlacesOnMap({
                       onChange={(next) =>
                         changeSpace((s) => ({ ...s, triggers: (s.triggers ?? []).map((t) => (t.id === next.id ? next : t)) }))
                       }
-                      onFlush={() => void flushDraft()}
                       onDelete={() => {
                         setSelectedTriggerId(null)
                         change((u) => forgetMapThing(inSpace(u, (s) => ({ ...s, triggers: (s.triggers ?? []).filter((t) => t.id !== selectedTrigger.id) })), mapThingKey(TRIGGER_THING, selectedTrigger.id)))
                       }}
-                      onClose={() => {
-                        void flushDraft()
-                        setSelectedTriggerId(null)
-                      }}
+                      onClose={() => setSelectedTriggerId(null)}
                       extraTabs={wiring(mapThingKey(TRIGGER_THING, selectedTrigger.id), [], () => {})}
                     />
                   )}
@@ -2752,10 +2843,7 @@ function PlacesOnMap({
                       entrances={passageFor(selectedObject, false)}
                       {...propOps(selectedObject)}
                       onChangeGating={(gating) => handleUpdatePropGating(selectedObject.id, gating)}
-                      onClose={() => {
-                        void flushDraft()
-                        setSelectedObjectId(null)
-                      }}
+                      onClose={() => setSelectedObjectId(null)}
                     />
                   )}
 
@@ -2821,7 +2909,7 @@ function PlacesOnMap({
 
       {/* MODALS */}
       {wire && <WireCard world={world} initial={wire} name={nameOf} piecesOf={piecesOf} close={() => setWire(null)} save={next => {
-        change(u => org.linked(u, next))
+        saveWire(next)
         setWire(null)
       }} />}
       {gatingOpen && (
@@ -2870,7 +2958,7 @@ function PlacesOnMap({
         open={Boolean(addObjectAt)}
         storageKey="seven.worldAtlas.slate.addObject.v1"
         defaultDock="right"
-        title={pendingCreate?.name ? `Place ${pendingCreate.name}` : addObjectAt ? `Place Map Object (${addObjectAt.x}, ${addObjectAt.y})` : 'Place Map Object'}
+        title={addObjectAt ? `Place Map Object (${addObjectAt.x}, ${addObjectAt.y})` : 'Place Map Object'}
         shortTitle="Add Prop"
         tag="PROP"
         defaultWidth={440}
@@ -2886,14 +2974,9 @@ function PlacesOnMap({
             map={mapDraft}
             at={addObjectAt}
             onClose={() => setAddObjectAt(null)}
-            placeName={pendingCreate?.name}
             onPlaced={(newObj, gating) => {
-              if (pendingCreate) {
-                const offset = { x: Math.round(addObjectAt.x - newObj.size.w * newObj.scale / 2), y: Math.round(addObjectAt.y - newObj.size.h * newObj.scale / 2) }
-                return placeObject(pendingCreate, { ...newObj, offset }, gating)
-              }
               if (gating) handleUpdatePropGating(newObj.id, gating)
-              change((u) => org.claim(inSpace(u, (s) => changeSpaceLayers(s, (list) => [...list, newObj])), mapThingKey(PROP_THING, newObj.id)))
+              commit((u) => org.claim(inSpace(u, (s) => changeSpaceLayers(s, (list) => [...list, newObj])), mapThingKey(PROP_THING, newObj.id)), 'Add prop')
               navigateTarget(null)
               setSelectedObjectId(newObj.id)
               return undefined
@@ -2931,7 +3014,6 @@ function PlacesOnMap({
         )}
       </GraphCanvasSlate>
     </div>
-    {renderPainter()}
     </CanvasStoreContext.Provider>
   )
 }
@@ -2998,7 +3080,9 @@ export function WorldMapView({
   initialStampNpc = null,
   onConsumeStamp,
   inside, onMap, creation,
-  onStart
+  onStart,
+  flushRef,
+  workKey
 }: {
   world: string
   mapId: string
@@ -3010,6 +3094,9 @@ export function WorldMapView({
   onMap: (map: string, inside: string | null, target: AtlasTarget | null) => void
   creation?: AtlasCreation
   onStart?: (place: string) => void
+  flushRef?: MutableRefObject<(() => Promise<void>) | null>
+  /** Names its unsaved changes for its host, which asks about them before showing something else (`leaveKey`). */
+  workKey?: string
 }) {
   return (
     <WorldMapLoad atlas={atlas} world={world} mapId={mapId} layer="template">
@@ -3025,6 +3112,8 @@ export function WorldMapView({
           initialStampNpc={initialStampNpc}
           onConsumeStamp={onConsumeStamp}
           onStart={onStart}
+          flushRef={flushRef}
+          workKey={workKey}
         />
       )}
     </WorldMapLoad>

@@ -23,6 +23,7 @@ import { Body, remainsOf } from '@shared/game/components'
 import { OPEN_REST } from '@shared/game/interfaces'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
+import type { SaveAtmosphereState } from '@shared/game/weather'
 import { resolvePlaceNav, resolveZoneStack, type PlacePassageOption } from '@shared/game/zones'
 import type { PlaceVisitor, WorldMapUse } from '@shared/maps'
 import type { Storyboard } from '@shared/game/storyboards'
@@ -58,6 +59,8 @@ import { useEscapeLayer } from '../../lib/escape'
 interface PlaceSceneViewProps {
   world: string
   save: GameSave | null
+  /** The weather set where the party is. */
+  atmosphere: SaveAtmosphereState | null
   mapUse: WorldMapUse | null
   placeKey: string
   places: Record<string, WorldEntity>
@@ -89,6 +92,7 @@ function backdropOf(place: WorldEntity | null | undefined): string | null {
 export function PlaceSceneView({
   world,
   save,
+  atmosphere,
   mapUse,
   placeKey,
   places,
@@ -159,14 +163,14 @@ export function PlaceSceneView({
       mergeStageSets(placeStage, {
         effects: [
           ...(zoneStack.atmosphere?.effects ?? []),
-          ...(save?.atmosphere?.effects ?? [])
+          ...(atmosphere?.effects ?? [])
         ]
       })?.effects ?? [],
-    [placeStage, zoneStack.atmosphere?.effects, save?.atmosphere?.effects]
+    [placeStage, zoneStack.atmosphere?.effects, atmosphere?.effects]
   )
-  const activeWeather = save?.atmosphere?.weather || zoneStack.atmosphere?.weather || null
-  const activeMoodPreset = save?.atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
-  const activeMoodStrength = save?.atmosphere?.moodStrength ?? zoneStack.atmosphere?.moodStrength
+  const activeWeather = atmosphere?.weather || zoneStack.atmosphere?.weather || null
+  const activeMoodPreset = atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
+  const activeMoodStrength = atmosphere?.moodStrength ?? zoneStack.atmosphere?.moodStrength
   const darkenLevel: 'light' | 'medium' | 'deep' =
     placeStage?.dim !== undefined ? (placeStage.dim >= 0.55 ? 'deep' : placeStage.dim <= 0.25 ? 'light' : 'medium') : 'light'
 

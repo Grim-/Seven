@@ -105,7 +105,6 @@ export function PassagePickBar({
 }) {
   return (
     <div
-      data-slate-avoid="top"
       className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border border-accent bg-bg/95 px-3 py-1.5 font-ui text-[12px] shadow-panel"
     >
       <div className="flex min-w-0 items-center gap-2">

@@ -14,17 +14,21 @@ export interface ThingBox {
   box: Bounds
 }
 
-/** What each sort of thing listed in a space is called, and its box. */
-const LISTED: { readonly [K in keyof SpaceLists]: (thing: SpaceLists[K]) => ThingBox } = {
+/** What each sort of thing listed in a space is called, and its box (`null` for non-spatial records such as signal wires). */
+const LISTED: { readonly [K in keyof SpaceLists]: (thing: SpaceLists[K]) => ThingBox | null } = {
   triggers: (t) => ({ name: t.name, box: shapeBounds(t.shape) }),
   spawners: (s) => ({ name: s.name, box: pointBox(s.at) }),
-  spawnPoints: (p) => ({ name: p.label, box: pointBox(p.at) })
+  spawnPoints: (p) => ({ name: p.label, box: pointBox(p.at) }),
+  links: () => null
 }
 
 function listedBoxes<K extends keyof SpaceLists>(layer: MapLayerData, key: K, into: Map<string, ThingBox>): void {
   const lists: SpaceListed = layer
   const list: SpaceLists[K][] = lists[key] ?? []
-  for (const thing of list) into.set(`${key}:${thing.id}`, LISTED[key](thing))
+  for (const thing of list) {
+    const box = LISTED[key](thing)
+    if (box) into.set(`${key}:${thing.id}`, box)
+  }
 }
 
 /** The box (in its pixels) of everything standing in a space: its pictures, props, shapes and what is listed in it, each by a key of its own. */

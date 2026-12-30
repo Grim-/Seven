@@ -2,7 +2,9 @@ import { graphTypeRegistry, type MapInputSpec } from '@shared/graphTypes'
 import { useExtensions } from '../../../lib/useExtensions'
 import { ErrorBoundary } from '../../ui/ErrorBoundary'
 import { portEditorRegistry, shownValue } from './registry'
+import { SettingPortEditor } from './SettingPortEditor'
 import './builtins'
+import './ImagePortEditor'
 import './logic'
 
 export { portEditorRegistry, portSpan, registerPortEditor, shownValue, type PortEditorDef, type PortEditorProps } from './registry'
@@ -10,6 +12,7 @@ export { portEditorRegistry, portSpan, registerPortEditor, shownValue, type Port
 /** Whether an input gets a control in its port row (it takes an inline value and its type names a registered widget). */
 export const hasPortEditor = (spec: MapInputSpec) => {
   if (spec.wireOnly) return false
+  if (spec.setting) return true
   const widget = graphTypeRegistry.get(spec.type.type)?.widget
   return !!widget && !!portEditorRegistry.get(widget)
 }
@@ -53,6 +56,13 @@ export function InlinePortEditor({
   useExtensions(portEditorRegistry)
   const widget = graphTypeRegistry.get(spec.type.type)?.widget
   const Editor = widget ? portEditorRegistry.get(widget)?.component : undefined
+  if (spec.setting) {
+    return (
+      <ErrorBoundary compact scope="extensions" label={`${spec.label} control`} resetKey={spec.setting.kind}>
+        <SettingPortEditor spec={spec} setting={spec.setting} value={value} onChange={onChange} wide={wide} compact={compact} />
+      </ErrorBoundary>
+    )
+  }
   return Editor ? (
     <ErrorBoundary compact scope="extensions" label={`${spec.label} control`} resetKey={widget}>
       <Editor spec={spec} value={value} onChange={onChange} wide={wide} compact={compact} />

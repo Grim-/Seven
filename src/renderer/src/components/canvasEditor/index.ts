@@ -5,11 +5,12 @@ export * from './store'
 export * from './toolRegistry'
 export { CanvasStage2D, type CanvasStage2DProps } from './CanvasStage2D'
 export { CanvasDockBar, type CanvasDockBarProps } from './CanvasDockBar'
-export { CanvasToolbar, type CanvasToolbarProps } from './CanvasToolbar'
 export { CanvasLayerList, type CanvasLayerListProps } from './CanvasLayerList'
 export { CanvasEditorShell, type CanvasEditorShellProps } from './CanvasEditorShell'
 export {
   CanvasStudio,
+  STUDIO_BAR_FRAME,
+  STUDIO_BAR_LABEL,
   StudioSlateButtonRow,
   type CanvasStudioProps,
   type CanvasStudioSlateContext,

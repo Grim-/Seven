@@ -14,6 +14,26 @@ export interface BlendTable {
 export const NO_BLEND_TABLE: BlendTable = { colors: [], byCorners: {}, solid: {}, coast: null }
 
 const tables = new WeakMap<TileBlend, BlendTable>()
+const tileToOwnCache = new WeakMap<BlendTable, Map<number, number>>()
+
+/** Maps every 0-based local tile index in `table` (both solid and blended corner tiles) to its primary terrain index, or -1. */
+export function blendTerrainOfTile(table: BlendTable, localTileId: number): number {
+  if (localTileId < 0 || !table.colors.length) return -1
+  let map = tileToOwnCache.get(table)
+  if (!map) {
+    map = new Map<number, number>()
+    for (const [idxStr, ids] of Object.entries(table.solid)) {
+      const idx = Number(idxStr)
+      for (const tid of ids) map.set(tid, idx)
+    }
+    for (const [cornerKey, ids] of Object.entries(table.byCorners)) {
+      const br = Number(cornerKey.split(',')[3])
+      for (const tid of ids) if (!map.has(tid)) map.set(tid, br)
+    }
+    tileToOwnCache.set(table, map)
+  }
+  return map.get(localTileId) ?? -1
+}
 
 /** Whether blend data lists any blend tiles; without them the sheet is plain ground (each terrain drawn with its icon). */
 export function hasBlendTiles(blend: TileBlend): boolean {

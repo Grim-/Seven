@@ -35,7 +35,9 @@ export function ejectFromMapLayer(
   if (remainingLayers.length > 0) {
     targetSpot = safeSpotOnLayer(currentUse.instance, remainingLayers[0])
   } else {
-    const fallbackUse = uses.find((u) => u.map !== mapId && u.instance && mapSpaces(u.instance).length > 0)
+    const main = worlds.mainMap(worldId)
+    const others = uses.filter((u) => u.map !== mapId && u.instance && mapSpaces(u.instance).length > 0)
+    const fallbackUse = others.find((u) => u.map === main) ?? others[0]
     if (!fallbackUse?.instance) throw new WorldError('Cannot delete the only map layer when no other map exists to eject characters to.')
     targetMapId = fallbackUse.map
     targetMapName = fallbackUse.instance.name

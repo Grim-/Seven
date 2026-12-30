@@ -17,7 +17,7 @@ import {
 import { addCard, deckCards } from '../cards/decks'
 import { rollText } from '../library/defs/ops'
 import { ToolError } from '../tools/types'
-import { blueprintCatalog, blueprintCreature, blueprintSourceOf } from './blueprints'
+import { blueprintCatalog, blueprintCreature, blueprintSourceOf } from './bestiaries'
 import { defaultCharacterGameRecord } from './defaultGame'
 import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'

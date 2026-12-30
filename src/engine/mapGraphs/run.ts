@@ -1,31 +1,31 @@
 import { graphTakes, seedNumber, type GraphValue, type GridArea, type MapGraphEnv } from '@shared/graphTypes'
-import { madeLayerOf, madeWindowValue, storedMadeSize } from '@shared/mapGen/storedMap'
 import { BoundedGraphCache } from '@shared/mapGen/boundedCache'
 import { graphSource, type GeneratedSource, type GraphSourceOptions } from '@shared/mapGen/generatedSource'
-import { collisionLayersIn } from '@shared/mapLayers/collision'
+import { collisionLayersIn, type TileArea } from '@shared/mapLayers/collision'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import type { MapGraph } from '@shared/mapGraphs'
 import { generatingWork } from '@shared/mapGen/generatingWork'
 import { activeUse, storedRef, writeMapRef, type MapRef } from '@shared/mapGen/mapRef'
 import { mapGraphLibrary } from '@shared/mapGen/nodes/library'
-import { bakeInBatches, generatorBake, madeLand, placeInBatches, type BakeInput, type PlaceSourceInput } from '@shared/mapBake'
+import { bakeInBatches, bakeTarget, generatorBake, madeLand, placeInBatches, type BakeInput, type PlaceSourceInput } from '@shared/mapBake'
 import type { MapData } from '@shared/maps'
 import type { ChunkedMapRead } from '../maps/chunkFiles'
 import type { SaveEdit } from '../maps/undoRecord'
 import type { WorkMade } from '@shared/work'
 import { bakeOutline, storedBakeHost } from '../maps/bakeHost'
 import { engineBakeBatch } from '../maps/bakeBatch'
+import { terrainSource } from '../maps/terrainSource'
 import { engineWork } from '../util/work'
 import { maps } from '../maps/store'
 import { worlds } from '../worlds/store'
-import { madeWindowIn, storedMadeWindow, storedMapOutline, syncSavedMapGraphs } from './host'
+import { readMapWindowIn, storedMapOutline, syncSavedMapGraphs } from './host'
 
 /**
  * A graph as a generated source (`graphSource`), its first run reported as work (on the map `subject`, when it is for
  * one), in nodes; a failure is thrown on to the caller, which routes it.
  */
-export function reportedSource(graph: MapGraph, options: Omit<GraphSourceOptions, 'work'>, subject?: string): ReturnType<typeof graphSource> {
-  return engineWork.run(generatingWork(graph, subject), (work) => graphSource(graph, { ...options, work }), true)
+export function reportedSource(graph: MapGraph, options: Omit<GraphSourceOptions, 'work'>, subject?: string, blocking = false): ReturnType<typeof graphSource> {
+  return engineWork.run({ ...generatingWork(graph, subject), ...(blocking ? { blocking: true, immediate: true } : {}) }, (work) => graphSource(graph, { ...options, work }), true)
 }
 
 export interface MapGraphRun {
@@ -46,25 +46,36 @@ export interface GraphRunOptions {
 
 /**
  * What a graph that changes a map is given from the map it changes (the map inside it the reference names, else its
- * only made map): that made Map read an area at a time, only the chunks each area reaches; and its size. With `from`, it
- * is read from there: the map as it was before a change now being written a batch at a time.
+ * only complete map): reads its entire `layer.area` (all chunks — generated, stamped, expanded, negative, or painted)
+ * an area at a time, using exact stored `made` data where available and synthesizing from ground tiles elsewhere.
+ * With `from`, it is read from there: the map as it was before a change now being written a batch at a time.
  */
-export function givenFrom(ref: MapRef | null | undefined, graph: MapGraph, from?: ChunkedMapRead): { given: NonNullable<MapGraphEnv['givenReader']>; into: string; width: number; height: number } {
+export function givenFrom(
+  ref: MapRef | null | undefined,
+  graph: MapGraph,
+  from?: ChunkedMapRead
+): { given: NonNullable<MapGraphEnv['givenReader']>; into: string; area: TileArea; width: number; height: number } {
   if (!ref) throw new Error(`${graph.name} changes a map: say which map.`)
   const stored = storedRef(ref)
   const map = storedMapOutline(stored)
   if (!map) throw new Error(`There is no map "${writeMapRef(ref)}".`)
-  const { layer, issue } = madeLayerOf(map, ref.inside)
-  if (issue) throw new Error(`${issue}.`)
-  if (!layer) throw new Error(`${map.name} was never generated, so it has no values behind its tiles for ${graph.name} to change.`)
-  const size = storedMadeSize(layer.made)
-  if (!size) throw new Error(`${layer.name}’s made map can’t be read.`)
-  const read = async (area: GridArea): Promise<GraphValue> => {
-    const window = from ? madeWindowIn(from, layer.id, area) : storedMadeWindow(stored, layer.id, area)
-    if (!window) throw new Error(`${layer.name}’s made map can’t be read.`)
-    return madeWindowValue(window, area)
+  const layer = bakeTarget(map, ref.inside)
+  if (!layer) throw new Error(`${map.name} has no map layer to change.`)
+  const area = layer.area
+  const terrain = terrainSource()
+  const read = async (subArea: GridArea): Promise<GraphValue> => {
+    const mapArea: GridArea = {
+      column: area.column + subArea.column,
+      row: area.row + subArea.row,
+      columns: subArea.columns,
+      rows: subArea.rows
+    }
+    const sourceRead = from ?? storedTarget(ref).read()
+    const value = readMapWindowIn(sourceRead, layer.id, mapArea, (img) => terrain.atlas(img))
+    if (!value) throw new Error(`${layer.name}’s map data can’t be read.`)
+    return { kind: 'map', map: value }
   }
-  return { given: { read, key: `${writeMapRef(ref)}:${layer.id}` }, into: layer.id, ...size }
+  return { given: { read, key: `${writeMapRef(ref)}:${layer.id}:${area.column},${area.row}` }, into: layer.id, area, width: area.columns, height: area.rows }
 }
 
 /**
@@ -144,7 +155,7 @@ export async function bakeStored(read: ChunkedMapRead, input: Omit<BakeInput, 'm
   let saved = read.outline
   const host = storedBakeHost(read, (edit) => void (saved = into.save(edit)))
   const start = generatorBake({ ...input, map: outlineOf(bakeOutline(read)) })
-  await engineWork.run({ label: `Baking ${read.outline.name}`, area: 'maps', unit: 'chunks', subject: read.outline.id, made: into.made, kept: true, cancellable: true }, (work) => bakeInBatches(start, ['generated'], host, engineBakeBatch(), work))
+  await engineWork.run({ label: `Baking ${read.outline.name}`, area: 'maps', unit: 'sections', subject: read.outline.id, made: into.made, kept: true, blocking: true, immediate: true, cancellable: true }, (work) => bakeInBatches(start, ['generated'], host, engineBakeBatch(), work))
   return saved
 }
 
@@ -156,7 +167,7 @@ export async function bakeStored(read: ChunkedMapRead, input: Omit<BakeInput, 'm
 export async function placeStored(read: ChunkedMapRead, input: PlaceSourceInput, into: StoredInto, generator?: MapGraph): Promise<MapData> {
   let saved = read.outline
   const host = storedBakeHost(read, (edit) => void (saved = into.save(edit)))
-  await engineWork.run({ label: `Generating into ${read.outline.name}`, area: 'maps', unit: 'chunks', subject: read.outline.id, made: into.made, kept: true, cancellable: true }, (work) =>
+  await engineWork.run({ label: `Generating into ${read.outline.name}`, area: 'maps', unit: 'sections', subject: read.outline.id, made: into.made, kept: true, blocking: true, immediate: true, cancellable: true }, (work) =>
     placeInBatches({ ...bakeOutline(read), ...(generator ? { generator } : {}) }, input, host, engineBakeBatch(), work)
   )
   return saved
@@ -195,5 +206,5 @@ export function storedTarget(target: MapRef): StoredTarget {
   }
   read()
   let saved = use
-  return { read, save: (edit) => (saved = worlds.saveMapParts(target.world, { ...saved, instance: edit.map }, edit)).instance, made: { kind: 'world', id: target.world } }
+  return { read, save: (edit) => (saved = worlds.saveMapInPlace(target.world, saved, edit, use.cellRegions ?? {})).instance, made: { kind: 'world', id: target.world } }
 }

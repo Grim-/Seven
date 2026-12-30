@@ -23,6 +23,7 @@ import { PanelFrameEditor } from './PicturesPage'
 import { InspectorSection } from './InspectorSection'
 import { SwatchChip } from './SwatchChip'
 import { SurfaceCopyMenu } from './SurfaceCopyMenu'
+import { SurfaceStyleControls } from './SurfaceStyleControls'
 import { openSurfaceContextMenu, useLiveSurfaceContextMenu } from './surfaceContextMenu'
 import { SurfaceSpecimen } from './SurfaceSpecimen'
 import { TextColorSpecimen, TypeRoleSpecimen } from './TextSpecimen'
@@ -309,6 +310,19 @@ export function ElementInspector({
 
                     {subTab === 'look' && (
                       <>
+                        <InspectorSection
+                          title={`Direct overrides · ${label}`}
+                          hint="Border width (0px hides the border), border/background colour, and font size for this element only."
+                        >
+                          <SurfaceStyleControls
+                            style={style}
+                            fallbackLine={roles.colours.line}
+                            fallbackBg={roles.colours.well}
+                            disabled={readOnly}
+                            onChange={fromControls}
+                          />
+                        </InspectorSection>
+
                         {(surfaceColours.length > 0 || textColours.length > 0) && (
                           <InspectorSection
                             title="Colours"

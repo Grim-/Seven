@@ -6,24 +6,47 @@ category = Overworld
 order = 30
 size = 96
 seed = frozen-heart-7
-description = The further inland, the colder: Distance Inward measures how deep into the island each cell is, and Lerp uses it to pick Temperate at the coast and Tundra in the frozen heart. Previews show each step.
+description = The further inland, the colder: Distance Inward measures how deep into the island each cell is, and Lerp blends the Outer Biome at the coast into the Heart Biome inland.
+
+[properties]
+outer_biome = biome(value=temperate) name="Outer Biome" section="World" exposed=true
+inner_biome = biome(value=tundra) name="Heart Biome" section="World" exposed=true
+blend_width = vec2(value=[18, 18], span={ min: 1, max: 64, step: 1 }) name="Heart Starts" section="World" hint="Low and high: how many tiles inland the Heart Biome is fully reached" exposed=true
+shapes = vec2(value=[18, 30], span={ min: 1, max: 200, step: 1 }) name="Land Pieces" section="Land" hint="Fewest and most pieces the land is built from" exposed=true
+bays = float(value=0.15, span={ min: 0, max: 1, step: 0.05 }) name="Bays" section="Land" hint="How often the sea is cut into the land" exposed=true
+coast_rough = vec2(value=[0.25, 0.5], span={ min: 0, max: 1, step: 0.05 }) name="Rough Coast" section="Land" hint="Low and high: 0 is smooth" exposed=true
+peak_height = vec2(value=[18, 28], span={ min: 6, max: 32, step: 1 }) name="Peak Height" section="Hills" hint="Low and high: under 12 has no rocky ground" exposed=true
+hill_scale = vec2(value=[0.04, 0.08], span={ min: 0.01, max: 0.25, step: 0.005 }) name="Hill Spacing" section="Hills" hint="Low and high: smaller is broader hills" exposed=true
 
 [nodes]
+p_blend = value_vec2 property=blend_width at=-260,180
+p_shapes = value_vec2 property=shapes at=-260,280
+p_bays = value_unit property=bays at=-260,380
+p_coastRough = value_vec2 property=coast_rough at=-260,480
+p_peak = value_vec2 property=peak_height at=-260,580
+p_hillScale = value_vec2 property=hill_scale at=-260,680
 n_root = root(size=[96, 96]) at=60,180
-n_shaper = shaper_stamped(biome=temperate) at=400,160
+n_shaper = shaper_stamped at=400,160
 n_coast = coast_pass at=820,80
-n_inland = distance_inward(maxDist=[18, 18]) at=820,420
+n_inland = distance_inward at=820,420
 n_seeInland = preview at=1240,420
-n_warm = value_biome(value=temperate) at=1240,700
-n_cold = value_biome(value=tundra) at=1240,820
+n_warm = value_biome property=outer_biome at=1240,700
+n_cold = value_biome property=inner_biome at=1240,820
 n_mix = math_lerp at=1660,560
 n_paint = fill_map at=2080,160
 n_elev = elevation_pass at=2500,160
 n_see = preview at=2920,160
-n_out = map_output(layerName="Frozen Heart") at=3340,160
+n_out = map_output(layerName="Frozen Heart", goBetween=true) at=3340,160
 
 [wires]
+p_blend.value -> n_inland.maxDist
+p_shapes.value -> n_shaper.mincount
+p_bays.value -> n_shaper.carvechance
+p_coastRough.value -> n_coast.roughness
+p_peak.value -> n_elev.peakHeight
+p_hillScale.value -> n_elev.scale
 n_root.out -> n_shaper.in
+n_warm.value -> n_shaper.biome
 n_shaper.terrain -> n_coast.terrain
 n_shaper.terrain.land -> n_inland.in
 n_inland.out -> n_seeInland.in

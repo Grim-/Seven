@@ -1,0 +1,50 @@
+[meta]
+id = builtin:block:scatter-patches
+name = Scatter Patches
+tags = block, change, ground
+category = Building Blocks
+order = 223
+size = 96
+seed = block-scatter-patches
+description = Scatters patches of one Tile over the land of the map you give it: groves, scree, puddles. Everything else stays as it is.
+
+[properties]
+tile = tile(value=forest_grass) name="Tile" section="Patches" exposed=true
+amount = float(value=0.4, span={ min: 0, max: 1, step: 0.05 }) name="How Much" section="Patches" hint="0 has none, 1 covers the land" exposed=true
+spacing = vec2(value=[0.1, 0.18], span={ min: 0.01, max: 0.4, step: 0.005 }) name="Patch Spacing" section="Patches" hint="Low and high: smaller is bigger patches" exposed=true
+off_shore = int(value=2, span={ min: 1, max: 12, step: 1 }) name="Away From Water" section="Patches" hint="In tiles" exposed=true
+
+[nodes]
+p_tile = value_tile property=tile at=-260,180
+p_amount = value_unit property=amount at=-260,280
+p_spacing = value_vec2 property=spacing at=-260,380
+p_offShore = value_int property=off_shore at=-260,480
+n_map = map_in at=60,180
+n_ground = select_tile(match=walkable) at=60,420
+n_inland = shape_shrink at=340,420
+n_noise = noise_mask at=60,700
+n_landNoise = math_multiply at=200,700
+n_even = remap at=440,700
+n_from = math_invert at=340,960
+n_at = math_step at=620,700
+n_patches = math_multiply at=900,420
+n_fill = fill_map at=900,180
+n_out = map_output(layerName=Patches, goBetween=true) at=1200,180
+
+[wires]
+n_map.out.tiles -> n_ground.tiles
+n_ground.mask -> n_inland.in
+p_offShore.value -> n_inland.radius
+p_spacing.value -> n_noise.scale
+n_noise.noise -> n_landNoise.a
+n_inland.out -> n_landNoise.b
+n_landNoise.out -> n_even.in
+p_amount.value -> n_from.in
+n_even.out -> n_at.in
+n_from.out -> n_at.edge
+n_at.out -> n_patches.a
+n_inland.out -> n_patches.b
+n_map.out -> n_fill.in
+n_patches.out -> n_fill.mask
+p_tile.value -> n_fill.fill
+n_fill.out -> n_out.map

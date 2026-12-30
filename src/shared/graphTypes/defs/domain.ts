@@ -16,7 +16,8 @@ registerGraphType({
   tone: 'default',
   family: 'Text & Choices',
   order: 20,
-  inline: (raw) => (typeof raw === 'string' ? { kind: 'enum', value: raw } : null)
+  inline: (raw) => (typeof raw === 'string' ? { kind: 'enum', value: raw } : null),
+  describe: (value) => (value.kind === 'enum' ? value.value : 'Choice')
 })
 registerGraphType({
   id: 'tile',
@@ -88,7 +89,8 @@ registerGraphType({
     // A Tile's id stands for that Tile promoted to a constant Biome: fixed, unlike a real Biome's rules.
     const tile = typeof raw === 'string' ? mapGenMaterialRegistry.get(raw)?.code : undefined
     return tile === undefined ? null : { kind: 'biome', id: 0, main: tile }
-  }
+  },
+  describe: (value) => (value.kind === 'biome' && typeof value.id === 'number' ? (mapGenBiomeRegistry.list().find((b) => b.code === value.id)?.label ?? `Biome ${value.id}`) : 'Biomes')
 })
 registerGraphType({
   id: 'map',

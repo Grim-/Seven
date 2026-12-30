@@ -11,21 +11,32 @@ export function SpriteSliceCanvas({
   asset,
   slice,
   bleedInset = 0,
-  className
+  className,
+  onSettled
 }: {
   asset: AssetMeta
   slice: SpriteSlice
   bleedInset?: number
   className?: string
+  /** Optional callback fired once the atlas image has been drawn onto the canvas. */
+  onSettled?: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const settledRef = useRef(onSettled)
+  settledRef.current = onSettled
   const url = assetUrl(asset)
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || !url) return
+    if (!canvas || !url) {
+      settledRef.current?.()
+      return
+    }
     const ctx = canvas.getContext('2d')
-    if (!ctx) return
+    if (!ctx) {
+      settledRef.current?.()
+      return
+    }
     let alive = true
     const release = acquireAtlasImage(url, (img) => {
       if (!alive) return
@@ -33,6 +44,7 @@ export function SpriteSliceCanvas({
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.imageSmoothingEnabled = false
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+      settledRef.current?.()
     })
     return () => {
       alive = false

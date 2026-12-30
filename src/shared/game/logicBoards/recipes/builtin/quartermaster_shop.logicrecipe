@@ -1,16 +1,33 @@
 [meta]
 id = quartermaster_shop
-name = "Sanctuary · Quartermaster Shop"
-tags = shop, sanctuary
-category = mechanics
+name = "Shop"
+tags = shop, trade, gold
+category = people
 dmCallable = true
 signals = open_quartermaster_shop
-description = "Opens the Quartermaster's Armory Shop in Play View so the player can buy potions, weapons, and upgrades or sell arena spoils."
+description = "Opens a shop to buy and sell in, with its own stock and prices."
 order = 27
 
+[properties]
+title = string(value="Quartermaster Vex's Armory") name="Name" section="Shop" hint="Shown at the top of the shop" exposed=true
+stock = lootTable name="Stock" section="Shop" hint="The Loot Table it is filled from; empty: everyday goods" exposed=true
+memory = string(value=quartermaster_vex) name="Remembered As" section="Shop" hint="What its stock is kept under; give each shop its own" exposed=true
+buy_rate = float(value=1, span={ min: 0.1, max: 5, step: 0.1 }) name="Buying Price" section="Prices" hint="1 is an Item's own price, 2 is double" exposed=true
+sell_rate = float(value=0.6, span={ min: 0.1, max: 2, step: 0.1 }) name="Selling Price" section="Prices" hint="What it pays for yours: 0.5 is half the Item's price" exposed=true
+
 [nodes]
-root: logic_root "On Visit Quartermaster"
-shop: logic_open_shop "Open Armory Shop" in:title="Quartermaster Vex's Armory" in:shopKey="quartermaster_vex" in:buyRate=1 in:sellRate=0.6
+root: logic_root "On Visit"
+v_title: logic_string "Name" property=title
+v_stock: logic_loot_table_ref "Stock" property=stock
+v_memory: logic_string "Remembered As" property=memory
+v_buy: logic_float "Buying Price" property=buy_rate
+v_sell: logic_float "Selling Price" property=sell_rate
+shop: logic_open_shop "Open the Shop"
 
 [edges]
 root.exec -> shop.exec
+v_title.value -> shop.title
+v_stock.value -> shop.tableId
+v_memory.value -> shop.shopKey
+v_buy.value -> shop.buyRate
+v_sell.value -> shop.sellRate

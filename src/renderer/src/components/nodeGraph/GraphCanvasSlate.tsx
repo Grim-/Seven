@@ -303,51 +303,23 @@ const DOCK_EDGE_PX = 22
 const HEADER_KEEP_PX = 48
 const NO_ANCHOR: SlateAnchor = { x: null, y: null }
 
-type Inset = { top: number; right: number; bottom: number; left: number }
-
-/** The host's box and the strips its chrome occupies (`data-slate-avoid="top|bottom|left|right"`). */
+/** The host's box. A Slate uses all of it: it sits above the host's tool bars, so its header is never covered. */
 interface SlateArea {
   left: number
   top: number
   vw: number
   vh: number
-  inset: Inset
 }
 
-const AVOID_EDGES: Record<string, (r: DOMRect, b: { left: number; top: number; vw: number; vh: number }) => Partial<Inset>> = {
-  top: (r, b) => ({ top: r.bottom - b.top }),
-  bottom: (r, b) => ({ bottom: b.top + b.vh - r.top }),
-  left: (r, b) => ({ left: r.right - b.left }),
-  right: (r, b) => ({ right: b.left + b.vw - r.left })
-}
+const slateArea = (host: HTMLElement | null): SlateArea => hostBounds(host)
 
-function slateArea(host: HTMLElement | null): SlateArea {
-  const b = hostBounds(host)
-  const inset: Inset = { top: 0, right: 0, bottom: 0, left: 0 }
-  if (host) {
-    for (const el of host.querySelectorAll<HTMLElement>('[data-slate-avoid]')) {
-      const measure = AVOID_EDGES[el.dataset.slateAvoid ?? '']
-      if (!measure) continue
-      const r = el.getBoundingClientRect()
-      if (!r.width || !r.height) continue
-      const part = measure(r, b)
-      for (const k of Object.keys(part) as (keyof Inset)[]) {
-        inset[k] = Math.max(inset[k], Math.min(Math.round(part[k] ?? 0), Math.round((k === 'top' || k === 'bottom' ? b.vh : b.vw) * 0.4)))
-      }
-    }
-  }
-  return { ...b, inset }
-}
-
-/** Where a box of `w`×`h` may sit (host-relative top-left), keeping the header reachable and never behind top chrome. */
+/** Where a box of `w`×`h` may sit (host-relative top-left), keeping the header on screen. */
 function floatBounds(a: SlateArea, w: number, h: number) {
-  const minX = a.inset.left + PAD
-  const minY = a.inset.top + PAD
   return {
-    minX,
-    minY,
-    maxX: Math.max(minX, a.vw - a.inset.right - PAD - w),
-    maxY: Math.max(minY, a.vh - a.inset.bottom - PAD - Math.min(h, HEADER_KEEP_PX))
+    minX: PAD,
+    minY: PAD,
+    maxX: Math.max(PAD, a.vw - PAD - w),
+    maxY: Math.max(PAD, a.vh - PAD - Math.min(h, HEADER_KEEP_PX))
   }
 }
 
@@ -383,10 +355,8 @@ function hostBounds(host: HTMLElement | null): { vw: number; vh: number; left: n
 
 /** Keeps a floating rect's size within the free area and its top-left where a header can still be grabbed. */
 function clampFloat(r: SlateRect, a: SlateArea, minW = MIN_W, minH = MIN_H): SlateRect {
-  const freeW = a.vw - a.inset.left - a.inset.right
-  const freeH = a.vh - a.inset.top - a.inset.bottom
-  const maxW = Math.max(280, freeW - PAD * 2)
-  const maxH = Math.max(200, freeH - PAD * 2)
+  const maxW = Math.max(280, a.vw - PAD * 2)
+  const maxH = Math.max(200, a.vh - PAD * 2)
   const w = Math.min(maxW, Math.max(Math.min(minW, maxW), Math.round(r.w)))
   const h = Math.min(maxH, Math.max(Math.min(minH, maxH), Math.round(r.h)))
   const b = floatBounds(a, w, 44)
@@ -414,7 +384,7 @@ function initialFloatRect(
         ? Math.round((vw - w) / 2)
         : Math.max(PAD, vw - w - PAD)
   const y = Math.max(PAD, Math.min(54, Math.round((vh - h) / 2)))
-  return clampFloat({ x, y, w, h }, { left: 0, top: 0, vw, vh, inset: { top: 0, right: 0, bottom: 0, left: 0 } })
+  return clampFloat({ x, y, w, h }, { left: 0, top: 0, vw, vh })
 }
 
 export type GraphSlateCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
@@ -426,14 +396,12 @@ const CORNER_ANCHOR: Record<GraphSlateCorner, SlateAnchor> = {
   'bottom-right': { x: 'right', y: 'bottom' }
 }
 
-/** A corner Slate's first size: its default, at most a quarter of the free area so four corners never meet. */
+/** A corner Slate's first size: its default, at most a quarter of the host so four corners never meet. */
 function cornerRect(rect: SlateRect, a: SlateArea, defaultWidth: number, defaultHeight: number): SlateRect {
-  const freeW = a.vw - a.inset.left - a.inset.right
-  const freeH = a.vh - a.inset.top - a.inset.bottom
   return {
     ...rect,
-    w: Math.max(COLLAPSED_W, Math.min(defaultWidth, Math.floor((freeW - PAD * 3) / 2))),
-    h: Math.max(MIN_H, Math.min(defaultHeight, Math.floor((freeH - PAD * 3) / 2)))
+    w: Math.max(COLLAPSED_W, Math.min(defaultWidth, Math.floor((a.vw - PAD * 3) / 2))),
+    h: Math.max(MIN_H, Math.min(defaultHeight, Math.floor((a.vh - PAD * 3) / 2)))
   }
 }
 
@@ -510,8 +478,8 @@ function saveLayout(storageKey: string | undefined, layout: PersistedLayout): vo
 }
 
 /**
- * Edge behaviour while dragging: the Slate floats freely within the reachable bounds (header always above
- * top chrome and on-screen), softly clings within `MAGNET_PX` of outer edges, and ONLY offers to dock when
+ * Edge behaviour while dragging: the Slate floats freely within the reachable bounds (header always
+ * on-screen), softly clings within `MAGNET_PX` of outer edges, and ONLY offers to dock when
  * the pointer itself is pushed into the `DOCK_EDGE_PX` strip at the actual host viewport edge.
  */
 function dragPlacement(
@@ -535,7 +503,7 @@ function dragPlacement(
         ? 'right'
         : relY >= a.vh - DOCK_EDGE_PX
           ? 'bottom'
-          : relY <= Math.max(DOCK_EDGE_PX, a.inset.top + 8)
+          : relY <= DOCK_EDGE_PX
             ? 'top'
             : null
   const x = clampTo(desiredX, b.minX, b.maxX)
@@ -550,11 +518,10 @@ function dragPlacement(
   }
 }
 
-/** A side-docked Slate's width in the free area. */
+/** A side-docked Slate's width in the host. */
 function sideDockWidth(size: number, a: SlateArea, minWidth: number): number {
-  const freeW = a.vw - a.inset.left - a.inset.right
-  const effMinW = Math.min(minWidth, Math.max(220, freeW - PAD * 2))
-  const maxSideW = Math.max(effMinW, Math.round(freeW * 0.72))
+  const effMinW = Math.min(minWidth, Math.max(220, a.vw - PAD * 2))
+  const maxSideW = Math.max(effMinW, Math.round(a.vw * 0.72))
   return Math.min(maxSideW, Math.max(effMinW, Math.round(size)))
 }
 
@@ -578,45 +545,40 @@ function dockedBoxStyle(
   minWidth: number,
   peers: readonly DockPeer[]
 ): React.CSSProperties {
-  const t = a.inset.top + PAD
-  const r = a.inset.right + PAD
-  const bt = a.inset.bottom + PAD
-  const l = a.inset.left + PAD
   const same = peers.filter((p) => p.dock === dock)
   const ownIndex = same.findIndex((p) => p.id === id)
   const index = ownIndex < 0 ? 0 : ownIndex
   const count = ownIndex < 0 ? 1 : same.length
 
   if (dock === 'left' || dock === 'right') {
-    const part = sharePart(t, a.vh - t - bt, index, count)
-    const edge = dock === 'left' ? { left: l } : { right: r }
+    const part = sharePart(PAD, a.vh - PAD * 2, index, count)
+    const edge = dock === 'left' ? { left: PAD } : { right: PAD }
     if (!expanded) return { ...edge, top: part.at, width: COLLAPSED_W, height: collapsedH }
     return { ...edge, top: part.at, height: part.size, width: sideDockWidth(dockSize[dock], a, minWidth) }
   }
 
   const sideWidth = (side: 'left' | 'right') =>
     Math.max(0, ...peers.filter((p) => p.dock === side && p.expanded).map((p) => sideDockWidth(p.dockSize[side], a, p.minWidth) + PAD))
-  const from = l + sideWidth('left')
-  const span = Math.max(MIN_W, a.vw - r - sideWidth('right') - from)
+  const from = PAD + sideWidth('left')
+  const span = Math.max(MIN_W, a.vw - PAD - sideWidth('right') - from)
   const part = sharePart(from, span, index, count)
-  const edge = dock === 'bottom' ? { bottom: bt } : { top: t }
+  const edge = dock === 'bottom' ? { bottom: PAD } : { top: PAD }
   if (!expanded) return { ...edge, left: part.at, width: part.size, height: collapsedH }
-  const freeH = a.vh - a.inset.top - a.inset.bottom
-  const maxVertH = Math.max(MIN_H, Math.round(freeH * 0.72))
+  const maxVertH = Math.max(MIN_H, Math.round(a.vh * 0.72))
   const h = Math.min(maxVertH, Math.max(MIN_H, Math.round(dockSize[dock])))
   return { ...edge, left: part.at, width: part.size, height: h }
 }
 
 /**
  * A floating Slate's box: pinned to the edges it is tucked against (so it grows away from them), otherwise
- * at its saved spot, slid back inside the free area when its current size would poke out.
+ * at its saved spot, slid back inside the host when its current size would poke out.
  */
 function floatBoxStyle(layout: PersistedLayout, a: SlateArea, w: number, h: number): React.CSSProperties {
   const anchor = layout.anchor ?? NO_ANCHOR
   const b = floatBounds(a, w, h)
   return {
-    ...(anchor.x === 'right' ? { right: a.inset.right + PAD } : { left: anchor.x === 'left' ? b.minX : clampTo(layout.rect.x, b.minX, b.maxX) }),
-    ...(anchor.y === 'bottom' ? { bottom: a.inset.bottom + PAD } : { top: anchor.y === 'top' ? b.minY : clampTo(layout.rect.y, b.minY, b.maxY) })
+    ...(anchor.x === 'right' ? { right: PAD } : { left: anchor.x === 'left' ? b.minX : clampTo(layout.rect.x, b.minX, b.maxX) }),
+    ...(anchor.y === 'bottom' ? { bottom: PAD } : { top: anchor.y === 'top' ? b.minY : clampTo(layout.rect.y, b.minY, b.maxY) })
   }
 }
 
@@ -683,8 +645,7 @@ export function GraphCanvasSlate({
     left: 0,
     top: 0,
     vw: 1280,
-    vh: 760,
-    inset: { top: 0, right: 0, bottom: 0, left: 0 }
+    vh: 760
   }))
   const [collapsedH, setCollapsedH] = useState(34)
   const [expanded, setExpanded] = useState(true)
@@ -744,11 +705,7 @@ export function GraphCanvasSlate({
         prev.vw === b.vw &&
         prev.vh === b.vh &&
         prev.left === b.left &&
-        prev.top === b.top &&
-        prev.inset.top === b.inset.top &&
-        prev.inset.right === b.inset.right &&
-        prev.inset.bottom === b.inset.bottom &&
-        prev.inset.left === b.inset.left
+        prev.top === b.top
           ? prev
           : b
       )
@@ -773,7 +730,6 @@ export function GraphCanvasSlate({
     if (!host) return
     const ro = new ResizeObserver(syncHost)
     ro.observe(host)
-    for (const el of host.querySelectorAll<HTMLElement>('[data-slate-avoid]')) ro.observe(el)
     return () => ro.disconnect()
   }, [open, minWidth, defaultWidth, defaultHeight])
 
@@ -906,8 +862,8 @@ export function GraphCanvasSlate({
 
     const onMove = (ev: PointerEvent) => {
       const a = slateArea(wrapRef.current?.parentElement ?? null)
-      const maxW = Math.max(280, a.vw - a.inset.left - a.inset.right - PAD * 2)
-      const maxH = Math.max(200, a.vh - a.inset.top - a.inset.bottom - PAD * 2)
+      const maxW = Math.max(280, a.vw - PAD * 2)
+      const maxH = Math.max(200, a.vh - PAD * 2)
       const effMinW = Math.min(minWidth, maxW)
       const effMinH = Math.min(MIN_H, maxH)
 
@@ -991,10 +947,10 @@ export function GraphCanvasSlate({
   const wrapperStyle: React.CSSProperties = maximized
     ? {
         position: 'absolute',
-        top: area.inset.top + PAD,
-        right: area.inset.right + PAD,
-        bottom: area.inset.bottom + PAD,
-        left: area.inset.left + PAD,
+        top: PAD,
+        right: PAD,
+        bottom: PAD,
+        left: PAD,
         zIndex: effectiveZ + 20
       }
     : isDocked
@@ -1209,6 +1165,7 @@ export function GraphCanvasSlate({
           }
           width={fillMode ? undefined : layout.rect.w}
           height={fillMode || fitHeight ? undefined : layout.rect.h}
+          fitContent={fitHeight}
           interacting={interacting}
           animateSize
           onToggleExpand={() => {

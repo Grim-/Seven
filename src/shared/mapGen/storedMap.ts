@@ -316,6 +316,15 @@ function cutOf(grid: Typed, width: number, c0: number, r0: number, w: number, h:
   return cut
 }
 
+/** Whether `was` (a grid as read) is the same kind of grid as `now`, bit for bit. */
+function sameCells(was: unknown, now: Typed): boolean {
+  if (typedName(was) !== typedName(now) || (was as Typed).byteLength !== now.byteLength) return false
+  const a = new Uint8Array((was as Typed).buffer, (was as Typed).byteOffset, now.byteLength)
+  const b = new Uint8Array(now.buffer, now.byteOffset, now.byteLength)
+  for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 /** The grid at `path` in a made tree or result; null when there is none. */
 function gridAt(tree: unknown, path: Path): Typed | null {
   let at: unknown = tree
@@ -551,9 +560,9 @@ export function madeHeldOver(raw: StoredMap, column: number, row: number, width:
 function windowSpan(size: Size, column: number, row: number, width: number, height: number): { column: number; row: number; width: number; height: number } | null {
   const c1 = Math.min(size.width, column + width)
   const r1 = Math.min(size.height, row + height)
+  if (c1 <= Math.max(0, column) || r1 <= Math.max(0, row)) return null
   const c0 = Math.floor(Math.max(0, column) / COLLISION_CHUNK) * COLLISION_CHUNK
   const r0 = Math.floor(Math.max(0, row) / COLLISION_CHUNK) * COLLISION_CHUNK
-  if (c1 <= c0 || r1 <= r0) return null
   const right = Math.min(size.width, Math.ceil(c1 / COLLISION_CHUNK) * COLLISION_CHUNK)
   const bottom = Math.min(size.height, Math.ceil(r1 / COLLISION_CHUNK) * COLLISION_CHUNK)
   return { column: c0, row: r0, width: right - c0, height: bottom - r0 }
@@ -592,9 +601,15 @@ export function writeMadeWindow(raw: StoredMap, window: MadeWindow): StoredMap {
   for (const key of windowKeys(size, span)) {
     const { c0, r0, w, h } = madeChunk(size, key)!
     const part: Record<string, unknown> = {}
-    for (const { path, grid } of grids) part[pathKey(path)] = encode(cutOf(grid, span.width, c0 - span.column, r0 - span.row, w, h))
     const was = split.chunks[key]
-    chunks[key] = was && JSON.stringify(was) === JSON.stringify(part) ? was : part
+    // Reading a grid costs far less than writing it out, so only the grids whose cells changed are written.
+    for (const { path, grid } of grids) {
+      const at = pathKey(path)
+      const cut = cutOf(grid, span.width, c0 - span.column, r0 - span.row, w, h)
+      part[at] = was?.[at] !== undefined && sameCells(decode(was[at]), cut) ? was[at] : encode(cut)
+    }
+    const names = Object.keys(part)
+    chunks[key] = was && names.length === Object.keys(was).length && names.every((at) => part[at] === was[at]) ? was : part
   }
   return joinMade(header, chunks, raw)
 }

@@ -1,0 +1,63 @@
+[meta]
+id = crime_and_bounty
+name = "Crime and Bounty"
+tags = crime, law, faction, guards
+category = events
+dmCallable = true
+signals = crime_seen
+description = "Each crime adds to a bounty. Past the limit the Faction turns on you, posts a notice and sends guards, and the slate is wiped."
+order = 41
+
+[properties]
+bounty = float(value=25, span={ min: 1, max: 500, step: 5 }) name="Bounty for This Crime" section="Crime" hint="Added each time; set it per trigger: a theft less than a murder" exposed=true
+limit = float(value=100, span={ min: 1, max: 2000, step: 10 }) name="Limit" section="Crime" hint="When the Faction has had enough" exposed=true
+flag = string(value=bounty) name="Bounty Flag" section="Crime" hint="The flag it is counted in; give each town its own" exposed=true
+warning = string(value="Someone saw that. Your bounty is now") name="Warning" section="Crime" hint="Shown with the bounty after it" exposed=true
+faction = faction(value=town_guard) name="Faction" section="The Law" hint="Who hunts them" exposed=true
+stance = stance(value=hostile) name="Stance After" section="The Law" hint="How the Faction feels once the limit is passed" exposed=true
+notice = string(value="WANTED. Reward for whoever brings them in.") name="Notice" section="The Law" hint="Posted on the World Board" exposed=true
+guard = creature name="Guard" section="The Law" hint="Pick who comes for them" exposed=true
+guards = int(value=3, span={ min: 1, max: 12, step: 1 }) name="How Many Guards" section="The Law" hint="How many come at once" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_bounty: logic_float "Bounty for This Crime" property=bounty
+v_limit: logic_float "Limit" property=limit
+v_flag: logic_string "Bounty Flag" property=flag
+v_warning: logic_string "Warning" property=warning
+v_faction: logic_faction_ref "Faction" property=faction
+v_stance: logic_stance "Stance After" property=stance
+v_notice: logic_string "Notice" property=notice
+v_guard: logic_creature_ref "Guard" property=guard
+v_guards: logic_int "How Many Guards" property=guards
+add: logic_add_to_flag "Add to the Bounty"
+over: logic_compare "Past the Limit?" in:op=">="
+words: logic_join_text "Warning and Bounty" in:between=" "
+warn: piece:world.cue "Warn Them"
+turn: logic_faction_shift "The Law Turns on Them" in:powerDelta=0
+spawn: logic_spawn_entity "Guards Come"
+clear: logic_clear_flag "Wipe the Slate"
+
+[edges]
+root.exec -> add.exec
+v_flag.value -> add.key
+v_bounty.value -> add.amount
+add.next -> over.exec
+add.value -> over.a
+v_limit.value -> over.b
+over.no -> warn.exec
+v_warning.value -> words.a
+add.value -> words.b
+words.text -> warn.message
+over.yes -> turn.exec
+v_faction.value -> turn.faction
+v_stance.value -> turn.stance
+v_notice.value -> turn.notice
+turn.next -> spawn.exec
+root.activeMap -> spawn.targetMap
+root.position -> spawn.position
+v_guard.value -> spawn.creature
+v_guards.value -> spawn.count
+v_faction.value -> spawn.faction
+spawn.next -> clear.exec
+v_flag.value -> clear.key

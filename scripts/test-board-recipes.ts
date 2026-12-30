@@ -5,10 +5,13 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import './support/viteGlob'
 
-// Loaded after the glob hook: Logic Board nodes and ports load their folders.
+// Loaded after the glob hook: Logic Board nodes and ports load their folders, and value nodes (Creature, Buff…) are made from the definitions.
+await import('../src/shared/game/defs')
 const { formatStoryRecipe, parseStoryRecipe } = await import('../src/shared/graphTypes/storyRecipeDsl')
 const { formatLogicRecipe, parseLogicRecipe } = await import('../src/shared/graphTypes/logicRecipeDsl')
 const { dryRunLogicBoard } = await import('../src/shared/boards/logicDryRun')
+const { createMockLogicServices, evaluateLogicBoard } = await import('../src/shared/game/logicBoards/evaluate')
+const { storyboardToLogicGraphDoc } = await import('../src/shared/game/logicBoards/graphDoc')
 const { TextStoryRecipeDef, registerStoryRecipe, storyRecipeRegistry } = await import('../src/shared/extensions/storyboards/recipes')
 const { TextLogicRecipeDef, registerLogicRecipe, logicRecipeRegistry } = await import('../src/shared/extensions/logicBoards/recipes')
 
@@ -116,6 +119,39 @@ check.fail -> damage.exec_in "On Failed Save"
   assert.equal(round.recipe?.board.edges[0].toPort, 'exec_in')
   assert.deepEqual(round.recipe?.board.trigger.signals, ['lever_pulled', 'gate_breached'])
   assert.equal(round.recipe?.board.dmCallable, true)
+})
+
+test('a Test Run says what a node could not do', () => {
+  const src = `
+[meta]
+id = no_foe
+name = "No Foe"
+
+[nodes]
+root: logic_root "On Trigger"
+fight: logic_start_combat "Fight"
+
+[edges]
+root.exec -> fight.exec
+root.triggerer -> fight.target
+`
+  const said = dryRunLogicBoard(parseLogicRecipe(src, 'no_foe').recipe!.board)
+  assert.deepEqual(said.issues, [{ nodeId: 'fight', message: 'Start Combat has no Creature picked' }])
+})
+
+test('the locked vault opens with the key, else by picking the lock, else shocks', () => {
+  const board = parseLogicRecipe(fs.readFileSync(path.join(LOGIC_DIR, 'poc_locked_vault.logicrecipe'), 'utf8'), 'vault').recipe!.board
+  const ran = (hasKey: boolean, passChecks: boolean): string[] => {
+    const services = { ...createMockLogicServices({ passChecks }).services, hasItem: () => hasKey }
+    const boardInputs = { key_item: { kind: 'ref' as const, refType: 'item', id: 'brass_key' } }
+    return evaluateLogicBoard(storyboardToLogicGraphDoc(board), { triggererId: 'goblin', worldId: 'w1', activeMapRef: 'world:w1:town', boardId: board.id, boardInputs, services, seed: 3 }).steps.map((s) => s.nodeId)
+  }
+  const key = ran(true, false)
+  assert.ok(key.includes('gold') && !key.includes('pick_lock') && !key.includes('shock'))
+  const picked = ran(false, true)
+  assert.ok(picked.includes('pick_lock') && picked.includes('gold') && !picked.includes('shock'))
+  const failed = ran(false, false)
+  assert.ok(failed.includes('shock') && !failed.includes('gold'))
 })
 
 test('storyRecipeRegistry and logicRecipeRegistry stay strictly isolated', () => {

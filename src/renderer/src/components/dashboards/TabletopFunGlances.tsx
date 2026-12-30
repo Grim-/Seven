@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bookmark, ChevronDown, ChevronUp, Film, Link2, Play, Sparkles, UserRound, Volume2, X } from 'lucide-react'
-import { sessionAgentSheets, type Widget } from '@shared/types'
+import { sessionAgentSheets } from '@shared/types'
+import type { WidgetOnShow } from '../../registries/widgets'
 import { showName } from '@shared/ids'
 import { BrowsePick, Button, Input, type BrowseOption } from '../ui'
 import { usePlaces } from '../../store/places'
@@ -28,7 +29,7 @@ function cleanDialogueMarkdown(raw: string): string {
     .trim()
 }
 
-export function SpeakingHeadGlance({ widget }: { widget?: Widget }) {
+export function SpeakingHeadGlance({ widget }: { widget?: WidgetOnShow }) {
   const key = `widget.speakingHead.${widget?.id ?? 'default'}`
   const saved = usePlaces((s) => s.places[key] as SpeakingHeadPrefs | undefined)
   const target = saved?.target || 'auto'
@@ -298,7 +299,7 @@ function resolveVideoSource(rawUrl: string): { kind: 'iframe' | 'video'; src: st
   return { kind: 'iframe', src: parsed.toString(), label: host }
 }
 
-export function MediaEmbedGlance({ widget }: { widget?: Widget }) {
+export function MediaEmbedGlance({ widget }: { widget?: WidgetOnShow }) {
   const key = `widget.mediaEmbed.${widget?.id ?? 'default'}`
   const saved = usePlaces((s) => s.places[key] as Partial<MediaEmbedPrefs> | undefined)
   const url = saved?.url ?? ''

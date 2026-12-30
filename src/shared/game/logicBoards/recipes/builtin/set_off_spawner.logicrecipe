@@ -1,0 +1,34 @@
+[meta]
+id = set_off_spawner
+name = "Set Off a Spawner"
+tags = spawner, alarm, cooldown
+category = automation
+dmCallable = true
+signals = alarm_raised
+description = "An alarm bell for a spawner on the map: it spawns now, with a message, but not again until a while has passed. Pick the spawner on its Control Spawner node."
+order = 71
+
+[properties]
+chance = float(value=100, span={ min: 0, max: 100, step: 5 }) name="Chance" section="Alarm" hint="How often anyone answers, in percent" exposed=true
+wait = int(value=30, span={ min: 1, max: 1440, step: 5 }) name="Quiet After" section="Alarm" hint="Minutes before it can be raised again" exposed=true
+message = string(value="A bell rings out. They know you're here.") name="Message" section="Alarm" hint="Shown as they come" exposed=true
+
+[nodes]
+root: logic_root "On Alarm"
+v_chance: logic_float "Chance" property=chance
+v_wait: logic_int "Quiet After" property=wait
+v_message: logic_string "Message" property=message
+quiet: logic_cooldown "Quiet Long Enough?"
+roll: logic_chance "Does Anyone Answer?"
+say: piece:world.cue "Ring the Bell"
+spawner: logic_control_spawner "Pick the Spawner Here" in:action=trigger
+
+[edges]
+root.exec -> quiet.exec
+v_wait.value -> quiet.minutes
+quiet.ready -> roll.exec
+v_chance.value -> roll.percent
+roll.yes -> say.exec
+v_message.value -> say.message
+say.next -> spawner.exec
+root.activeMap -> spawner.targetMap

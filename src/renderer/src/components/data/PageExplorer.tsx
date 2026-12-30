@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BookOpen, File, FilePlus, FileText, Folder, FolderInput, FolderPlus, Hash, Trash2, Upload, X } from 'lucide-react'
 import { FOLDER_TYPE, showName } from '@shared/ids'
 import { pageKindOf, type AssetMeta, type PageMeta } from '@shared/types'
-import { KindShell, TileIcon, openMenu, type ShellItem } from '../ui'
+import { PictureStandIn } from '../ui/PictureStandIn'
+import { Button, CardFan, DEFAULT_SORTS, KindShell, TileIcon, openMenu, usePicker, type ShellItem } from '../ui'
+import { folderPictures } from './folderPictures'
 import { ancestorsOf, useData } from '../../store/data'
 import { engine, on } from '../../lib/ipc'
 import { onLibraryChange } from '../../lib/library'
@@ -22,6 +24,7 @@ import { ANY_STATE, getKeybind, useKeyActions } from '../../store/keybinds'
 const VIEWABLE = VIEWABLE_MEDIA_KINDS
 const INDEX_ID = 'all:wiki-index'
 const INDEX_TITLE = 'Wiki index'
+const NEWEST_FIRST = [...DEFAULT_SORTS].reverse()
 
 export function PageExplorer({
   folder,
@@ -31,8 +34,14 @@ export function PageExplorer({
   onOpenFile = onOpen,
   onMenu,
   only,
+  flat = false,
+  current,
   selectionBar
 }: {
+  /** The file in use now, shown lit. */
+  current?: string | null
+  /** Every file wherever it is, newest first, with no folders. */
+  flat?: boolean
   folder: string | null
   header?: ReactNode
   tagMap?: Record<string, string[]>
@@ -111,6 +120,21 @@ export function PageExplorer({
     return { kids, files, allFiles, allPages, filesById: new Map(allFiles.map((a) => [a.id, a])), counts }
   }, [pages, byId, assets, folder, only])
 
+  const picker = usePicker()
+  const inFolders = useMemo(
+    () => (flat ? null : folderPictures(allFiles, (id) => (byId.has(id) ? [id, ...ancestorsOf(id, byId).map((f) => f.id)] : []))),
+    [flat, allFiles, byId]
+  )
+  /** In a picker, going into a folder leaves the search behind, or the folder would open to the same results. */
+  const goTo = (id: string | null) => {
+    if (picker && (!id || byId.get(id)?.type === FOLDER_TYPE)) {
+      picker.setQuery('')
+      picker.setTypes([])
+      picker.setTags([])
+    }
+    onOpen(id)
+  }
+
   const currentFolder = folder ? (byId.get(folder) ?? null) : null
   const trail = useMemo(() => (folder ? ancestorsOf(folder, byId) : []), [folder, byId])
   const up = folder ? (currentFolder?.parent ?? null) : undefined
@@ -121,8 +145,8 @@ export function PageExplorer({
       id: 'files.parentFolder',
       state: ANY_STATE,
       inFields: () => Boolean(getKeybind('files.parentFolder').alt || getKeybind('files.parentFolder').ctrl),
-      when: () => folder !== null,
-      run: () => onOpen(parent)
+      when: () => folder !== null && !flat,
+      run: () => goTo(parent)
     }
   ])
 
@@ -156,6 +180,7 @@ export function PageExplorer({
     const type = p.type ? typesById.get(p.type) : undefined
     const inside = counts.get(p.id) ?? 0
     const Face = p.type ? presentOf(pKind).Face : undefined
+    const held = inFolders?.get(p.id)
     const pathLabel =
       withPath && p.parent && byId.has(p.parent)
         ? [...ancestorsOf(p.parent, byId).map((f) => showName(f.title)), showName(byId.get(p.parent)!.title)].join(' / ')
@@ -167,13 +192,29 @@ export function PageExplorer({
         : p.count
           ? `${p.count} item${p.count === 1 ? '' : 's'}`
           : p.summary
+    const icon = isFolder ? <Folder className="h-4 w-4" /> : type ? <KindIcon name={type.icon} className="h-4 w-4" /> : <FileText className="h-4 w-4" />
     return {
       key: p.id,
       title: showName(p.title),
       subtitle: pathLabel ? `${pathLabel}${baseSub ? ` · ${baseSub}` : ''}` : baseSub,
-      icon: isFolder ? <Folder className="h-4 w-4" /> : type ? <KindIcon name={type.icon} className="h-4 w-4" /> : <FileText className="h-4 w-4" />,
-      tile: isFolder ? <TileIcon shape="folder" /> : <TileIcon shape="page" glyph={type ? <KindIcon name={type.icon} /> : undefined} />,
-      thumb: p.image ? <AssetMedia id={p.image} thumb={320} className="h-full w-full" /> : undefined,
+      icon,
+      tile: isFolder ? (
+        <TileIcon shape="folder" />
+      ) : p.summary ? (
+        <PictureStandIn icon={icon} text={p.summary} />
+      ) : (
+        <TileIcon shape="page" glyph={type ? <KindIcon name={type.icon} /> : undefined} />
+      ),
+      thumb: p.image ? (
+        <AssetMedia id={p.image} thumb={320} className="h-full w-full" />
+      ) : held ? (
+        <CardFan className="h-[78%] w-full">
+          {held.map((id) => (
+            <AssetMedia key={id} id={id} thumb={320} className="h-full w-full" />
+          ))}
+        </CardFan>
+      ) : undefined,
+      excerpt: type && !isFolder ? p.summary : undefined,
       face: Face ? <Face id={p.id} /> : undefined,
       updatedAt: p.updatedAt,
       tag: isFolder ? 'DIR' : (type?.label ?? 'Page').toUpperCase(),
@@ -185,68 +226,48 @@ export function PageExplorer({
   }
 
   const items = useMemo<ShellItem[]>(() => {
+    if (flat) return allFiles.map((a) => fileToShellItem(a, true))
     return [...kids.map((p) => pageToShellItem(p, false)), ...files.map((a) => fileToShellItem(a, false))]
-  }, [kids, files, typesById, counts, tagMap, only, byId])
+  }, [kids, files, typesById, counts, tagMap, only, byId, flat, allFiles, inFolders])
 
   const allSearchItems = useMemo<ShellItem[]>(() => {
+    if (flat) return items
     return [...allPages.map((p) => pageToShellItem(p, true)), ...allFiles.map((a) => fileToShellItem(a, true))]
-  }, [allPages, allFiles, typesById, counts, tagMap, only, byId])
+  }, [allPages, allFiles, typesById, counts, tagMap, only, byId, flat, items, inFolders])
 
-  const navHeader = header ?? (
+  const path = (
+    <FolderPath
+      trail={trail}
+      current={currentFolder ? showName(currentFolder.title) : ''}
+      up={folder ? parent : undefined}
+      onPick={goTo}
+      rename={currentFolder && !picker ? { value: currentFolder.title, onSave: (title) => void renamePage(currentFolder.id, title) } : undefined}
+    />
+  )
+  const tools = (
     <div className="flex min-w-0 flex-1 items-center gap-2">
-      <FolderPath
-        trail={trail}
-        current={currentFolder ? showName(currentFolder.title) : ''}
-        up={folder ? parent : undefined}
-        onPick={onOpen}
-        rename={currentFolder ? { value: currentFolder.title, onSave: (title) => void renamePage(currentFolder.id, title) } : undefined}
-      />
-      <div className="flex items-center gap-1 border-l border-line/40 pl-2">
-        <button
-          type="button"
-          title="New folder"
-          onClick={() => askNewFolder((id) => onOpen(id), folder)}
-          className="flex items-center gap-1 border border-line/50 tone-well-40 px-1.5 py-0.5 font-label text-[10px] font-bold caps-5 text-dim hover:border-accent/60 hover:text-ink transition-colors"
-        >
-          <FolderPlus className="h-3 w-3 text-accent-soft" />
+      {path}
+      <div className="flex shrink-0 items-center">
+        <Button size="sm" variant="ghost" title="New folder" icon={<FolderPlus />} onClick={() => askNewFolder((id) => onOpen(id), folder)}>
           <span className="hidden sm:inline">Folder</span>
-        </button>
-        {!only && (
-          <button
-            type="button"
-            title="New page"
-            onClick={(e) => newPageMenu(e, types, (id) => onOpen(id), folder)}
-            className="flex items-center gap-1 border border-line/50 tone-well-40 px-1.5 py-0.5 font-label text-[10px] font-bold caps-5 text-dim hover:border-accent/60 hover:text-ink transition-colors"
-          >
-            <FilePlus className="h-3 w-3 text-accent-soft" />
-            <span className="hidden sm:inline">Page</span>
-          </button>
-        )}
-        <button
-          type="button"
-          title="Add files"
-          onClick={() => void chooseFiles(folder)}
-          className="flex items-center gap-1 border border-line/50 tone-well-40 px-1.5 py-0.5 font-label text-[10px] font-bold caps-5 text-dim hover:border-accent/60 hover:text-ink transition-colors"
-        >
-          <Upload className="h-3 w-3 text-accent-soft" />
+        </Button>
+        <Button size="sm" variant="ghost" title="New page" icon={<FilePlus />} onClick={(e) => newPageMenu(e, types, (id) => onOpen(id), folder)}>
+          <span className="hidden sm:inline">Page</span>
+        </Button>
+        <Button size="sm" variant="ghost" title="Add files" icon={<Upload />} onClick={() => void chooseFiles(folder)}>
           <span className="hidden sm:inline">Upload</span>
-        </button>
+        </Button>
         {folder && currentFolder && <FavouriteButton pin={{ kind: 'folder', id: folder, label: currentFolder.title, icon: 'folder' }} size="xs" />}
         {folder && <CopyLinkButton kind="folder" id={folder} />}
-        {!folder && !only && (
-          <button
-            type="button"
-            title="Wiki index (all pages and folders)"
-            onClick={() => onOpen(INDEX_ID)}
-            className="flex items-center gap-1 border border-line/40 tone-well-40 px-1.5 py-0.5 font-label text-[10px] font-bold caps-5 text-dim hover:border-accent/60 hover:text-ink transition-colors"
-          >
-            <BookOpen className="h-3 w-3 text-accent-soft" />
+        {!folder && (
+          <Button size="sm" variant="ghost" title="Wiki index (all pages and folders)" icon={<BookOpen />} onClick={() => onOpen(INDEX_ID)}>
             <span className="hidden md:inline">{INDEX_TITLE}</span>
-          </button>
+          </Button>
         )}
       </div>
     </div>
   )
+  const navHeader = picker ? folder && !flat && path : (header ?? tools)
 
   return (
     <div
@@ -258,13 +279,14 @@ export function PageExplorer({
     >
       <KindShell
         layouts={['tiles', 'gallery', 'cards', 'deck', 'list']}
-        id={`${only ? 'picker' : 'pages'}.${folder ?? ''}`}
-        inherit={only ? 'picker' : 'pages'}
+        id={flat ? 'choose.allFiles' : picker ? 'choose.files' : `pages.${folder ?? ''}`}
+        inherit={picker ? undefined : 'pages'}
+        sorts={flat ? NEWEST_FIRST : undefined}
         items={items}
         searchItems={allSearchItems}
         header={navHeader}
-        frameless={!!only}
-        pickable
+        current={current}
+        pickable={!picker || Boolean(selectionBar)}
         selectionBar={selectionBar ?? ((picked, { selectAll, clear }) => (
           <div className="flex items-center gap-1.5 font-ui text-[11px]">
             <span className="border border-accent/50 bg-accent/10 px-2 py-0.5 text-accent">{picked.length} selected</span>
@@ -298,7 +320,7 @@ export function PageExplorer({
           </div>
         ))}
         onOpen={(item) => {
-          if (!filesById.has(item.key)) return onOpen(item.key)
+          if (!filesById.has(item.key)) return goTo(item.key)
           onOpenFile(item.key)
         }}
         onMenu={(e, item, picked) => {
@@ -308,7 +330,7 @@ export function PageExplorer({
           const p = byId.get(item.key)
           if (!p) return
           if (onMenu) onMenu(e, p)
-          else rowMenu(pageKindOf(p.type), p.id, p.title, () => onOpen(p.id))(e)
+          else rowMenu(pageKindOf(p.type), p.id, p.title, () => goTo(p.id))(e)
         }}
         onMove={(keys, target) => void moveEntries(keys, target)}
       />

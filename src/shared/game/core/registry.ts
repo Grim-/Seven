@@ -18,9 +18,26 @@ export interface ComponentDef {
 }
 
 const types = new Map<string, ComponentClass>()
+const typeListeners = new Set<() => void>()
+const typesChanged = () => {
+  for (const fn of [...typeListeners]) fn()
+}
 
-export function registerComponent(Class: ComponentClass): void {
+/** Registers a component type; returns what takes it away again. */
+export function registerComponent(Class: ComponentClass): () => void {
   types.set(Class.type, Class)
+  typesChanged()
+  return () => {
+    if (types.get(Class.type) !== Class) return
+    types.delete(Class.type)
+    typesChanged()
+  }
+}
+
+/** Calls `fn` whenever a component type comes or goes; returns the unsubscribe. */
+export function onComponentTypes(fn: () => void): () => void {
+  typeListeners.add(fn)
+  return () => typeListeners.delete(fn)
 }
 
 export function componentClass(type: string): ComponentClass | null {

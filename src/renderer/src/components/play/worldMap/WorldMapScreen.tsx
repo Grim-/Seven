@@ -6,7 +6,10 @@ import type { HeldMap, WorldMapOutline } from '@shared/mapLayers'
 import type { MapData, MapSpot, WorldMapUse } from '@shared/maps'
 import { placeInsides } from '@shared/game/placeInsides'
 import { EmptyState, ShellTabs, openMenu, type MenuItem } from '../../ui'
+import { LoadingScreen } from '../../ui/LoadingScreen'
 import { MapCanvas, type MapInsides } from '../../maps/MapCanvas'
+import { MapLoadGate, MapLoadTracker, useMapLoadProgress } from '../../maps/MapLoadGate'
+import { showName } from '@shared/ids'
 import { MapLayerSwitcher } from '../../maps/MapLayerSwitcher'
 import { useMapSpace } from '../../maps/useMapSpace'
 import type { MapToken } from '../../maps/TokenLayer'
@@ -147,34 +150,56 @@ function ShownMap({ world, reader, use, held, cells, outlines, owners, regions, 
   // The maps inside places in the space shown, drawn over their entrances when zoomed in; a click shows that map.
   const insideList = useMemo(() => (shown.space ? placeInsides(use.entrances ?? {}, shown.space.layers, outlines) : []), [use, shown.space, outlines])
   const insides: MapInsides = { world, list: insideList, onEnter: (spot) => onShow(spot.inside.outline.use.map) }
+  const gate = useMemo(() => new MapLoadTracker(true), [use.map, spaceId, held])
+  const progress = useMapLoadProgress(gate)
 
   if (!shown.space || !cellSpace) return <EmptyState title="No map layer">This map has nothing to show.</EmptyState>
   return (
-    <MapFrame
-      top={top}
-      onHover={setOver}
-      bottomLeft={<MapLayerSwitcher map={held.outline} held={held} active={spaceId} onPick={shown.goTo} />}
-      bottomRight={
-        <>
-          <CameraButtons items={items} />
-          {minimapShown && <MapOverview held={held} space={shown.space} camera={camera} />}
-        </>
-      }
-    >
-      <MapCanvas
-        map={shown.space}
-        held={held}
-        place={place}
-        insides={insides}
-        tokens={mine ? [mine] : []}
-        focus={shown.focus}
-        camera={camera}
-        zoomOnDoubleClick
-        controls={false}
-        onBlankMenu={(e) => openMenu(e, 'Map', menu(items))}
-        className="h-full w-full"
-        underlay={<MapCellsDrawing map={cellSpace} look="clear" owners={owners} regions={regions} selectedRegion={hereRegion} followPointer />}
-      />
-    </MapFrame>
+    <MapLoadGate.Provider value={gate}>
+      <MapFrame
+        top={top}
+        onHover={setOver}
+        bottomLeft={<MapLayerSwitcher map={held.outline} held={held} active={spaceId} onPick={shown.goTo} />}
+        bottomRight={
+          <>
+            <CameraButtons items={items} />
+            {minimapShown && <MapOverview held={held} space={shown.space} camera={camera} />}
+          </>
+        }
+      >
+        <div className="relative h-full w-full">
+          <MapCanvas
+            map={shown.space}
+            held={held}
+            place={place}
+            insides={insides}
+            tokens={mine ? [mine] : []}
+            focus={shown.focus}
+            camera={camera}
+            zoomOnDoubleClick
+            controls={false}
+            onBlankMenu={(e) => openMenu(e, 'Map', menu(items))}
+            className="h-full w-full"
+            underlay={<MapCellsDrawing map={cellSpace} look="clear" owners={owners} regions={regions} selectedRegion={hereRegion} followPointer />}
+          />
+          {progress && !progress.settled && (
+            <LoadingScreen
+              title={showName(shown.space.name)}
+              progress={progress.total > 0 ? progress.done / progress.total : null}
+              className="absolute inset-0 z-40 tone-ground"
+              steps={[
+                { label: 'Map', done: true },
+                { label: 'Map sections', done: progress.chunksReady },
+                {
+                  label: 'Terrain tiles',
+                  done: progress.settled,
+                  detail: progress.total > 0 ? `${progress.done} / ${progress.total}` : undefined
+                }
+              ]}
+            />
+          )}
+        </div>
+      </MapFrame>
+    </MapLoadGate.Provider>
   )
 }

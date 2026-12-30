@@ -1,4 +1,4 @@
-import { cleanDestination } from '../../../crossing'
+import { cleanDestination, destinationClass } from '../../../crossing'
 import { registerGraphType } from '../../../../graphTypes'
 
 registerGraphType({
@@ -16,5 +16,6 @@ registerGraphType({
     const to = cleanDestination(raw)
     return to && { kind: 'destination', to }
   },
-  stored: (value) => (value.kind === 'destination' ? value.to : null)
+  stored: (value) => (value.kind === 'destination' ? value.to : null),
+  describe: (value) => (value.kind === 'destination' ? (destinationClass(value.to.type)?.LABEL ?? value.to.type) : 'Nowhere')
 })

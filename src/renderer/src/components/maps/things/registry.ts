@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { Bounds, Point } from '@shared/shapes'
-import { mapThingKey, mapThingOf, type MapSpace } from '@shared/maps'
+import { mapThingKey, mapThingOf, withoutThingLinks, type MapSpace } from '@shared/maps'
 import type { MapCanvasProps } from '../MapCanvas'
 
 export interface MapThingSource {
@@ -91,12 +91,13 @@ export function moveThings(map: MapSpace, keys: readonly string[], by: Point): M
   }, map)
 }
 
-/** The map with every picked thing that can be deleted taken off, as one change. */
+/** The map with every picked thing that can be deleted taken off (along with any signal wires attached to them), as one change. */
 export function removeThings(map: MapSpace, keys: readonly string[]): MapSpace {
-  return keys.reduce((next, key) => {
+  const removed = keys.reduce((next, key) => {
     const { type, id } = mapThingOf(key)
     return types.get(type)?.removeFromMap?.(next, id) ?? next
   }, map)
+  return withoutThingLinks(removed, keys)
 }
 
 /** The picked things that can be deleted together. */

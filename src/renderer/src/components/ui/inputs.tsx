@@ -2,16 +2,17 @@ import { forwardRef, useEffect, useRef, useState, type InputHTMLAttributes, type
 import { useDraft } from './autosave'
 import { SearchBar } from './SearchBar'
 import { cn } from '../../lib/cn'
+import { skinSurface } from '../skins/skinSurface'
 import { Roomy, type RoomyMode } from './Roomy'
 
 const base =
-  'w-full border border-line tone-well-60 text-[13.5px] text-ink inset-field glow-focus transition-colors placeholder:text-dim/60 hover:border-line-hover disabled:opacity-50'
+  'w-full border border-line tone-well-60 type-input text-ink inset-field glow-focus transition-colors placeholder:text-dim/60 hover:border-line-hover disabled:opacity-50'
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...rest },
   ref
 ) {
-  return <input ref={ref} className={cn(base, 'h-9 px-2.5', className)} {...rest} />
+  return <input ref={ref} {...skinSurface('field')} className={cn(base, 'h-9 px-2.5', className)} {...rest} />
 })
 
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
@@ -31,6 +32,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
   const box = (full: boolean) => (
     <textarea
       ref={ref}
+      {...skinSurface('field')}
       className={textareaClass(mono, cn(roomy && 'h-full min-h-0 resize-none', className))}
       {...(roomy && full ? { autoFocus: true } : {})}
       {...rest}

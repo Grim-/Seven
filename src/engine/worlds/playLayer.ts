@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { GameSave } from '@shared/game/save'
 import { setSheetLayer } from '../library/sheets'
 import { currentActor } from '../timeline/actor'
@@ -5,7 +6,15 @@ import { saves } from './saves'
 import { worlds } from './store'
 import { restand } from './tokenSources'
 
+const actingIn = new AsyncLocalStorage<string>()
+
+/** Runs something in one save of its world, whichever save is in play. */
+export const inSave = <T>(save: string, fn: () => T): T => actingIn.run(save, fn)
+
 export function saveInPlay(world: string, create: boolean): GameSave | null {
+  const acting = actingIn.getStore()
+  const own = acting ? saves.read(acting) : null
+  if (own?.world === world) return own
   const { sessionId } = currentActor()
   if (sessionId) {
     const pinned = saves.pinned(sessionId, world)

@@ -1,34 +1,45 @@
 [meta]
 id = random_spawner
-name = "Random-Count Ambush Spawner"
+name = "Ambush"
 tags = ambush, spawn, combat, buff
-category = automation
+category = hazards
 dmCallable = true
 signals = ambush_alarm
-description = "Rolls a random count (2-5), spawns creatures at the trigger position on the Active Map, and loops For Each spawned entity to apply a rally buff."
+description = "A random number of a Creature appears where it was set off, each with a Buff to open the fight."
 order = 20
+
+[properties]
+creature = creature name="Creature" section="Who" hint="Pick who ambushes" exposed=true
+how_many = dice(value="1d4+1") name="How Many" section="Who" hint="Rolled each time" exposed=true
+faction = faction(value=bandits) name="Faction" section="Who" hint="Whose side they are on" exposed=true
+opening_buff = buff(value=shielded) name="Opening Buff" section="Buff" hint="What each of them starts with" exposed=true
+buff_rounds = int(value=3, span={ min: 0, max: 20, step: 1 }) name="Buff Rounds" section="Buff" hint="0: as long as the Buff itself says" exposed=true
+effect = vfxPrefab(value=arcane_pulse) name="Effect" section="Look" hint="Played where they appear" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-count_rng: logic_random_int "Spawn Count (2-5)" in:min=2 in:max=5
-foe: logic_creature_ref "Ambusher Blueprint" in:value=bandit
-alert: logic_buff_ref "Rally Buff" in:value=alert
+v_creature: logic_creature_ref "Creature" property=creature
+v_count: logic_dice "How Many" property=how_many
+v_faction: logic_faction_ref "Faction" property=faction
+v_buff: logic_buff_ref "Opening Buff" property=opening_buff
+v_rounds: logic_int "Buff Rounds" property=buff_rounds
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
 spawn: logic_spawn_entity "Spawn Ambushers"
-each: logic_for_each_entity "For Each Spawned"
-buff: logic_modify_buff "Alert Buff" in:action=apply in:stacks=1 in:rounds=3
-vfx: logic_play_vfx "Ambush Burst" in:prefab=arcane_pulse in:intensity=1.2
+buff: logic_modify_buff "Opening Buff"
+vfx: logic_play_vfx "Ambush Effect" in:intensity=1.2
 
 [edges]
 root.exec -> spawn.exec
 root.activeMap -> spawn.targetMap
 root.position -> spawn.position
-foe.value -> spawn.creature
-count_rng.value -> spawn.count
-spawn.next -> each.exec
-spawn.spawned -> each.list
-each.loop -> buff.exec
-each.item -> buff.target
-alert.value -> buff.buff
-each.done -> vfx.exec
+v_creature.value -> spawn.creature
+v_count.value -> spawn.count
+v_faction.value -> spawn.faction
+spawn.next -> buff.exec
+spawn.spawned -> buff.target
+v_buff.value -> buff.buff
+v_rounds.value -> buff.rounds
+buff.next -> vfx.exec
 root.activeMap -> vfx.targetMap
 root.position -> vfx.position
+v_effect.value -> vfx.prefab

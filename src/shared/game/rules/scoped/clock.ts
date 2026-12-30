@@ -9,6 +9,8 @@ registerConditionKind({
   kind: 'clock',
   label: 'Time of Day',
   description: 'World clock hour range and/or part of day (dawn, day, dusk, night).',
+  icon: 'Clock',
+  asks: 'world',
   sentence: () => [
     'part of day',
     { key: 'phase', spec: { kind: 'choice', choices: ['', 'dawn', 'day', 'dusk', 'night'], labels: { '': 'any' }, default: '', description: 'Part of day.' } },

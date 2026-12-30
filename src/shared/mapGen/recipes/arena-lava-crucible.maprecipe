@@ -8,21 +8,42 @@ size = 36
 seed = arena-lava-crucible-7
 description = Obsidian combat platform surrounded by a glowing magma moat and raised stone viewing ledges.
 
+[properties]
+ledge_tile = tile(value=rock) name="Ledges" section="Tiles" exposed=true
+moat_tile = tile(value=lava) name="Moat" section="Tiles" exposed=true
+platform_tile = tile(value=stone_floor) name="Platform" section="Tiles" exposed=true
+moat_size = vec2(value=[28, 18], span={ min: 4, max: 128, step: 1 }) name="Moat Size" section="Size" hint="Width and height in tiles, out to the moat's outer edge" exposed=true
+platform_size = vec2(value=[18, 11], span={ min: 4, max: 128, step: 1 }) name="Platform Size" section="Size" hint="Width and height in tiles" exposed=true
+roughness = vec2(value=[0.2, 0.45], span={ min: 0, max: 1, step: 0.05 }) name="Rough Edges" section="Size" hint="Low and high: 0 is smooth" exposed=true
+
 [nodes]
+p_ledge = value_tile property=ledge_tile at=-260,180
+p_moat = value_tile property=moat_tile at=-260,280
+p_platform = value_tile property=platform_tile at=-260,380
+p_moatSize = value_vec2 property=moat_size at=-260,480
+p_platformSize = value_vec2 property=platform_size at=-260,580
+p_rough = value_vec2 property=roughness at=-260,680
 n_root = root(size=[36, 22]) at=60,180
 n_all = value_float(value=1) at=280,440
-n_ledge = fill_map(fill=rock) at=520,180
-n_moatBlob = stamp_blob(size=[28, 18]) at=520,440
-n_moat = stamp_apply(fill=lava) at=820,180
-n_islandBlob = stamp_blob(size=[18, 11]) at=820,440
-n_island = stamp_apply(fill=stone_floor) at=1120,180
+n_ledge = fill_map at=520,180
+n_moatBlob = stamp_blob at=520,440
+n_moat = stamp_apply at=820,180
+n_islandBlob = stamp_blob at=820,440
+n_island = stamp_apply at=1120,180
 n_out = map_output(layerName="Molten Crucible") at=1420,180
 
 [wires]
 n_root.out -> n_ledge.in
 n_all.value -> n_ledge.mask
+p_ledge.value -> n_ledge.fill
 n_ledge.out -> n_moat.base
+p_moatSize.value -> n_moatBlob.size
+p_rough.value -> n_moatBlob.roughness
 n_moatBlob.mask -> n_moat.mask
+p_moat.value -> n_moat.fill
 n_moat.map -> n_island.base
+p_platformSize.value -> n_islandBlob.size
+p_rough.value -> n_islandBlob.roughness
 n_islandBlob.mask -> n_island.mask
+p_platform.value -> n_island.fill
 n_island.map -> n_out.map

@@ -3,6 +3,9 @@ import.meta.glob('./groups/*.ts', { eager: true })
 import '../ports'
 import './valueNodes'
 import.meta.glob('./defs/**/*.ts', { eager: true })
+// Once the nodes above say which pieces and conditions they already do.
+import './pieceNodes'
+import './conditionNodes'
 
 export {
   LogicNodeDef,

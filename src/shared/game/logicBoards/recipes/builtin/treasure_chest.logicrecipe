@@ -1,0 +1,61 @@
+[meta]
+id = treasure_chest
+name = "Treasure Chest"
+tags = loot, chest, reward, trap
+category = mechanics
+dmCallable = true
+description = "Gold, an Item and a Loot Table roll for whoever opens it, once. Some bite first."
+order = 28
+
+[properties]
+gold = dice(value="2d20+10") name="Gold" section="Inside" hint="A number or dice" exposed=true
+item = item(value=healing_draught) name="Item" section="Inside" hint="Given every time a chest is opened" exposed=true
+count = int(value=1, span={ min: 1, max: 20, step: 1 }) name="How Many" section="Inside" hint="Of that Item" exposed=true
+table = lootTable name="Loot Table" section="Inside" hint="Rolled as well; empty: only the gold and Item" exposed=true
+trap_chance = float(value=20, span={ min: 0, max: 100, step: 5 }) name="Trap Chance" section="Trap" hint="How often it is trapped, in percent; 0 is never" exposed=true
+trap_damage = dice(value="1d8") name="Trap Damage" section="Trap" hint="What a trapped one does" exposed=true
+trap_type = damageType(value=poison) name="Trap Damage Type" section="Trap" hint="What resistances it is weighed against" exposed=true
+empty_message = string(value="It is empty.") name="Message When Empty" section="After" hint="Shown once it has been opened" exposed=true
+memory = string(value="") name="Remembered As" section="After" hint="Give each chest its own name when several triggers share this board; empty: the board's own" exposed=true
+
+[nodes]
+root: logic_root "On Open"
+v_gold: logic_dice "Gold" property=gold
+v_item: logic_item_ref "Item" property=item
+v_count: logic_int "How Many" property=count
+v_table: logic_loot_table_ref "Loot Table" property=table
+v_chance: logic_float "Trap Chance" property=trap_chance
+v_damage: logic_dice "Trap Damage" property=trap_damage
+v_type: logic_damage_type "Trap Damage Type" property=trap_type
+v_empty: logic_string "Message When Empty" property=empty_message
+v_memory: logic_string "Remembered As" property=memory
+once: logic_once "Opened Before?"
+nothing: piece:world.cue "It Is Empty"
+trapped: logic_chance "Is It Trapped?"
+bite: logic_deal_damage "The Trap"
+give: logic_modify_inventory "Give Gold and Item"
+has_table: logic_is_set "Any Loot Table?"
+loot: logic_roll_loot "Give the Loot"
+
+[edges]
+root.exec -> once.exec
+v_memory.value -> once.key
+once.already -> nothing.exec
+v_empty.value -> nothing.message
+once.first -> trapped.exec
+v_chance.value -> trapped.percent
+trapped.yes -> bite.exec
+root.triggerer -> bite.target
+v_damage.value -> bite.amount
+v_type.value -> bite.type
+bite.next -> give.exec
+trapped.no -> give.exec
+root.triggerer -> give.target
+v_item.value -> give.item
+v_count.value -> give.count
+v_gold.value -> give.gold
+give.next -> has_table.exec
+v_table.value -> has_table.value
+has_table.yes -> loot.exec
+root.triggerer -> loot.target
+v_table.value -> loot.table

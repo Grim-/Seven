@@ -29,7 +29,7 @@ export class SubgraphNode extends MapPassesNodeDef {
 
   inputsFor(params: Record<string, unknown>): MapInputSpec[] {
     const entry = entryOf(params)
-    return entry ? [...givenInputs(graphTakes(entry.graph, mapNodeRegistry)), ...propertyInputs(entry.graph)] : []
+    return entry ? [...givenInputs(graphTakes(entry.graph, mapNodeRegistry)), ...propertyInputs(entry.graph).map((spec) => ({ ...spec, ownSize: true }))] : []
   }
 
   outputsFor(params: Record<string, unknown>): MapOutputSpec[] {

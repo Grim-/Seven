@@ -1,4 +1,4 @@
-import { numberValue, portType, type GraphValue, type PortType } from '@shared/graphTypes'
+import { IMAGE_TYPE, numberValue, portType, type GraphValue, type PortType } from '@shared/graphTypes'
 import { NodePort, type PortOptions, type PortSpan } from './NodePort'
 
 export const RANGE_HINT = 'Low and high: the node picks a number between them by its seed. Set both the same for exactly that number.'
@@ -92,6 +92,11 @@ export class ColorPort extends NodePort {
     super(id, label, opts)
     if (opts.default !== undefined) this.default = numberValue('color', [...opts.default])
   }
+}
+
+/** Picture port: a picture in the library (`imageIdOf`), not its pixels. */
+export class ImagePort extends NodePort {
+  readonly type: PortType = portType(IMAGE_TYPE)
 }
 
 /** Tile (material) port. */

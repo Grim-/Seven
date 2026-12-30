@@ -1,0 +1,39 @@
+[meta]
+id = give_a_reward
+name = "Give a Reward"
+tags = reward, gold, xp, item
+category = blocks
+dmCallable = true
+description = "Gold and an Item for whoever set it off, XP for the whole party, and a line saying why. Run it from other boards with Call Logic Board."
+order = 80
+
+[properties]
+gold = dice(value="50") name="Gold" section="For Whoever Set It Off" hint="A number or dice" exposed=true
+item = item(value=healing_draught) name="Item" section="For Whoever Set It Off" hint="Given with the gold" exposed=true
+count = int(value=1, span={ min: 1, max: 50, step: 1 }) name="How Many" section="For Whoever Set It Off" hint="Of that Item" exposed=true
+xp = dice(value="100") name="XP" section="For the Party" hint="For each of them; a number or dice" exposed=true
+message = string(value="You have earned this.") name="Message" section="For the Party" hint="Shown as it is given" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_gold: logic_dice "Gold" property=gold
+v_item: logic_item_ref "Item" property=item
+v_count: logic_int "How Many" property=count
+v_xp: logic_dice "XP" property=xp
+v_message: logic_string "Message" property=message
+say: piece:world.cue "Say Why"
+give: logic_modify_inventory "Give Gold and Item"
+party: logic_get_party "The Party"
+reward: piece:action.awardXp "Give XP"
+
+[edges]
+root.exec -> say.exec
+v_message.value -> say.message
+say.next -> give.exec
+root.triggerer -> give.target
+v_gold.value -> give.gold
+v_item.value -> give.item
+v_count.value -> give.count
+give.next -> reward.exec
+party.entities -> reward.target
+v_xp.value -> reward.amount

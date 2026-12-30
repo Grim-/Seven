@@ -1,15 +1,14 @@
 import { Container } from 'pixi.js'
-import { HeldMap, tilesInView, type ChunkFetch, type WorldMapOutline } from '@shared/mapLayers'
+import { tilesInView, type HeldMap, type WorldMapOutline } from '@shared/mapLayers'
 import { mapSpace } from '@shared/mapLayers/completeMap'
 import { insideArea, insidesInView, type PlaceInside } from '@shared/game/placeInsides'
 import type { Bounds } from '@shared/shapes'
 import { noteFailure } from '../../store/problems'
 import type { GameEngine } from '../engine/GameEngine'
 import { MapView } from '../map/MapView'
-import { windowWork } from '../../store/work'
 
-/** Reads a stored map's chunks, for the map inside a place. */
-export type InsideChunks = (outline: WorldMapOutline) => ChunkFetch
+/** Holds a stored map a chunk at a time, for the map inside a place. */
+export type InsideChunks = (outline: WorldMapOutline) => HeldMap
 
 const sameBox = (a: Bounds, b: Bounds): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
 
@@ -26,15 +25,13 @@ class InsideView {
   private area: Bounds | null = null
   private zoom = 1
   private stopListening: () => void = () => undefined
-  readonly held: HeldMap
 
   constructor(
     readonly inside: PlaceInside,
     private engine: GameEngine,
-    fetch: ChunkFetch
+    readonly held: HeldMap
   ) {
     const { box, inner, scale, outline } = inside
-    this.held = new HeldMap(outline.use.instance, outline.layers, fetch, null, windowWork)
     // The map inside is drawn from its own 0,0, which its corner need not be.
     this.root.position.set(box.x - inner.x * scale, box.y - inner.y * scale)
     this.root.scale.set(scale)
@@ -48,6 +45,7 @@ class InsideView {
         this.view = view
         this.root.addChild(view.root)
         view.onPainted = (all) => (all ? this.draw() : this.engine.invalidate())
+        view.onTilesNeeded = () => this.read()
         this.stopListening = this.held.listen(() => this.draw())
         this.draw()
       })
@@ -59,8 +57,13 @@ class InsideView {
     this.area = insideArea(this.inside, area)
     this.zoom = zoom * this.inside.scale
     this.draw()
+    this.read()
+  }
+
+  /** Reads the chunks on screen that are drawn from their tiles. */
+  private read(): void {
     const view = this.view
-    if (!view) return
+    if (this.gone || !view || !this.area) return
     const seen = [{ space: this.inside.door.destinationLayer, ...tilesInView(this.area, this.held.outline.tile) }]
     const skip = view.pictured()
     this.held

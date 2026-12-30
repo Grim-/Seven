@@ -5,6 +5,7 @@ import type { Backdrop } from '@shared/types'
 import { resolveWeatherDef } from '@shared/game/weather'
 import { isDefaultStageCamera, type StageCamera } from '@shared/stageCamera'
 import { resolveActiveEffects, type VisualEffectInstance } from '@shared/visualEffects'
+import { mergedEffects } from '@shared/visualEffects/types'
 import { useAsset, useData, assetUrl } from '../../store/data'
 import { useBackdrops } from '../../store/backdrops'
 import { useApp } from '../../store/app'
@@ -169,16 +170,7 @@ export function useResolvedChatAtmosphere(sessionId: string | null): ResolvedCha
   const moodPreset = chosen.b?.moodPreset && chosen.b.moodPreset !== 'none' ? chosen.b.moodPreset : null
   const weatherDef = resolveWeatherDef(weather)
   const moodStrength = chosen.b?.moodStrength ?? (moodPreset ? 0.35 : (weatherDef?.moodStrength ?? 0.35))
-  const effects = useMemo(() => {
-    const base = placeStage?.effects ?? []
-    const over = chosen.b?.effects ?? []
-    if (!base.length) return over
-    if (!over.length) return base
-    const byId = new Map<string, VisualEffectInstance>()
-    for (const e of base) byId.set(e.id, e)
-    for (const e of over) byId.set(e.id, e)
-    return [...byId.values()]
-  }, [placeStage?.effects, chosen.b?.effects])
+  const effects = useMemo(() => mergedEffects(placeStage?.effects ?? [], chosen.b?.effects ?? []), [placeStage?.effects, chosen.b?.effects])
   const audio = chosen.b?.audio ?? placeStage?.audio ?? null
   return { weather, moodPreset, moodStrength, effects, audio, source: chosen.source }
 }

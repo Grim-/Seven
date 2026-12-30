@@ -12,9 +12,11 @@ import { eachChunkedTerrain, groundChunks, mapTerrain, sameTerrainGrid, sameType
 import { clipPlane, voronoiCellPolygon } from './voronoi'
 
 /** How many of the largest cells span the map's longer side. */
-const CELLS_ACROSS = 24
+const CELLS_ACROSS = 40
 /** The largest cells are never smaller than this many tiles across. */
 const COARSE_MIN_TILES = 2
+/** At least this many of the largest cells span a chunk, however big the map. */
+const CELLS_ACROSS_CHUNK = 4
 /** Where terrain types meet, cells halve in size up to this many times, but never below one tile. */
 const FINER_STEPS = 2
 
@@ -46,8 +48,7 @@ export function cellSizes(map: MapSpace): CellSizes {
   const tile = Math.max(1, Math.min(map.tile.w || 1, map.tile.h || 1))
   const { chunkWidth, chunkHeight } = chunkSizeOf(map)
   const wanted = Math.max(1, Math.ceil(Math.max(size.w / CELLS_ACROSS, size.h / CELLS_ACROSS, tile * COARSE_MIN_TILES)))
-  // Cells never cross a chunk line, so the largest is never bigger than a chunk.
-  const largest = Math.min(wanted, chunkWidth, chunkHeight)
+  const largest = Math.min(wanted, Math.ceil(chunkWidth / CELLS_ACROSS_CHUNK), Math.ceil(chunkHeight / CELLS_ACROSS_CHUNK))
   let steps = FINER_STEPS
   while (steps > 0 && largest / 2 ** steps < tile) steps--
   const fine = Math.max(1, Math.ceil(largest / 2 ** steps))

@@ -74,7 +74,7 @@ export function PictureFields<T extends LayerBase & PictureLayer>({
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-1">
+      <div className="grid grid-cols-2 gap-1">
         <ScrubNumber
           label="Scale"
           value={Number(layer.scale.toFixed(2))}
@@ -83,8 +83,22 @@ export function PictureFields<T extends LayerBase & PictureLayer>({
           step={0.05}
           defaultValue={1}
           unit="×"
-          title="Scale multiplier · drag to scrub or click to type (on map: drag corner)"
+          title="Base size multiplier · drag to scrub or click to type (on map: drag corner)"
           onChange={(scale) => onChange({ ...layer, scale: Math.max(0.01, scale) })}
+        />
+        <ScrubNumber
+          label="Cam Scale"
+          value={Math.round((layer.zoomScale ?? 0) * 100)}
+          min={-100}
+          max={100}
+          step={5}
+          defaultValue={0}
+          unit="%"
+          title="Camera zoom scaling · 0% = fixed world size · +50%..+100% keeps landmarks/towns visible when zoomed out · -% shrinks local props faster when zoomed out"
+          onChange={(pct) => {
+            const v = Math.round(Math.max(-100, Math.min(100, pct))) / 100
+            onChange({ ...layer, ...(v !== 0 ? { zoomScale: v } : { zoomScale: undefined }) })
+          }}
         />
         <ScrubNumber
           label="Turn"

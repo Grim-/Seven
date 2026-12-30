@@ -19,6 +19,8 @@ export interface GraphApply {
   transform?: MapTransform
   /** When stamping onto an existing map, skip liquid/water cells from the stamp and blend land seamlessly into the underlying map. */
   ignoreWater?: boolean
+  /** Optional base64-encoded PNG bytes keyed by asset id for non-PNG pictures decoded by the window before applying in the engine. */
+  pictures?: Record<string, string>
   label: string
   tileset?: Tileset
 }

@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react'
-
 export type Point2D = {
   x: number
   y: number
@@ -167,25 +165,6 @@ export type CanvasFsmState =
       menuId: string
       returnTo: CanvasFsmReturnState
     }
-
-export type CanvasToolStage = {
-  id: string
-  label: string
-  hint?: string
-  cursor?: string
-}
-
-export type CanvasToolDef = {
-  id: string
-  label: string
-  group?: string
-  shortcut?: string
-  cursor?: string
-  icon?: ReactNode
-  stages?: readonly CanvasToolStage[]
-  /** Default false: tools swallow right-click to step back / cancel rather than opening a menu. */
-  allowContextMenu?: boolean
-}
 
 export type CanvasCommandDef = {
   id: string

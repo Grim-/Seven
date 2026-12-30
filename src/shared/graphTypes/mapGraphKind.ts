@@ -1,7 +1,7 @@
 import type { GraphEnv, GraphKind, GridSize, OwnGrid } from './evaluate'
 import { compAt, type GraphValue } from './values'
 import type { GraphNodeIO, GridArea } from './graph'
-import { cutValue, gridSizeOf, grownArea, planWindows, wholeArea, type WindowPlan } from './window'
+import { cutValue, gridFullOf, gridSizeOf, grownArea, laidOverPart, planWindows, sameArea, wholeArea, type WindowPlan } from './window'
 
 /** What a map graph runs with: the grid its per-cell values are laid over, and an optional Draft max-side cap. */
 export interface MapGraphEnv extends GraphEnv {
@@ -48,10 +48,13 @@ const onOwnGrid = (env: MapGraphEnv, own: OwnGrid): MapGraphEnv => ({ ...env, wi
 
 /** The input a node's own Size goes into, and the size it holds. */
 export const SIZE_PORT = 'size'
-const sizeAsked = (value: GraphValue | null): GridSize | null =>
-  value?.kind === 'number' && value.lanes[0] !== undefined && value.lanes[1] !== undefined
-    ? { width: Math.max(1, Math.round(compAt(value.lanes[0], 0, 1))), height: Math.max(1, Math.round(compAt(value.lanes[1], 0, 1))) }
-    : null
+const sizeAsked = (value: GraphValue | null): GridSize | null => {
+  if (value?.kind !== 'number' || value.lanes[0] === undefined || value.lanes[1] === undefined) return null
+  const w = Math.round(compAt(value.lanes[0], 0, 1))
+  const h = Math.round(compAt(value.lanes[1], 0, 1))
+  if (w <= 0 && h <= 0) return null
+  return { width: Math.max(1, w || h), height: Math.max(1, h || w) }
+}
 
 const sameSize = (a: GridSize, b: GridSize) => a.width === b.width && a.height === b.height
 
@@ -91,8 +94,9 @@ export const MAP_GRAPH_KIND: GraphKind<MapGraphEnv, GraphNodeIO> = {
     /** `size`, with what it is in full when a draft made it smaller: from the node's own Size, else from the grid it worked over. */
     const inFull = (size: GridSize | null): OwnGrid | null => {
       if (!size || !env.maxSide) return size
+      const outputFull = Object.values(outputs).map((v) => (v ? gridFullOf(v) : null)).find((f) => f) ?? undefined
       const asked = placed ? null : sizeAsked(input(SIZE_PORT))
-      const full = asked ?? (env.own && sameSize(size, env.own) ? env.own.full : undefined)
+      const full = outputFull ?? asked ?? (env.own && sameSize(size, env.own) ? env.own.full : undefined)
       return full && !sameSize(full, size) ? { ...size, full } : size
     }
     const ran: GridSize = env.part ? { width: env.part.columns, height: env.part.rows } : env
@@ -104,7 +108,12 @@ export const MAP_GRAPH_KIND: GraphKind<MapGraphEnv, GraphNodeIO> = {
     if (env.own && placed) return env.own
     return placed ? null : inFull(Object.values(outputs).map((v) => (v ? gridSizeOf(v) : null)).find((size) => size) ?? null)
   },
-  carry: (value, from, to) => (from.part && to.part && !from.own && !to.own ? cutValue(value, from.part, to.part) : value),
+  carry(value, from, to, own, spec) {
+    if (to.own || !to.part) return value
+    // A grid of its own lies from the map's top-left cell: a node working out part of the map takes it as it lies there.
+    if (own) return spec.ownSize || sameArea(to.part, wholeArea(to.width, to.height)) ? value : laidOverPart(value, own, to.part)
+    return from.part && !from.own ? cutValue(value, from.part, to.part) : value
+  },
   windowed: (env, area) => ({ ...env, window: area, plan: undefined, part: undefined }),
   within: (value, from, area) => (!from.part ? value : holds(from.part, area) ? cutValue(value, from.part, area) : null),
   readFirst: (spec) => spec.type.type === 'map',

@@ -1,0 +1,102 @@
+[meta]
+id = builtin:block:town
+name = Town Blocks
+tags = block, stamp, town, building
+category = Building Blocks
+order = 214
+size = 48
+seed = block-town
+description = Houses with walls, floors and doorways, set along streets, to stamp onto a map. Turn Lay Streets off to put the houses straight onto your own ground.
+
+[properties]
+wall_tile = tile(value=cave_wall) name="Walls" section="Tiles" exposed=true
+floor_tile = tile(value=stone_floor) name="Floors" section="Tiles" exposed=true
+street_tile = tile(value=dirt) name="Streets" section="Tiles" exposed=true
+apart = int(value=12, span={ min: 6, max: 32, step: 1 }) name="Houses Apart" section="Houses" hint="In tiles, middle to middle. Best when it goes evenly into the piece's size" exposed=true
+house_size = float(value=0.65, span={ min: 0.3, max: 0.9, step: 0.05 }) name="House Size" section="Houses" hint="Its share of the space it has" exposed=true
+wall_width = int(value=1, span={ min: 1, max: 4, step: 1 }) name="Wall Width" section="Houses" hint="In tiles" exposed=true
+amount = float(value=0.85, span={ min: 0, max: 1, step: 0.05 }) name="How Many" section="Houses" hint="Under 1 leaves empty plots" exposed=true
+untidy = float(value=0.25, span={ min: 0, max: 1, step: 0.05 }) name="Out of Line" section="Houses" hint="0 stands them in rows. High runs houses together" exposed=true
+doors = bool(value=true) name="Doorways" section="Houses" exposed=true
+streets = bool(value=true) name="Lay Streets" section="Houses" exposed=true
+
+[nodes]
+p_wall = value_tile property=wall_tile at=-260,180
+p_floor = value_tile property=floor_tile at=-260,280
+p_street = value_tile property=street_tile at=-260,380
+p_apart = value_int property=apart at=-260,480
+p_size = value_unit property=house_size at=-260,580
+p_wallWidth = value_int property=wall_width at=-260,680
+p_amount = value_unit property=amount at=-260,780
+p_untidy = value_unit property=untidy at=-260,880
+p_doors = value_bool property=doors at=-260,980
+p_streets = value_bool property=streets at=-260,1080
+n_root = root(size=[48, 48]) at=60,180
+n_one = value_float(value=1) at=60,420
+n_scale = math_divide at=340,420
+n_square = noise_worley(metric=chebyshev) at=620,420
+n_circle = noise_worley(metric=euclidean) at=620,760
+n_half = value_float(value=0.5) at=60,640
+n_reach = math_multiply at=340,640
+n_past = math_step at=900,420
+n_plots = math_invert at=1180,420
+n_share = remap at=900,700
+n_over = math_step at=1180,700
+n_kept = math_invert at=1460,700
+n_houses = math_multiply at=1460,420
+n_inside = shape_shrink at=1740,420
+n_across = value_float(value=1.4142) at=620,1100
+n_away = math_multiply at=900,960
+n_aside = math_subtract at=1180,960
+n_corner = math_step(edge=0.007) at=1460,960
+n_middle = math_invert at=1740,960
+n_wanted = math_multiply at=1740,700
+n_doorway = math_multiply at=2020,700
+n_open = math_max at=2020,420
+n_streets = fill_map at=1460,180
+n_walls = fill_map at=1740,180
+n_floors = fill_map at=2020,180
+n_out = map_output(layerName=Town, goBetween=false) at=2300,180
+
+[wires]
+n_one.value -> n_scale.a
+p_apart.value -> n_scale.b
+n_scale.out -> n_square.scale
+p_untidy.value -> n_square.jitter
+n_scale.out -> n_circle.scale
+p_untidy.value -> n_circle.jitter
+p_size.value -> n_reach.a
+n_half.value -> n_reach.b
+n_square.f1 -> n_past.in
+n_reach.out -> n_past.edge
+n_past.out -> n_plots.in
+n_square.cellId -> n_share.in
+n_share.out -> n_over.in
+p_amount.value -> n_over.edge
+n_over.out -> n_kept.in
+n_plots.out -> n_houses.a
+n_kept.out -> n_houses.b
+n_houses.out -> n_inside.in
+p_wallWidth.value -> n_inside.radius
+n_circle.f1 -> n_away.a
+n_across.value -> n_away.b
+n_away.out -> n_aside.a
+n_square.f1 -> n_aside.b
+n_aside.out -> n_corner.in
+n_corner.out -> n_middle.in
+n_middle.out -> n_wanted.a
+p_doors.value -> n_wanted.b
+n_wanted.out -> n_doorway.a
+n_houses.out -> n_doorway.b
+n_inside.out -> n_open.a
+n_doorway.out -> n_open.b
+n_root.out -> n_streets.in
+p_streets.value -> n_streets.mask
+p_street.value -> n_streets.fill
+n_streets.out -> n_walls.in
+n_houses.out -> n_walls.mask
+p_wall.value -> n_walls.fill
+n_walls.out -> n_floors.in
+n_open.out -> n_floors.mask
+p_floor.value -> n_floors.fill
+n_floors.out -> n_out.map

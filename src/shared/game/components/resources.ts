@@ -20,14 +20,16 @@ export function resourcesOf(entity: GameEntity): ResourceView[] {
     })
 }
 
+/** What holds an entity's health, when it has any: its Body, else a plain Health resource. */
+export const healthOf = (entity: GameEntity): Resource | null => entity.comp(Body) ?? Resource.of(entity, 'health')
+
 /** Reads live Health (`cur`, `max`, `dead`) from a Game-tab `EntityRecord` when present. */
 export function recordHealth(
   record: EntityRecord | null | undefined,
   catalog: Catalog | null | undefined
 ): { cur: number; max: number; dead: boolean } | null {
   if (!record || !catalog) return null
-  const entity = GameEntity.fromRecord(record, catalog)
-  const hp = entity.comp(Body) ?? Resource.of(entity, 'health')
+  const hp = healthOf(GameEntity.fromRecord(record, catalog))
   if (!hp) return null
   const dead = hp instanceof Body ? hp.isDead : hp.get() <= 0
   return {

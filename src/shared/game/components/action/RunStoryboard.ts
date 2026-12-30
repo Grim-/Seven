@@ -14,6 +14,7 @@ export class RunStoryboard extends ActionPiece {
   static readonly SENTENCE: string = 'Run storyboard {action} on the {who}'
   static readonly GROUP: EffectGroup | null = REUSE
   static readonly ICON: string = 'Link'
+  static readonly ONE_AT_A_TIME: boolean = true
 
   canApply(host: Component | GameEntity): true | string {
     return host instanceof Action ? true : 'this piece belongs inside an ability, item, reaction, or buff'

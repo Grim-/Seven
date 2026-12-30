@@ -1,4 +1,5 @@
 import type { GameSave } from '@shared/game/save'
+import { OnLeaveWorld } from '@shared/game/signals/movement/OnLeaveWorld'
 import { STAND_AT_ARRIVAL } from '@shared/game/arrivals'
 import { NAV_READ_BATCH, spaceChunks, walkingNav, type Cell, type MapNav } from '@shared/game/nav'
 import { collisionLayersIn, type TileArea } from '@shared/mapLayers'
@@ -15,6 +16,11 @@ import { saveInPlay } from './playLayer'
 import { saves } from './saves'
 import { WorldError, worlds } from './store'
 import { resolveTokens, restand } from './tokenSources'
+import { left } from './leaving/bus'
+
+left.on(OnLeaveWorld.id, (news) => {
+  news.save = { ...news.save, stand: offMaps(news.save.stand, news.payload.who) }
+})
 
 /** How far (map pixels) a point is from the nearest edge of a tile area; 0 inside it. */
 function reachTo({ column, row, columns, rows }: TileArea, tile: { w: number; h: number }, at: Point): number {

@@ -1,0 +1,76 @@
+[meta]
+id = builtin:block:scatter-spots
+name = Scatter Spots
+tags = block, change, rocks, ground
+category = Building Blocks
+order = 229
+size = 96
+seed = block-scatter-spots
+description = Drops separate round spots of one Tile over the land of the map you give it, spaced apart: boulders, ponds, clearings, tar pits. Everything else stays as it is.
+
+[properties]
+tile = tile(value=rock) name="Tile" section="Spots" exposed=true
+radius = float(value=2, span={ min: 0.5, max: 12, step: 0.5 }) name="Spot Size" section="Spots" hint="From the middle, in tiles" exposed=true
+apart = int(value=8, span={ min: 3, max: 48, step: 1 }) name="Spots Apart" section="Spots" hint="In tiles, about" exposed=true
+amount = float(value=0.7, span={ min: 0, max: 1, step: 0.05 }) name="How Many" section="Spots" hint="Under 1 leaves some out" exposed=true
+roughness = float(value=1, span={ min: 0, max: 8, step: 0.5 }) name="Rough Edges" section="Spots" hint="How far edges stray, in tiles" exposed=true
+off_shore = int(value=1, span={ min: 0, max: 12, step: 1 }) name="Away From Water" section="Spots" hint="In tiles" exposed=true
+
+[nodes]
+p_tile = value_tile property=tile at=-260,180
+p_radius = value_float property=radius at=-260,280
+p_apart = value_int property=apart at=-260,380
+p_amount = value_unit property=amount at=-260,480
+p_rough = value_float property=roughness at=-260,580
+p_offShore = value_int property=off_shore at=-260,680
+n_map = map_in at=60,180
+n_ground = select_tile(match=walkable) at=60,420
+n_inland = shape_shrink at=340,420
+n_one = value_float(value=1) at=60,700
+n_scale = math_divide at=340,700
+n_cells = noise_worley(jitter=0.7) at=620,700
+n_across = value_float(value=1.4142) at=60,960
+n_unit = math_multiply at=340,960
+n_reach = math_divide at=620,1040
+n_away = domain_warp at=900,700
+n_ids = domain_warp at=900,1040
+n_past = math_step at=1180,700
+n_spots = math_invert at=1460,700
+n_share = remap at=1180,1040
+n_over = math_step at=1460,1040
+n_kept = math_invert at=1740,1040
+n_some = math_multiply at=1740,700
+n_onLand = math_multiply at=1740,420
+n_fill = fill_map at=1740,180
+n_out = map_output(layerName=Spots, goBetween=true) at=2020,180
+
+[wires]
+n_map.out.tiles -> n_ground.tiles
+n_ground.mask -> n_inland.in
+p_offShore.value -> n_inland.radius
+n_one.value -> n_scale.a
+p_apart.value -> n_scale.b
+n_scale.out -> n_cells.scale
+p_apart.value -> n_unit.a
+n_across.value -> n_unit.b
+p_radius.value -> n_reach.a
+n_unit.out -> n_reach.b
+n_cells.f1 -> n_away.in
+p_rough.value -> n_away.strength
+n_cells.cellId -> n_ids.in
+p_rough.value -> n_ids.strength
+n_away.out -> n_past.in
+n_reach.out -> n_past.edge
+n_past.out -> n_spots.in
+n_ids.out -> n_share.in
+n_share.out -> n_over.in
+p_amount.value -> n_over.edge
+n_over.out -> n_kept.in
+n_spots.out -> n_some.a
+n_kept.out -> n_some.b
+n_some.out -> n_onLand.a
+n_inland.out -> n_onLand.b
+n_map.out -> n_fill.in
+n_onLand.out -> n_fill.mask
+p_tile.value -> n_fill.fill
+n_fill.out -> n_out.map

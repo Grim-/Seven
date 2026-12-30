@@ -1,0 +1,47 @@
+[meta]
+id = pit_trap
+name = "Pit Trap"
+tags = trap, fall, travel
+category = hazards
+description = "The floor gives way. Whoever fails their check falls, is hurt, and lands wherever the pit leads."
+order = 24
+
+[properties]
+check = check(value=dex) name="Check" section="Falling" hint="What saves them from falling" exposed=true
+difficulty = int(value=13, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Falling" hint="What the roll has to reach" exposed=true
+damage = dice(value="2d6") name="Damage" section="Falling" hint="From the landing" exposed=true
+destination = destination name="Leads To" section="Below" hint="A map, place or door below; empty: they stay here" exposed=true
+fell = string(value="The floor gives way beneath you!") name="Message When Falling" section="Messages" hint="Shown to whoever falls" exposed=true
+saved = string(value="You leap back as the floor drops away.") name="Message When Saved" section="Messages" hint="Shown to whoever passes" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_check: logic_check_ref "Check" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_damage: logic_dice "Damage" property=damage
+v_to: logic_destination_ref "Leads To" property=destination
+v_fell: logic_string "Message When Falling" property=fell
+v_saved: logic_string "Message When Saved" property=saved
+save: logic_skill_check "Jump Back?"
+safe: piece:world.cue "Safe"
+fall: piece:world.cue "Falling"
+drop: logic_move_entity "Down They Go"
+hit: logic_deal_damage "The Landing" in:type=bludgeoning
+
+[edges]
+root.exec -> save.exec
+root.triggerer -> save.target
+v_check.value -> save.checkId
+v_dc.value -> save.dc
+save.pass -> safe.exec
+v_saved.value -> safe.message
+save.fail -> fall.exec
+v_fell.value -> fall.message
+fall.next -> drop.exec
+root.triggerer -> drop.target
+v_to.value -> drop.destination
+root.activeMap -> drop.map
+root.position -> drop.position
+drop.next -> hit.exec
+root.triggerer -> hit.target
+v_damage.value -> hit.amount

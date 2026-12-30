@@ -15,8 +15,8 @@ export interface MapRefIssue {
 export interface MapNodeHooks {
   /** Freezes self-reads to `prior` when `graph` is applied onto a map it reads. */
   freezeReads?(params: Record<string, unknown>, readsTarget: (ref: MapRef) => boolean, prior: MapGraph | undefined): Record<string, unknown>
-  /** Reports missing vault assets or subgraphs referenced by this node's parameters. */
-  validateRefs?(nodeId: string, params: Record<string, unknown>, hasAsset?: (id: string) => boolean): MapRefIssue[]
+  /** Reports missing vault assets or subgraphs referenced by this node's parameters; `wired` says whether an input has a wire. */
+  validateRefs?(nodeId: string, params: Record<string, unknown>, wired: (port: string) => boolean, hasAsset?: (id: string) => boolean): MapRefIssue[]
 }
 
 export type RegisteredMapNodeSpec = MapNodeSpec & MapNodeHooks

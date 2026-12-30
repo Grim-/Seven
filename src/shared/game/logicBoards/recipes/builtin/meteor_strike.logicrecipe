@@ -1,0 +1,80 @@
+[meta]
+id = meteor_strike
+name = "Meteor Strike"
+tags = disaster, fire, mutation, damage
+category = events
+dmCallable = true
+signals = meteor_falls
+description = "A meteor hits: everyone near is hurt, half if they dodge, ash fills the sky, the land is cratered and the Almanac remembers."
+order = 17
+
+[properties]
+radius = float(value=6, span={ min: 1, max: 30, step: 0.5 }) name="Radius" section="Impact" hint="How many tiles around are hit" exposed=true
+damage = dice(value="8d6") name="Damage" section="Impact" hint="Halved for whoever dodges" exposed=true
+damage_type = damageType(value=fire) name="Damage Type" section="Impact" hint="What resistances it is weighed against" exposed=true
+dodge = check(value=dex) name="Check to Dodge" section="Impact" hint="What each of them rolls" exposed=true
+difficulty = int(value=15, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Impact" hint="What the roll has to reach" exposed=true
+effect = vfxPrefab(value=fireball_explosion) name="Effect" section="Impact" hint="Played where it lands" exposed=true
+sky = weather(value=ash) name="Weather After" section="Land" hint="What the map's sky becomes" exposed=true
+crater = bool(value=true) name="Crater the Land" section="Land" hint="Off: the ground stays as it was" exposed=true
+land_change = mapGraph(value="builtin:mutate:meteor-caldera") name="Land Change" section="Land" hint="The map recipe run on the map" exposed=true
+entry = string(value="Fire fell from the sky, and where it struck the land was never the same.") name="Almanac Entry" section="Story" hint="Written once it is done" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_radius: logic_float "Radius" property=radius
+v_damage: logic_dice "Damage" property=damage
+v_type: logic_damage_type "Damage Type" property=damage_type
+v_dodge: logic_check_ref "Check to Dodge" property=dodge
+v_dc: logic_int "Difficulty" property=difficulty
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+v_sky: logic_weather_ref "Weather After" property=sky
+v_crater: logic_bool "Crater the Land" property=crater
+v_graph: logic_map_graph_ref "Land Change" property=land_change
+v_entry: logic_string "Almanac Entry" property=entry
+vfx: logic_play_vfx "Impact" in:intensity=2
+near: logic_get_entities_radius "Everyone Near"
+each: logic_for_each_entity "Each of Them"
+save: logic_skill_check "Dodge?"
+half: logic_mul "Half of It" in:b=0.5
+graze: logic_deal_damage "Grazed"
+hit: logic_deal_damage "Hit"
+sky: logic_set_map_weather "Ash in the Sky" in:mood=crimson in:intensity=0.8
+land: logic_branch "Crater the Land?"
+change: logic_run_map_graph "Crater the Land"
+log: logic_log_almanac "Record It"
+
+[edges]
+root.exec -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position
+v_effect.value -> vfx.prefab
+vfx.next -> each.exec
+root.activeMap -> near.map
+root.position -> near.center
+v_radius.value -> near.radius
+near.entities -> each.list
+each.loop -> save.exec
+each.item -> save.target
+v_dodge.value -> save.checkId
+v_dc.value -> save.dc
+save.pass -> graze.exec
+each.item -> graze.target
+v_damage.value -> half.a
+half.result -> graze.amount
+v_type.value -> graze.type
+save.fail -> hit.exec
+each.item -> hit.target
+v_damage.value -> hit.amount
+v_type.value -> hit.type
+each.done -> sky.exec
+root.activeMap -> sky.targetMap
+v_sky.value -> sky.weather
+sky.next -> land.exec
+v_crater.value -> land.condition
+land.true -> change.exec
+root.activeMap -> change.targetMap
+v_graph.value -> change.graph
+change.done -> log.exec
+land.false -> log.exec
+v_entry.value -> log.text

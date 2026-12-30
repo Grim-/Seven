@@ -1,5 +1,5 @@
 import { registerComponent, GameEntity, type Component, type ParamSchema, type Verb, type WireSignal } from '../../core'
-import type { ActionEvent } from '../Action'
+import type { ActionEvent, EffectSide } from '../Action'
 import { WorldPiece } from './WorldPiece'
 
 export class EmitEvent extends WorldPiece {
@@ -13,6 +13,7 @@ export class EmitEvent extends WorldPiece {
   static readonly SENTENCE: string = 'Send {event} down its links'
   static readonly ICON: string = 'Cable'
   static readonly AIMS: boolean = false
+  static readonly NEEDS: readonly EffectSide[] = ['user']
 
   static readonly activate: Verb = { id: 'wire.activate', label: 'Activate {name}', rank: Number.MAX_SAFE_INTEGER }
 

@@ -17,6 +17,7 @@ export class SaveRoll extends ActionPiece {
   static readonly SENTENCE: string = '{who} makes {check} save vs DC {dc}'
   static readonly GROUP: EffectGroup | null = LUCK
   static readonly ICON: string = 'ShieldQuestion'
+  static readonly ONE_AT_A_TIME: boolean = true
   static readonly BRANCHES: EffectBranch[] = [
     { param: 'emit', label: 'Failed save', tone: 'pass', always: true },
     { param: 'onFail', label: 'Saved', tone: 'fail', always: true }

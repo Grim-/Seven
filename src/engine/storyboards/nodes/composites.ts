@@ -3,6 +3,7 @@ import {
   cleanStoryboard,
   evaluateStoryCompare,
   interpolateStoryVars,
+  isMissingNode,
   nextNodeForPort,
   nextNodesForPort,
   resolveSubGraphCallVars,
@@ -10,6 +11,7 @@ import {
   type StoryNode
 } from '@shared/game/storyboards'
 import type { RunFrame, RunValue } from '@shared/game/storyboards/run'
+import { drawFromBag, weightedIndex } from '@shared/random'
 import { report } from '../../util/report'
 import { loadBoard } from '../boards'
 import type { RunContext } from '../context'
@@ -79,34 +81,23 @@ registerRunNode('random_branch', {
   step(node) {
     const opts = node.data.options ?? []
     if (!opts.length) return { port: 'next' }
-    let roll = Math.random() * opts.reduce((acc, o) => acc + Math.max(1, o.weight), 0)
-    let picked = opts[opts.length - 1]
-    for (const opt of opts) {
-      roll -= Math.max(1, opt.weight)
-      if (roll <= 0) {
-        picked = opt
-        break
-      }
-    }
-    return { port: `opt:${picked.id}` }
+    return { port: `opt:${opts[weightedIndex(opts.map((o) => Math.max(1, o.weight)))].id}` }
   }
 })
 
 registerRunNode('shuffle_bag', {
   step(node, rt) {
-    const opts = node.data.options ?? []
-    if (!opts.length) return { port: 'next' }
-    const held = rt.run.shuffleBags[node.id]
-    const remaining = held?.length ? held : opts.map((o) => o.id)
-    const pick = Math.floor(Math.random() * remaining.length)
-    rt.run.shuffleBags = { ...rt.run.shuffleBags, [node.id]: remaining.filter((_, i) => i !== pick) }
-    return { port: `opt:${remaining[pick]}` }
+    const draw = drawFromBag((node.data.options ?? []).map((o) => o.id), rt.run.shuffleBags[node.id] ?? [])
+    if (!draw || !node.data.options?.length) return { port: 'next' }
+    rt.run.shuffleBags = { ...rt.run.shuffleBags, [node.id]: draw.left }
+    return { port: `opt:${draw.picked}` }
   }
 })
 
 registerRunNode('parallel', {
   step(node, rt) {
     for (const side of nextNodesForPort(rt.board, node.id, 'branches')) {
+      if (isMissingNode(side.kind)) report('warning', 'storyboard', `Storyboard "${rt.run.root.title}" skipped "${side.title}": this node no longer exists, or its Module is off`)
       const effect = getRunNode(side.kind)?.effect
       if (effect) effect(side, rt)
     }

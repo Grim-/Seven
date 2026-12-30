@@ -1,25 +1,49 @@
 [meta]
 id = cold_front
-name = "Cold Front (Map & Weather Mutation)"
+name = "Cold Front"
 tags = weather, frost, mutation
 category = events
 dmCallable = true
 signals = winter_curse_triggered
-description = "Mutates the Active Map in place to falling snow, frost atmosphere, snow-covered ground, and frozen walkable rivers/shallows without changing the coastline."
+description = "Snow falls, the light turns cold, and the ground and rivers of the map freeze over."
 order = 15
+
+[properties]
+weather = weather(value=snow) name="Weather" section="Sky" hint="What the map's weather becomes" exposed=true
+light = mood(value=frost) name="Light" section="Sky" hint="The mood of light over the map" exposed=true
+effect = vfxPrefab(value=weather_snow) name="Falling Effect" section="Sky" hint="What is seen in the air" exposed=true
+strength = float(value=0.8, span={ min: 0, max: 2, step: 0.1 }) name="Strength" section="Sky" hint="How strong the light and effect are" exposed=true
+change_land = bool(value=true) name="Change the Land" section="Land" hint="Off: only the sky changes" exposed=true
+land_change = mapGraph(value="builtin:mutate:cold-front") name="Land Change" section="Land" hint="The map recipe run on the map" exposed=true
+entry = string(value="A bitter cold front swept across the region, blanketing the terrain in snow and ice.") name="Almanac Entry" section="Story" hint="Written once it is done" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-cold_weather: logic_weather_ref "Snow" in:value=snow
-set_wx: logic_set_map_weather "Freeze Active Map" in:mood=frost in:vfx=weather_snow in:intensity=0.8
-run_gen: logic_run_map_graph "Freeze Existing Map" in:graph="builtin:mutate:cold-front"
-log: logic_log_almanac "Record Cold Front" in:text="A bitter cold front swept across the region, blanketing the terrain in snow and ice."
+v_weather: logic_weather_ref "Weather" property=weather
+v_light: logic_mood_ref "Light" property=light
+v_effect: logic_vfx_prefab_ref "Falling Effect" property=effect
+v_strength: logic_float "Strength" property=strength
+v_land: logic_bool "Change the Land" property=change_land
+v_graph: logic_map_graph_ref "Land Change" property=land_change
+v_entry: logic_string "Almanac Entry" property=entry
+set_wx: logic_set_map_weather "Change the Sky"
+land: logic_branch "Change the Land?"
+run_gen: logic_run_map_graph "Freeze the Land"
+log: logic_log_almanac "Record It"
 
 [edges]
 root.exec -> set_wx.exec
 root.activeMap -> set_wx.targetMap
-cold_weather.value -> set_wx.weather
-set_wx.next -> run_gen.exec
+v_weather.value -> set_wx.weather
+v_light.value -> set_wx.mood
+v_effect.value -> set_wx.vfx
+v_strength.value -> set_wx.intensity
+set_wx.next -> land.exec
+v_land.value -> land.condition
+land.true -> run_gen.exec
 root.activeMap -> run_gen.targetMap
-cold_weather.value -> run_gen.weatherOverride
+v_graph.value -> run_gen.graph
+v_weather.value -> run_gen.weatherOverride
 run_gen.done -> log.exec
+land.false -> log.exec
+v_entry.value -> log.text

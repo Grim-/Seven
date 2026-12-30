@@ -22,6 +22,7 @@ import type { FactionStance, StoredFaction } from '@shared/game/factions'
 import { isNpcAlive } from '@shared/game/npcRoles'
 import { buyPrice, checkBonus, sellPrice } from '@shared/game/rules'
 import type { GameSave } from '@shared/game/save'
+import type { SaveAtmosphereState } from '@shared/game/weather'
 import { showName } from '@shared/ids'
 import { rollDie } from '@shared/storyRolls'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
@@ -145,6 +146,7 @@ type ShopTab = 'buy' | 'sell' | 'buyback'
 export function ShopView({
   world,
   save,
+  atmosphere,
   shop,
   partyIds,
   tokens,
@@ -159,6 +161,8 @@ export function ShopView({
 }: {
   world: string
   save: GameSave | null
+  /** The weather set where the party is. */
+  atmosphere: SaveAtmosphereState | null
   shop: ShopModePayload
   partyIds: string[]
   tokens: MapToken[]
@@ -485,10 +489,10 @@ export function ShopView({
           darken="deep"
         />
         <VisualEffectsLayer
-          effects={save?.atmosphere?.effects}
-          weather={save?.atmosphere?.weather}
-          moodPreset={save?.atmosphere?.moodPreset}
-          moodStrength={save?.atmosphere?.moodStrength}
+          effects={atmosphere?.effects}
+          weather={atmosphere?.weather}
+          moodPreset={atmosphere?.moodPreset}
+          moodStrength={atmosphere?.moodStrength}
           lightingZ="z-[1]"
           atmosphereZ="z-[15]"
           impactZ="z-[45]"
@@ -553,10 +557,10 @@ export function ShopView({
         blurBackdrop={!localBackdrop && !merchantNpc?.roles?.merchant?.backdropImage && !shop.backdropImage}
       />
       <VisualEffectsLayer
-        effects={save?.atmosphere?.effects}
-        weather={save?.atmosphere?.weather}
-        moodPreset={save?.atmosphere?.moodPreset}
-        moodStrength={save?.atmosphere?.moodStrength}
+        effects={atmosphere?.effects}
+        weather={atmosphere?.weather}
+        moodPreset={atmosphere?.moodPreset}
+        moodStrength={atmosphere?.moodStrength}
         lightingZ="z-[1]"
         atmosphereZ="z-[15]"
         impactZ="z-[45]"

@@ -1,4 +1,5 @@
 import { BUILTIN_BOARD_NODE_OWNER, boardNodeRegistry, type BoardNodeSpec } from '../../../extensions/nodes/registry'
+import { logicNodeRegistry } from '../../../extensions/logicBoards/nodes'
 import type { ExportFields } from '../exports'
 import type { Storyboard, StoryNodeCatalogEntry, StoryNodeCategory, StoryNodeKind } from '../types'
 
@@ -49,6 +50,14 @@ export function resolveStoryNodeMeta(kind: string): StoryNodeCatalogEntry | null
   return ext && ext.graphScope === 'storyboard' ? toCatalogEntry(ext) : null
 }
 
+/** A node whose type nothing registers now: it was removed, or its Module is off. Boards keep it exactly as it was saved. */
+export function isMissingNode(kind: string): boolean {
+  return !boardNodeRegistry.get(kind) && !logicNodeRegistry.get(kind)
+}
+
+/** What a missing node says of itself wherever it is shown. */
+export const MISSING_NODE_TEXT = 'This node no longer exists, or its Module is off. It is kept as it was, and skipped when the board runs.'
+
 /** Lists all Storyboard nodes (built-in + dynamically registered via Modules/extensions). */
 export function listStoryNodeCatalog(): StoryNodeCatalogEntry[] {
   const out: StoryNodeCatalogEntry[] = [...STORY_NODE_CATALOG]
@@ -83,7 +92,7 @@ export function isLogicBoard(board: Pick<Storyboard, 'nodes' | 'boardKind'>): bo
   if (board.boardKind === 'logic') return true
   if (board.boardKind === 'storyboard') return false
   return !board.nodes.some((n) => {
-    if (isStageNode(n.kind)) return true
+    if (isStageNode(n.kind) || isMissingNode(n.kind)) return true
     return boardNodeRegistry.get(n.kind)?.waitsForScreen === true
   })
 }

@@ -1,4 +1,6 @@
 import { setMapGenHost, type PicturePixels } from '@shared/mapGen/host'
+import { draftDimensions } from '@shared/mapGen/boundedCache'
+import type { GridArea } from '@shared/graphTypes'
 import { activeUse } from '@shared/mapGen/mapRef'
 import { readStoredMade } from '@shared/mapGen/storedMap'
 import { engine, on } from '../lib/ipc'
@@ -12,24 +14,44 @@ for (const event of ['maps.changed', 'worlds.changed', 'saves.changed'] as const
 
 const pixelCache = new Map<string, Promise<PicturePixels | null>>()
 
-/** The picture's pixels at `size` (its own size when null), tiled `repeat` times. */
-function readPixels(asset: string, size: { width: number; height: number } | null, repeat: number): Promise<PicturePixels | null> {
-  const key = `${asset}|${size ? `${size.width}x${size.height}` : 'own'}|${repeat}`
+/** The picture's pixels at `size`, tiled `repeat` times, optionally downscaled to `maxSide` for Draft previews; with `area`, only those. */
+function readPixels(
+  asset: string,
+  size: { width: number; height: number },
+  repeat: number,
+  maxSide?: number,
+  area?: GridArea
+): Promise<PicturePixels | null> {
+  const key = `${asset}|${size.width}x${size.height}|${repeat}|${maxSide ?? 0}|${area ? `${area.column},${area.row},${area.columns}x${area.rows}` : ''}`
   const cached = pixelCache.get(key)
   if (cached) return cached
   const job = readImage(asset).then((bitmap) => {
     if (!bitmap) return null
-    const width = size?.width ?? bitmap.width
-    const height = size?.height ?? bitmap.height
+    const { width: fullWidth, height: fullHeight } = size
+    const scaled = maxSide && Math.max(fullWidth, fullHeight) > maxSide ? draftDimensions(fullWidth, fullHeight, maxSide) : null
+    const wholeW = scaled ? scaled.width : fullWidth
+    const wholeH = scaled ? scaled.height : fullHeight
+    const { column, row, columns: width, rows: height } = area ?? { column: 0, row: 0, columns: wholeW, rows: wholeH }
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
     const g = canvas.getContext('2d')
-    if (!g) return null
-    const tw = width / repeat
-    const th = height / repeat
+    if (!g) {
+      canvas.width = canvas.height = 0
+      return null
+    }
+    g.translate(-column, -row)
+    const tw = wholeW / repeat
+    const th = wholeH / repeat
     for (let ty = 0; ty < repeat; ty++) for (let tx = 0; tx < repeat; tx++) g.drawImage(bitmap, tx * tw, ty * th, tw, th)
-    return { width, height, data: g.getImageData(0, 0, width, height).data }
+    const data = g.getImageData(0, 0, width, height).data
+    canvas.width = canvas.height = 0
+    return {
+      width,
+      height,
+      ...(scaled ? { fullWidth, fullHeight } : {}),
+      data
+    }
   })
   pixelCache.set(key, job)
   job.then((d) => d ?? pixelCache.delete(key), () => pixelCache.delete(key))

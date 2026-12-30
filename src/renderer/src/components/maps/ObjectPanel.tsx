@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { objectCenter, type MapLayer, type ObjectLayerData } from '@shared/maps'
+import type { ThingLinksProps } from '../worlds/mapLayers/ThingWiring'
 import { PlacedObjectInspector } from './PlacedObjectInspector'
 
 interface Props {
@@ -7,6 +8,7 @@ interface Props {
   layers?: MapLayer[]
   world?: string
   entrances?: ReactNode
+  links?: ThingLinksProps
   isExpanded?: boolean
   onToggleExpand?: () => void
   onChange: (next: ObjectLayerData) => void
@@ -22,6 +24,7 @@ export function ObjectPanel({
   layers,
   world = '',
   entrances,
+  links,
   onChange,
   onDuplicate,
   onDelete,
@@ -34,6 +37,7 @@ export function ObjectPanel({
       origin={objectCenter(object, layers)}
       world={world}
       entrances={entrances}
+      links={links}
       onChange={onChange}
       onDuplicate={onDuplicate}
       onDelete={onDelete}

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { Catalog, ComponentDef } from '../src/shared/game/core'
 import './support/viteGlob'
+import { thingsIn, traits } from './support/gameThing'
 
 // Loaded after the glob hook: the game pieces, defs and signals load their folders.
-const { Body, Trait } = await import('../src/shared/game/components')
+const { Body, Traits } = await import('../src/shared/game/components')
 const { createComponent, GameEntity } = await import('../src/shared/game/core')
 const { catalogData, catalogFrom, defTypes, starterDefs, TRAIT_TEMPLATES } = await import('../src/shared/game/defs')
 const { OnCast } = await import('../src/shared/game/signals/abilities/OnCast')
@@ -14,16 +15,8 @@ type GameEntity = InstanceType<typeof GameEntity>
 
 const cat: Catalog = catalogFrom(catalogData(Object.fromEntries(defTypes().map((t) => [t.type, starterDefs(t)]))))
 
-function thing(name: string, defs: ComponentDef[]): GameEntity {
-  const entity = new GameEntity(name, { kind: 'character_template', id: '' }, name, cat)
-  for (const def of defs) {
-    const made = createComponent(def)
-    assert.ok(made, `could not build ${def.type}`)
-    entity.add(made)
-  }
-  entity.start()
-  return entity
-}
+const thing = thingsIn(cat)
+const traitsOf = (entity: GameEntity) => entity.comp(Traits)!.held
 
 const flag = (name: string): ComponentDef => ({ type: 'world.setFlag', on: 'OnUse', flag: name, value: 'true', scope: 'own' })
 const body = (health: number): ComponentDef => ({ type: 'body', stat: 'health', base: { health } })
@@ -35,7 +28,7 @@ describe('Traits hold reactions', () => {
     const view = (e: { kind: string; data: Record<string, unknown> }) => void flags.push(String(e.data.flag))
     const door = thing('door', [
       body(30),
-      {
+      traits({
         type: 'trait',
         id: 'warded_wood',
         label: 'Warded Wood',
@@ -43,13 +36,13 @@ describe('Traits hold reactions', () => {
           { type: 'reaction', signal: 'OnHurt', when: [{ type: 'is', field: 'type', value: 'fire' }], comps: [flag('burned')] },
           { type: 'reaction', signal: 'OnCast', comps: [flag('hummed')] }
         ]
-      }
+      })
     ])
     door.comp(Body)!.damage(2, hit('slashing'), { view })
     door.comp(Body)!.damage(2, hit('fire'), { view })
     door.emit(OnCast, UsePayload.of({ action: 'bolt' }), { view })
     assert.deepEqual(flags, ['burned', 'hummed'])
-    assert.deepEqual(door.comps.find((c) => c instanceof Trait)?.triggers(), ['OnHurt', 'OnCast'])
+    assert.deepEqual(traitsOf(door)[0].triggers(), ['OnHurt', 'OnCast'])
   })
 
   it('counts uses across all its reactions and is removed when it says so', () => {
@@ -57,7 +50,7 @@ describe('Traits hold reactions', () => {
     const view = (e: { data: Record<string, unknown> }) => void flags.push(String(e.data.flag))
     const once = thing('totem', [
       body(30),
-      {
+      traits({
         type: 'trait',
         id: 'once',
         maxUses: 1,
@@ -66,16 +59,16 @@ describe('Traits hold reactions', () => {
           { type: 'reaction', signal: 'OnHurt', comps: [flag('first')] },
           { type: 'reaction', signal: 'OnCast', comps: [flag('second')] }
         ]
-      }
+      })
     ])
     once.comp(Body)!.damage(1, hit('slashing'), { view })
     once.emit(OnCast, UsePayload.of({ action: 'bolt' }), { view })
     assert.deepEqual(flags, ['first'])
-    assert.equal(once.comps.some((c) => c instanceof Trait), false)
+    assert.deepEqual(traitsOf(once), [])
   })
 
   it('lets formulas read the signal that set it off as trigger.<field>', () => {
-    const troll = thing('troll', [body(20), { type: 'trait', id: 'regrow', comps: [{ type: 'reaction', signal: 'OnHurt', comps: [{ type: 'action.heal', on: 'OnUse', who: 'caster', amount: 'trigger.amount' }] }] }])
+    const troll = thing('troll', [body(20), traits({ type: 'trait', id: 'regrow', comps: [{ type: 'reaction', signal: 'OnHurt', comps: [{ type: 'action.heal', on: 'OnUse', who: 'caster', amount: 'trigger.amount' }] }] })])
     troll.comp(Body)!.damage(5, hit('slashing'))
     assert.equal(troll.comp(Body)!.get(), 20)
   })
@@ -83,7 +76,7 @@ describe('Traits hold reactions', () => {
   it('a reaction waits out its own cooldown', () => {
     const flags: string[] = []
     const view = (e: { data: Record<string, unknown> }) => void flags.push(String(e.data.flag))
-    const bell = thing('bell', [body(30), { type: 'trait', id: 'ring', comps: [{ type: 'reaction', signal: 'OnHurt', cooldown: 6, comps: [flag('rang')] }] }])
+    const bell = thing('bell', [body(30), traits({ type: 'trait', id: 'ring', comps: [{ type: 'reaction', signal: 'OnHurt', cooldown: 6, comps: [flag('rang')] }] })])
     bell.comp(Body)!.damage(1, hit('slashing'), { view })
     bell.comp(Body)!.damage(1, hit('slashing'), { view })
     bell.tickSim(6)
@@ -119,11 +112,11 @@ describe('Converting stored traits to reactions', () => {
 
   it('converts a saved trait and its cooldown, and the result loads', () => {
     const effect = createComponent(flag('rang'))!.toJSON()
-    const saved = { uid: 'e1', template: { kind: 'character_template', id: '' }, name: 'bell', comps: [{ uid: 't1', type: 'trait', params: { id: 'ring', signal: 'OnHurt', target: 'self', cooldown: 6 }, state: { uses: 2, cooldownLeft: 3 }, comps: [effect] }] }
+    const saved = { uid: 'e1', template: { kind: 'character_template', id: '' }, name: 'bell', comps: [{ uid: 'l1', type: 'traits', params: {}, state: {}, comps: [{ uid: 't1', type: 'trait', params: { id: 'ring', signal: 'OnHurt', target: 'self', cooldown: 6 }, state: { uses: 2, cooldownLeft: 3 }, comps: [effect] }] }] }
     const r = convertTraitReactions(saved)
     assert.equal(r.count, 1)
     const entity = GameEntity.fromRecord(r.value as never, cat)
-    const trait = entity.comps.find((c) => c instanceof Trait)!
+    const [trait] = traitsOf(entity)
     assert.equal(trait.uses, 2)
     assert.equal(trait.reactions[0].signal, 'OnHurt')
     assert.equal(trait.cooldownLeft, 3)

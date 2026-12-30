@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { EditableBoardKind } from '@shared/boards/boardIdentity'
 import type { StoryboardPresentation } from '@shared/game/storyboards'
+import type { GraphProperty } from '@shared/graphTypes'
 import { storyRecipeRegistry, type StoryRecipeDef } from '@shared/extensions/storyboards/recipes'
 import { logicRecipeRegistry, type LogicRecipeDef } from '@shared/extensions/logicBoards/recipes'
 import '@shared/game/storyboards/recipes'
@@ -15,6 +16,7 @@ export interface BoardRecipeItem {
   presentation: StoryboardPresentation
   category?: string
   tags: readonly string[]
+  properties?: readonly GraphProperty[]
   order: number
 }
 
@@ -39,6 +41,7 @@ function toLogicItem(def: LogicRecipeDef): BoardRecipeItem {
     presentation: 'inline',
     category: def.category,
     tags: def.tags,
+    properties: def.properties(),
     order: def.order ?? 50
   }
 }

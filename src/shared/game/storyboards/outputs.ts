@@ -1,3 +1,4 @@
+import { foreignTexts } from './agent'
 import type { StageProp } from './stageElements'
 import type { StoryNode, Storyboard } from './types'
 import { interpolateStoryVars, resolveVarOps } from './vars'
@@ -109,6 +110,11 @@ export function collectStoryboardVariables(board: Storyboard): StoryVarUse[] {
   }
 
   for (const n of board.nodes) {
+    const foreign = foreignTexts(n)
+    if (foreign) {
+      for (const text of [n.title, ...foreign]) for (const m of text.matchAll(TEMPLATE_RE)) read(m[1], n)
+      continue
+    }
     const d = n.data
     if (n.kind === 'set_var') for (const op of resolveVarOps(d)) set(op.varName, n, `Set Variables (${op.varOp})`)
     if (n.kind === 'player_input') set(d.varName, n, 'Player input')

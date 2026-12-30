@@ -48,6 +48,10 @@ export function regionsStep(use: WorldMapUse, cells: CellChange): UseCellStep {
   const owners = ownersOf(use, cells.removed)
   return {
     done: (u) => ({ ...u, cellRegions: carryOwners(u.cellRegions ?? {}, cells) }),
-    undone: (u) => ({ ...u, cellRegions: { ...u.cellRegions, ...owners } })
+    undone: (u) => {
+      const cellRegions = { ...u.cellRegions }
+      for (const id of cells.made) delete cellRegions[id]
+      return { ...u, cellRegions: { ...cellRegions, ...owners } }
+    }
   }
 }

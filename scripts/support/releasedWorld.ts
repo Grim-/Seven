@@ -117,7 +117,7 @@ export async function proveRelease(version: string) {
     assert.deepEqual(use.layerGating, row.layerGating)
     assert.deepEqual(use.propGating, row.propGating)
     if (row.layers) assert.deepEqual([use.layers?.map((l) => l.id), use.layerOf], [row.layers.map((l: Loose) => l.id), row.layerOf])
-    for (const link of row.links ?? []) assert.ok(use.links?.some((l) => l.id === link.id && l.from === link.from && l.to === link.to && l.signal && l.act), link.id)
+    for (const link of row.links ?? []) assert.ok(own.links?.some((l) => l.id === link.id && l.from === link.from && l.to === link.to && l.signal && l.act), link.id)
   })
 
   test('each trigger does what it did, under the conditions it had', async () => {

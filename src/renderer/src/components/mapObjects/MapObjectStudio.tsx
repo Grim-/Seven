@@ -11,7 +11,9 @@ import { useEscapeLayer } from '../../lib/escape'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
+import { useUnsaved } from '../../lib/useUnsaved'
 import { useViewPlace } from '../../lib/viewPlace'
+import { forgetUnsaved } from '../../store/unsaved'
 import type { KindScreenProps } from '../../registries/kinds'
 import { toast } from '../../store/toasts'
 import { CanvasStudio, type CanvasStudioSlateDef } from '../canvasEditor'
@@ -73,10 +75,12 @@ function Editor({
   const [savedId, setSavedId] = useState<string | null>(initialSavedId)
   const [saving, setSaving] = useState(false)
   const [object, set, history] = useUndoableState<StoredMapObject>(`map_object:${start.id}`, () => structuredClone(start))
-  const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string>(() => (initialSavedId ? JSON.stringify(start) : ''))
+  /** The object as opened or last saved. */
+  const [snapshot, setSnapshot] = useState<string>(() => JSON.stringify(start))
 
   const savedEntry = useMemo(() => (savedId ? all.find((o) => o.id === savedId) ?? null : null), [all, savedId])
-  const isDirty = savedId === null || JSON.stringify(object) !== lastSavedSnapshot
+  const edited = useMemo(() => JSON.stringify(object) !== snapshot, [object, snapshot])
+  const isDirty = savedId === null || edited
 
   const [showGrid, setShowGrid] = useViewPlace<boolean>('mapObjectStudio.showGrid', true)
   const [slatesOpen, setSlatesOpen] = useViewPlace<Record<string, boolean>>('mapObjectStudio.slates.v2', {
@@ -141,8 +145,9 @@ function Editor({
     openMenu(e, title, items)
   }
 
-  const handleOverwrite = async () => {
-    if (!savedId || saving) return
+  /** Saves over the saved object; false when it could not. */
+  const handleOverwrite = async (): Promise<boolean> => {
+    if (!savedId || saving) return false
     const nextName = object.name.trim() || savedEntry?.name || 'Map Object'
     setSaving(true)
     try {
@@ -152,17 +157,20 @@ function Editor({
       })
       set(() => structuredClone(saved), `Overwrite "${saved.name}"`)
       setSavedId(saved.id)
-      setLastSavedSnapshot(JSON.stringify(saved))
+      setSnapshot(JSON.stringify(saved))
       toast.success('Map Object Saved', `Updated "${saved.name}"`)
+      return true
     } catch (err) {
       failed('Could not save map object')(err)
+      return false
     } finally {
       setSaving(false)
     }
   }
 
-  const handleSaveAsNew = async (rawName: string) => {
-    if (saving) return
+  /** Saves it as a new object; null when it could not. */
+  const storeAsNew = async (rawName: string): Promise<StoredMapObject | null> => {
+    if (saving) return null
     const name = rawName.trim() || object.name.trim() || 'New Object'
     setSaving(true)
     try {
@@ -172,20 +180,37 @@ function Editor({
       if (draftId) clearMapObjectDraft(draftId)
       set(() => structuredClone(saved), `Save "${saved.name}"`)
       setSavedId(saved.id)
-      setLastSavedSnapshot(JSON.stringify(saved))
+      setSnapshot(JSON.stringify(saved))
       toast.success('Saved New Map Object', `"${saved.name}" saved to vault`)
-      select({ kind: 'map_object', id: saved.id })
+      return saved
     } catch (err) {
       failed('Could not save map object')(err)
+      return null
     } finally {
       setSaving(false)
     }
   }
 
-  const handleNewBlank = () => {
-    const fresh = stashMapObjectDraft({ ...blankStoredMapObject(), name: 'New Object' })
-    select({ kind: 'map_object', id: fresh.id })
+  const { hold, leave } = useUnsaved({
+    name: object.name || 'Map Object',
+    unsaved: edited,
+    partOf: savedId ? [{ kind: 'map_object', id: savedId }] : undefined,
+    save: async () => (savedId ? handleOverwrite() : (await storeAsNew(object.name)) !== null),
+    discard: () => setSnapshot(JSON.stringify(object))
+  })
+
+  const handleSaveAsNew = async (name: string) => {
+    const saved = await storeAsNew(name)
+    if (!saved) return
+    hold(false)
+    select({ kind: 'map_object', id: saved.id })
   }
+
+  const handleNewBlank = () =>
+    leave(() => {
+      const fresh = stashMapObjectDraft({ ...blankStoredMapObject(), name: 'New Object' })
+      select({ kind: 'map_object', id: fresh.id })
+    })
 
   const handleImport = () => {
     openPortableImport({
@@ -211,6 +236,7 @@ function Editor({
       try {
         await engine('mapObjects.delete', { id: savedId })
         toast.info('Deleted Map Object', `"${object.name}" removed`)
+        forgetUnsaved('map_object', savedId)
         select(null)
       } catch (err) {
         failed('Could not delete map object')(err)
@@ -282,7 +308,7 @@ function Editor({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       <StudioHeader
         className="border-line/50"
-        onBack={() => select(null)}
+        onBack={() => leave(() => select(null))}
         backLabel="Map Objects"
         lead={<Box className="h-4 w-4 text-accent" />}
         name={object.name}

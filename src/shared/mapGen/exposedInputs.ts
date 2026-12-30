@@ -10,7 +10,7 @@ import {
   type GraphProperty
 } from '../graphTypes'
 import { mapNodeRegistry } from '../extensions/mapGen/nodes'
-import type { MapGraph, MapGraphNode } from '../mapGraphs'
+import { isMapGraph, type MapGraph, type MapGraphNode } from '../mapGraphs'
 
 /** What moving a graph's ticked inputs did: the graph after, each input moved, and each it could not move (and why). */
 export interface ExposedInputsMove {
@@ -19,13 +19,11 @@ export interface ExposedInputsMove {
   left: string[]
 }
 
-const isGraph = (v: unknown): v is MapGraph => typeof v === 'object' && v !== null && Array.isArray((v as MapGraph).nodes) && Array.isArray((v as MapGraph).edges)
-
 /** The node ticks of inputs (not outputs) a graph still has, graphs carried in its nodes' settings included. */
 export function tickedInputs(graph: MapGraph): { node: MapGraphNode; port: string }[] {
   return graph.nodes.flatMap((node) => {
     const def = mapNodeRegistry.get(node.kind)
-    const inner = Object.values(node.params).filter(isGraph).flatMap(tickedInputs)
+    const inner = Object.values(node.params).filter(isMapGraph).flatMap(tickedInputs)
     if (!def) return inner
     const outputs = new Set(nodeOutputs(def, node.params, graph).map((o) => o.id))
     const inputs = new Set(nodeInputs(def, node.params).map((i) => i.id))
@@ -54,7 +52,7 @@ export function moveExposedInputs(graph: MapGraph): ExposedInputsMove {
   for (const node of graph.nodes) {
     const params = Object.fromEntries(
       Object.entries(node.params).map(([k, v]) => {
-        if (!isGraph(v)) return [k, v]
+        if (!isMapGraph(v)) return [k, v]
         const inner = moveExposedInputs(v)
         moved.push(...inner.moved.map((m) => `${graph.name} → ${m}`))
         left.push(...inner.left.map((m) => `${graph.name} → ${m}`))

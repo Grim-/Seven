@@ -1,4 +1,4 @@
-import { inlineKey, nodeInputs } from '@shared/graphTypes'
+import { inlineKey, nodeInputs, splitPort } from '@shared/graphTypes'
 import { mapGenBiomeRegistry, mapGenMaterialRegistry } from '@shared/extensions/mapGen/materials'
 import { mapNodeRegistry, type MapRefIssue } from '@shared/extensions/mapGen/nodes'
 import type { MapGraph } from '@shared/mapGraphs'
@@ -50,7 +50,10 @@ export function validateMapGraphReferences(graph: MapGraph, hasAsset?: (id: stri
     }
 
     if (def.validateRefs) {
-      issues.push(...def.validateRefs(node.id, node.params, hasAsset))
+      // A wire that names no input goes to the first.
+      const first = nodeInputs(def, node.params)[0]?.id ?? ''
+      const wired = (port: string) => graph.edges.some((e) => e.toNodeId === node.id && splitPort(e.toPort ?? first)[0] === port)
+      issues.push(...def.validateRefs(node.id, node.params, wired, hasAsset))
     }
   }
   return issues

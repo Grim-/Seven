@@ -5,8 +5,23 @@ import './registerGenerators'
 import './mapPartWriter'
 import './recipeLibrary'
 
-import.meta.glob('./materials/*.ts', { eager: true })
-import.meta.glob('./biomes/*.ts', { eager: true })
+import {
+  registerMapGenBiome,
+  registerMapGenMaterial,
+  type MapGenBiomeDef,
+  type MapGenMaterialDef
+} from '../extensions/mapGen/materials'
+
+const materialFiles = import.meta.glob<string>('./materials/*.json', { eager: true, query: '?raw', import: 'default' })
+for (const raw of Object.values(materialFiles)) {
+  registerMapGenMaterial(JSON.parse(raw) as MapGenMaterialDef)
+}
+
+const biomeFiles = import.meta.glob<string>('./biomes/*.json', { eager: true, query: '?raw', import: 'default' })
+for (const raw of Object.values(biomeFiles)) {
+  registerMapGenBiome(JSON.parse(raw) as MapGenBiomeDef)
+}
+
 import.meta.glob('./nodes/defs/*.ts', { eager: true })
 
 import { registerMapRecipe } from '../extensions/mapGen/recipes'

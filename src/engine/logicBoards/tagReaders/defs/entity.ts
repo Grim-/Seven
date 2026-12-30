@@ -1,4 +1,14 @@
+import { allEntityTags } from '@shared/game/components'
+import { BoardThings } from '../../things'
 import { logicTagReaderRegistry } from '../registry'
-import { sheetTags } from '../sheetTags'
 
-logicTagReaderRegistry.register({ id: 'entity', read: (id, { worldId }) => sheetTags(id, worldId) }, 'builtin')
+logicTagReaderRegistry.register(
+  {
+    id: 'entity',
+    read: (id, { worldId }) => {
+      const thing = new BoardThings(worldId).find(id)
+      return thing ? allEntityTags(thing) : []
+    }
+  },
+  'builtin'
+)

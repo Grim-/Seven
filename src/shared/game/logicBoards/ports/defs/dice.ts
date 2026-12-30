@@ -40,9 +40,10 @@ registerGraphConversion({
     result: to.type === 'poly' ? { type: 'int' } : to,
     step: 'rolls the dice expression'
   }),
-  convert: (value, _from, to) => {
+  rolls: true,
+  convert: (value, _from, to, ctx) => {
     const formula = value.kind === 'dice' ? value.formula : '1d6'
-    const { total } = rollDiceFormula(formula)
+    const { total } = rollDiceFormula(formula, ctx.random)
     return numberValue(to.type === 'int' ? 'int' : 'float', [total])
   }
 })

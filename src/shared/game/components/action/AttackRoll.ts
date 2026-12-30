@@ -20,6 +20,7 @@ export class AttackRoll extends ActionPiece {
   static readonly SENTENCE: string = 'Roll {dice} + {bonus} vs {who} {defenseStat}'
   static readonly GROUP: EffectGroup | null = LUCK
   static readonly ICON: string = 'Crosshair'
+  static readonly ONE_AT_A_TIME: boolean = true
   static readonly BRANCHES: EffectBranch[] = [
     { param: 'emit', label: 'Hit', tone: 'pass', always: true },
     { param: 'onFail', label: 'Miss', tone: 'fail', always: true }

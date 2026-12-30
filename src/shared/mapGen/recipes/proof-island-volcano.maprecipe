@@ -8,15 +8,30 @@ size = 96
 seed = island-volcano-7
 description = A large Temperate island runs the Volcano graph as a Subgraph, sets its Crater Radius property wider, and places its Map at half size in the middle, by that Map’s own land.
 
+[properties]
+biome = biome(value=temperate) name="Island Biome" section="World" exposed=true
+volcano_biome = biome(value=volcanic) name="Volcano Biome" section="Volcano" exposed=true
+crater_radius = float(value=0.16, span={ min: 0, max: 1, step: 0.01 }) name="Crater Radius" section="Volcano" hint="Its share of the volcano" exposed=true
+crater_tile = tile(value=lava) name="Crater Fill" section="Volcano" exposed=true
+volcano_size = float(value=0.5, span={ min: 0.1, max: 2, step: 0.05 }) name="Volcano Size" section="Volcano" hint="1 is its full size" exposed=true
+
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_volcanoBiome = value_biome property=volcano_biome at=340,620
+p_craterTile = value_tile property=crater_tile at=340,720
+p_size = value_float property=volcano_size at=640,700
 n_root = root(size=[96, 96]) at=60,180
-n_land = shaper_stamped(biome=temperate) at=340,180
-n_radius = value_float(value=0.16) at=340,520
+n_land = shaper_stamped at=340,180
+n_radius = value_float property=crater_radius at=340,520
 n_volcano = subgraph(graph=builtin:proof:volcano) at=640,420
-n_place = place_map(scale=0.5) at=940,180
+n_place = place_map at=940,180
 n_out = map_output(layerName="Island + Volcano") at=1240,180
 
 [wires]
+p_biome.value -> n_land.biome
+p_volcanoBiome.value -> n_volcano.biome
+p_craterTile.value -> n_volcano.fill
+p_size.value -> n_place.scale
 n_root.out -> n_land.in
 n_radius.value -> n_volcano.crater_radius
 n_land.terrain -> n_place.base

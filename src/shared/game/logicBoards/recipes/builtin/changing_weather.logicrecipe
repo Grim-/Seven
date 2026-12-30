@@ -1,0 +1,55 @@
+[meta]
+id = changing_weather
+name = "Changing Weather"
+tags = weather, random, atmosphere
+category = events
+dmCallable = true
+signals = weather_turns
+description = "Rolls new weather from three you choose, some likelier than others, for one map or the whole World."
+order = 12
+
+[properties]
+first = weather(value=clear) name="First Weather" section="Weathers" hint="The usual one" exposed=true
+first_weight = float(value=5, span={ min: 0, max: 20, step: 1 }) name="First: How Often" section="Weathers" hint="Against the other two; 0 is never" exposed=true
+second = weather(value=rain) name="Second Weather" section="Weathers" hint="One that comes now and then" exposed=true
+second_weight = float(value=3, span={ min: 0, max: 20, step: 1 }) name="Second: How Often" section="Weathers" hint="Against the other two; 0 is never" exposed=true
+third = weather(value=storm) name="Third Weather" section="Weathers" hint="The rare one" exposed=true
+third_weight = float(value=1, span={ min: 0, max: 20, step: 1 }) name="Third: How Often" section="Weathers" hint="Against the other two; 0 is never" exposed=true
+whole_world = bool(value=false) name="Whole World" section="Where" hint="Off: only the map it happens on" exposed=true
+strength = float(value=0.7, span={ min: 0, max: 2, step: 0.1 }) name="Strength" section="Where" hint="How strong its light is" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_first: logic_weather_ref "First Weather" property=first
+v_first_w: logic_float "First: How Often" property=first_weight
+v_second: logic_weather_ref "Second Weather" property=second
+v_second_w: logic_float "Second: How Often" property=second_weight
+v_third: logic_weather_ref "Third Weather" property=third
+v_third_w: logic_float "Third: How Often" property=third_weight
+v_world: logic_bool "Whole World" property=whole_world
+v_strength: logic_float "Strength" property=strength
+roll: logic_random_path "Which Weather?" $inputs="[\"c\"]"
+set_a: logic_set_map_weather "First Weather"
+set_b: logic_set_map_weather "Second Weather"
+set_c: logic_set_map_weather "Third Weather"
+
+[edges]
+root.exec -> roll.exec
+v_first_w.value -> roll.a
+v_second_w.value -> roll.b
+v_third_w.value -> roll.c
+roll.path:a -> set_a.exec
+roll.path:b -> set_b.exec
+roll.path:c -> set_c.exec
+root.activeMap -> set_a.targetMap
+v_first.value -> set_a.weather
+v_world.value -> set_a.wholeWorld
+v_strength.value -> set_a.intensity
+root.activeMap -> set_b.targetMap
+v_second.value -> set_b.weather
+v_world.value -> set_b.wholeWorld
+v_strength.value -> set_b.intensity
+root.activeMap -> set_c.targetMap
+v_third.value -> set_c.weather
+v_world.value -> set_c.wholeWorld
+v_strength.value -> set_c.intensity

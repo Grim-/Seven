@@ -1,0 +1,44 @@
+[meta]
+id = room_at_the_inn
+name = "Room at the Inn"
+tags = inn, rest, gold, buff
+category = people
+dmCallable = true
+description = "A bed for the party, for a price: whoever asks pays for everyone, they all rest, and breakfast leaves each of them with a Buff."
+order = 65
+
+[properties]
+name = string(value="The Sleeping Griffin") name="Inn" section="Room" hint="Shown while resting" exposed=true
+price = int(value=8, span={ min: 0, max: 1000, step: 1 }) name="Price" section="Room" hint="Gold for the whole party; 0 is free" exposed=true
+too_poor = string(value="No coin, no bed. The stable is out back.") name="Message When They Can't Pay" section="Room" hint="Shown to whoever is short of it" exposed=true
+heal = bool(value=true) name="Heal the Party" section="Room" hint="Gives the whole party its Health back at once" exposed=true
+meal = buff(value=well_fed) name="Breakfast" section="Breakfast" hint="The Buff each of them wakes up to" exposed=true
+meal_rounds = int(value=0, span={ min: 0, max: 100, step: 1 }) name="Breakfast Rounds" section="Breakfast" hint="0: as long as the Buff itself says" exposed=true
+
+[nodes]
+root: logic_root "On Asking"
+v_name: logic_string "Inn" property=name
+v_price: logic_int "Price" property=price
+v_poor: logic_string "Message When They Can't Pay" property=too_poor
+v_heal: logic_bool "Heal the Party" property=heal
+v_meal: logic_buff_ref "Breakfast" property=meal
+v_rounds: logic_int "Breakfast Rounds" property=meal_rounds
+pay: logic_pay "Pay for the Room"
+poor: piece:world.cue "Can't Pay"
+sleep: logic_rest "Sleep" in:mode=long
+party: logic_get_party "The Party"
+eat: logic_modify_buff "Breakfast"
+
+[edges]
+root.exec -> pay.exec
+root.triggerer -> pay.target
+v_price.value -> pay.gold
+pay.short -> poor.exec
+v_poor.value -> poor.message
+pay.paid -> sleep.exec
+v_name.value -> sleep.title
+v_heal.value -> sleep.fullRestore
+sleep.next -> eat.exec
+party.entities -> eat.target
+v_meal.value -> eat.buff
+v_rounds.value -> eat.rounds

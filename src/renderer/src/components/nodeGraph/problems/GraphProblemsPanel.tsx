@@ -24,7 +24,7 @@ export function GraphProblemsPanel<G extends PlacedGraphDoc>({
     )
   }
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
       {problems.map((p) => {
         const Icon = p.severity === 'error' ? CircleAlert : AlertTriangle
         return (

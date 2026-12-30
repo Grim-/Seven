@@ -8,9 +8,23 @@ size = 64
 seed = lava-path-7
 description = Carve Path runs Lava from near the top middle down to the bottom edge, whatever the land: Ends is 0 so only the map edge ends it (not the sea), and its Difficulty is built from two stepped gradients: a wall along the top and down both sides, so the only way out is down the middle. Its Depth lowers the height along the flow, and its Path, grown and minus itself, scorches the banks.
 
+[properties]
+biome = biome(value=temperate) name="Biome" section="World" exposed=true
+path_tile = tile(value=lava) name="Path" section="Path" exposed=true
+path_width = vec2(value=[0.5, 1], span={ min: 0.5, max: 8, step: 0.5 }) name="Path Width" section="Path" hint="Low and high, from the middle, in tiles" exposed=true
+path_wander = float(value=0.05, span={ min: 0, max: 1, step: 0.05 }) name="Path Bends" section="Path" exposed=true
+bank_tile = tile(value=cracked_earth) name="Banks" section="Banks" exposed=true
+bank_width = int(value=2, span={ min: 1, max: 12, step: 1 }) name="Bank Width" section="Banks" hint="In tiles" exposed=true
+
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_path = value_tile property=path_tile at=-260,280
+p_pathWidth = value_vec2 property=path_width at=-260,380
+p_wander = value_unit property=path_wander at=-260,480
+p_bank = value_tile property=bank_tile at=-260,580
+p_bankWidth = value_int property=bank_width at=-260,680
 n_root = root(size=[64, 64]) at=60,180
-n_land = shaper_stamped(biome=temperate) at=340,180
+n_land = shaper_stamped at=340,180
 n_elev = elevation_pass at=640,180
 n_from = gradient_radial(center=[0.5, 0.16], radius=0.05) at=640,520
 n_down = gradient_linear(angle=90) at=340,760
@@ -24,16 +38,22 @@ n_walls = math_max at=1240,880
 n_wallCost = value_float(value=50) at=1240,1120
 n_cost = math_multiply at=1540,880
 n_noEnds = value_float(value=0) at=940,1240
-n_carve = carve_path(fill=lava, count=[1, 1], uphill=0, costWeight=8, wander=0.05) at=1240,180
+n_carve = carve_path(count=[1, 1], uphill=0, costWeight=8) at=1240,180
 n_deep = value_float(value=6) at=940,640
 n_dig = math_multiply at=1240,520
 n_lower = math_subtract at=1540,400
-n_banks = shape_grow(radius=[2, 2]) at=1540,700
+n_banks = shape_grow at=1540,700
 n_bankOnly = math_subtract at=1840,700
-n_scorch = fill_map(fill=cracked_earth) at=2140,180
+n_scorch = fill_map at=2140,180
 n_out = map_output(layerName="Lava Path") at=2440,180
 
 [wires]
+p_biome.value -> n_land.biome
+p_path.value -> n_carve.fill
+p_pathWidth.value -> n_carve.channel
+p_wander.value -> n_carve.wander
+p_bank.value -> n_scorch.fill
+p_bankWidth.value -> n_banks.radius
 n_root.out -> n_land.in
 n_land.terrain -> n_elev.terrain
 n_down.out -> n_top.in

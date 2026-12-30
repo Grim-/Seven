@@ -1,4 +1,4 @@
-import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicBoardFinder, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
+import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, runPath, waitFor, type LogicBoardFinder, type LogicNodeIO, type LogicSteps } from '../../../../../extensions/logicBoards/nodes'
 import { inlineKey, propertyInputs, type GraphValue, type MapInputSpec } from '../../../../../graphTypes'
 import { strOf } from '../../read'
 
@@ -18,7 +18,7 @@ class CallLogicBoardNode extends LogicNodeDef {
     execIn(),
     dataIn('board', 'Logic Board', 'logicBoard')
   ]
-  readonly outputs = [execOut('done', 'Done')]
+  readonly outputs = [execOut('done', 'Done', 'Runs once the called board has finished')]
 
   constructor(private readonly find: LogicBoardFinder = () => null) {
     super()
@@ -38,7 +38,7 @@ class CallLogicBoardNode extends LogicNodeDef {
     return this.propertiesOf(params[inlineKey('board')] ?? params.board).map((p) => ({ ...p, id: givenPort(p.id) }))
   }
 
-  execute(io: LogicNodeIO): void {
+  *execute(io: LogicNodeIO): LogicSteps {
     const id = strOf(io.input('board')).trim()
     if (!id) {
       io.issue('Call Logic Board has no board selected')
@@ -49,9 +49,11 @@ class CallLogicBoardNode extends LogicNodeDef {
         const value = io.input(givenPort(p.id))
         if (value) given[p.id] = value
       }
-      io.note(io.env.services.callLogicBoard(id, given), 'pass')
+      const called = yield* waitFor(io.env.services.callLogicBoard(id, given))
+      if (!called.ok) io.issue(called.summary)
+      io.note(called.summary, called.ok ? 'pass' : 'fail')
     }
-    io.fire('done')
+    yield* runPath('done')
   }
 }
 

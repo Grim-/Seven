@@ -1,4 +1,4 @@
-import { STORY_NODE_BY_KIND } from '@shared/game/storyboards'
+import { isMissingNode, MISSING_NODE_TEXT, resolveStoryNodeMeta } from '@shared/game/storyboards'
 import { openArtMenu } from '../../play/stageVisuals'
 import { getNodeCard, type NodeCardBodyProps, type NodeCardFooterProps } from '../inspector/cardRegistry'
 import { isVisualDisplayNode, StoryNodeVisualPreview } from '../StoryNodeVisualPreview'
@@ -10,6 +10,9 @@ import.meta.glob('../inspector/editors/**/*.tsx', { eager: true })
 export function NodeCardBody(props: NodeCardBodyProps) {
   const { node: n, activeBoard, updateNodeById } = props
   const d = n.data
+
+  // Its settings may be of any shape, so none of them are read here.
+  if (isMissingNode(n.kind)) return <p className="line-clamp-3 text-[10.5px] leading-snug text-alert">{MISSING_NODE_TEXT}</p>
 
   if (isVisualDisplayNode(n.kind)) {
     return (
@@ -33,7 +36,7 @@ export function NodeCardBody(props: NodeCardBodyProps) {
 
   return (
     <p className="line-clamp-3 text-[10.5px] leading-snug text-dim">
-      {d.text || d.caption || d.openingLine || d.directorNote || d.boardMessage || d.placeKey || STORY_NODE_BY_KIND[n.kind].description}
+      {d.text || d.caption || d.openingLine || d.directorNote || d.boardMessage || d.placeKey || resolveStoryNodeMeta(n.kind)?.description}
     </p>
   )
 }

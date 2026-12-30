@@ -136,9 +136,11 @@ export function valuePart(value: GraphValue, part: string): GraphValue | null {
   if (value.kind === 'map') return mapPart(value.map, part)
   if (value.kind === 'entity') {
     if (part === 'id') return { kind: 'string', value: value.id }
-    if (part === 'position') return numberValue('vec2', [value.position?.[0] ?? 0, value.position?.[1] ?? 0])
-    if (part === 'hp') return numberValue('float', [value.hp ?? 0])
-    if (part === 'maxHp') return numberValue('float', [value.maxHp ?? 0])
+    // What it doesn't have is left out, not given as 0.
+    if (part === 'map') return value.map ? { kind: 'ref', refType: 'mapRef', id: value.map } : null
+    if (part === 'position') return value.position ? numberValue('vec2', [...value.position]) : null
+    if (part === 'hp') return value.hp === undefined ? null : numberValue('float', [value.hp])
+    if (part === 'maxHp') return value.maxHp === undefined ? null : numberValue('float', [value.maxHp])
     return null
   }
   return null

@@ -5,6 +5,6 @@ registerSurface({
   label: 'Agent messages',
   group: 'Chat',
   colours: ['panel', 'surface', 'ink', 'dim', 'line', 'accent'],
-  textRoles: ['label'],
+  textRoles: ['label', 'body'],
   contrastPair: ['panel', 'ink']
 })

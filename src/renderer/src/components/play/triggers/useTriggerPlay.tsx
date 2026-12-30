@@ -23,7 +23,8 @@ import {
   type WorldMapUse
 } from '@shared/maps'
 import { changeMapSpace, changeThingsHolding } from '@shared/mapLayers/completeMap'
-import { formHas, type Point } from '@shared/shapes'
+import { thingIdOf } from '@shared/effects'
+import { boundsCenter, formHas, shapeBounds, type Point } from '@shared/shapes'
 import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
 import { isLogicBoard } from '@shared/game/storyboards'
 import { writeMapRef } from '@shared/mapGen/mapRef'
@@ -49,11 +50,6 @@ interface Options {
   catalog: Catalog | null
   tokens: MapToken[]
 }
-
-const centre = (b: { x: number; y: number; w: number; h: number }): Point => ({
-  x: Math.round(b.x + b.w / 2),
-  y: Math.round(b.y + b.h / 2)
-})
 
 export function useTriggerPlay(options: Options) {
   const latest = useLatest(options)
@@ -95,7 +91,14 @@ export function useTriggerPlay(options: Options) {
     }
 
     // Fire any outgoing map wires attached to this TriggerZone
-    const caster = { placed: { map: map.id, id: trigger.id } }
+    const caster = { placed: { map: map.id, id: trigger.object ?? trigger.id } }
+    const middle = boundsCenter(shapeBounds(trigger.shape))
+    const firedBy = {
+      triggererId: sheet,
+      sourceId: thingIdOf(caster),
+      position: [middle.x, middle.y] as [number, number],
+      activeMapRef: writeMapRef({ kind: 'world', world, map: map.id })
+    }
     const outcome = await engine('effects.run', {
       world,
       user: caster,
@@ -122,16 +125,12 @@ export function useTriggerPlay(options: Options) {
           (await engine('storyboards.get', { world, id: target.boardId })) ??
           (await engine('storyboards.get', { world: '', id: target.boardId }))
         if (boardDoc && (isLogicBoard(boardDoc) || isTypedLogicGraph(boardDoc))) {
-          const shapeCenter = 'x' in trigger.shape && 'w' in trigger.shape ? centre(trigger.shape) : { x: 0, y: 0 }
           await engine('logicBoards.runLive', {
+            ...firedBy,
             worldId: world,
             boardId: boardDoc.id,
             ...(target.inlineBoard ? { board: target.inlineBoard } : {}),
-            ...(target.propertyOverrides ? { propertyOverrides: target.propertyOverrides } : {}),
-            triggererId: sheet,
-            sourceId: trigger.id,
-            position: [shapeCenter.x, shapeCenter.y],
-            activeMapRef: writeMapRef({ kind: 'world', world, map: map.id })
+            ...(target.propertyOverrides ? { propertyOverrides: target.propertyOverrides } : {})
           }).catch(failed(`Could not run Logic Board "${boardDoc.title}"`))
           continue
         }
@@ -153,16 +152,7 @@ export function useTriggerPlay(options: Options) {
         const listeners = worldBoards.filter((b) => b.trigger.signals?.includes(target.signal))
         for (const listener of listeners) {
           if (isLogicBoard(listener) || isTypedLogicGraph(listener)) {
-            const shapeCenter = 'x' in trigger.shape && 'w' in trigger.shape ? centre(trigger.shape) : { x: 0, y: 0 }
-            await engine('logicBoards.runLive', {
-              worldId: world,
-              boardId: listener.id,
-              triggererId: sheet,
-              sourceId: trigger.id,
-              position: [shapeCenter.x, shapeCenter.y],
-              activeMapRef: writeMapRef({ kind: 'world', world, map: map.id }),
-              signal: target.signal
-            }).catch(failed(`Could not run signal listener "${listener.title}"`))
+            await engine('logicBoards.runLive', { ...firedBy, worldId: world, boardId: listener.id, signal: target.signal, linkPath: [...nextPath, sigKey] }).catch(failed(`Could not run signal listener "${listener.title}"`))
             continue
           }
           await runPlayStoryboard({

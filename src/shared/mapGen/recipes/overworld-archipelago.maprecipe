@@ -8,17 +8,70 @@ size = 64
 seed = archipelago-7
 description = Splits the world into separate island parcels using space partitioning (BSP). Produces isolated islands with guaranteed open sea buffers between them, with support for a large primary island and secondary atolls.
 
+[properties]
+biome = biome(value=temperate) name="Biome" section="World" exposed=true
+river_tile = tile(value=fresh_water) name="Rivers" section="World" hint="What rivers run with" exposed=true
+islands = vec2(value=[6, 9], span={ min: 1, max: 64, step: 1 }) name="Islands" section="Land" hint="Fewest and most" exposed=true
+main_island = bool(value=true) name="One Main Island" section="Land" exposed=true
+main_share = float(value=0.45, span={ min: 0.2, max: 0.9, step: 0.05 }) name="Main Island Size" section="Land" hint="Its share of the map's longer side" exposed=true
+sea_gap = int(value=1, span={ min: 1, max: 24, step: 1 }) name="Sea Between" section="Land" hint="Least sea around each island, in tiles" exposed=true
+bays = float(value=0.15, span={ min: 0, max: 1, step: 0.05 }) name="Bays" section="Land" hint="How often the sea is cut into the land" exposed=true
+coast_rough = vec2(value=[0.25, 0.5], span={ min: 0, max: 1, step: 0.05 }) name="Rough Coast" section="Coast" hint="Low and high: 0 is smooth" exposed=true
+coast_width = vec2(value=[2, 5], span={ min: 1, max: 10, step: 1 }) name="Beach Width" section="Coast" hint="Low and high, in tiles" exposed=true
+peak_height = vec2(value=[18, 28], span={ min: 6, max: 32, step: 1 }) name="Peak Height" section="Hills" hint="Low and high: under 12 has no rocky ground" exposed=true
+hill_scale = vec2(value=[0.04, 0.08], span={ min: 0.01, max: 0.25, step: 0.005 }) name="Hill Spacing" section="Hills" hint="Low and high: smaller is broader hills" exposed=true
+river_count = vec2(value=[1, 4], span={ min: 0, max: 16, step: 1 }) name="River Count" section="Rivers" hint="Fewest and most" exposed=true
+river_width = vec2(value=[0.5, 1], span={ min: 0.5, max: 8, step: 0.5 }) name="River Width" section="Rivers" hint="Low and high, from the middle, in tiles" exposed=true
+river_wander = float(value=0.35, span={ min: 0, max: 1, step: 0.05 }) name="River Bends" section="Rivers" exposed=true
+warmth = float(value=0, span={ min: -1, max: 1, step: 0.05 }) name="Warmer or Colder" section="Climate" exposed=true
+wetness = float(value=0, span={ min: -1, max: 1, step: 0.05 }) name="Wetter or Drier" section="Climate" exposed=true
+cold_side = int(value=0, span={ min: 0, max: 355, step: 5 }) name="Cold Side" section="Climate" hint="In degrees: 0 top, 90 right, 180 bottom, 270 left" exposed=true
+
 [nodes]
+n_biome = value_biome property=biome at=-260,180
+p_river = value_tile property=river_tile at=-260,280
+p_islands = value_vec2 property=islands at=-260,380
+p_main = value_bool property=main_island at=-260,480
+p_mainShare = value_float property=main_share at=-260,580
+p_seaGap = value_int property=sea_gap at=-260,680
+p_bays = value_unit property=bays at=-260,780
+p_coastRough = value_vec2 property=coast_rough at=-260,880
+p_coastWidth = value_vec2 property=coast_width at=-260,980
+p_peak = value_vec2 property=peak_height at=-260,1080
+p_hillScale = value_vec2 property=hill_scale at=-260,1180
+p_riverCount = value_vec2 property=river_count at=-260,1280
+p_riverWidth = value_vec2 property=river_width at=-260,1380
+p_riverWander = value_unit property=river_wander at=-260,1480
+p_warmth = value_float property=warmth at=-260,1580
+p_wetness = value_float property=wetness at=-260,1680
+p_coldSide = value_int property=cold_side at=-260,1780
 n_root = root(size=[64, 64]) at=60,180
-n_shaper = shaper_archipelago(biome=temperate) at=340,180
+n_shaper = shaper_archipelago at=340,180
 n_coast = coast_pass at=630,180
 n_elev = elevation_pass at=920,180
-n_rivers = carve_path(fill=fresh_water) at=1210,180
+n_rivers = carve_path at=1210,180
 n_climate = climate at=1500,180
-n_out = map_output(layerName="Archipelago Island Chain") at=1790,240
+n_out = map_output(layerName="Archipelago Island Chain", goBetween=true) at=1790,240
 
 [wires]
+p_islands.value -> n_shaper.minislands
+p_main.value -> n_shaper.mainisland
+p_mainShare.value -> n_shaper.mainshare
+p_seaGap.value -> n_shaper.islandmargin
+p_bays.value -> n_shaper.carvechance
+p_coastRough.value -> n_coast.roughness
+p_coastWidth.value -> n_coast.bandWidth
+p_peak.value -> n_elev.peakHeight
+p_hillScale.value -> n_elev.scale
+p_river.value -> n_rivers.fill
+p_riverCount.value -> n_rivers.count
+p_riverWidth.value -> n_rivers.channel
+p_riverWander.value -> n_rivers.wander
+p_warmth.value -> n_climate.tempoffset
+p_wetness.value -> n_climate.moistoffset
+p_coldSide.value -> n_climate.tempdir
 n_root.out -> n_shaper.in
+n_biome.value -> n_shaper.biome
 n_shaper.terrain -> n_coast.terrain
 n_coast.terrain -> n_elev.terrain
 n_elev.terrain -> n_rivers.in

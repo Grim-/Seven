@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from 'react'
 import { LogOut, MousePointerClick, Zap } from 'lucide-react'
-import { shapeBounds, type Bounds, type Point } from '@shared/shapes'
+import { shapeBounds, type Bounds, type Point, type Size } from '@shared/shapes'
 import { describeTriggerSummary, type TriggerDef } from '@shared/game/triggers'
 import { OutlinePath } from '../shapes/OutlinePath'
 import { boxPlace, boxSvg } from '../space/boxFrame'
@@ -13,6 +13,7 @@ interface Props {
   triggers: TriggerDef[]
   objectCenters?: Map<string, Point>
   selected?: string | null
+  snapTile?: Size
   onPick?: (trigger: TriggerDef) => void
   onMove?: (id: string, delta: Point) => void
   /** A box trigger moved or reshaped by its handles. */
@@ -28,6 +29,7 @@ function TriggerZone({
   area,
   selected,
   routed,
+  snapTile,
   onHover,
   onPick,
   onMove,
@@ -39,6 +41,7 @@ function TriggerZone({
   area: Bounds
   selected: boolean
   routed: boolean
+  snapTile?: Size
   onHover: (id: string | null) => void
   onPick?: (trigger: TriggerDef) => void
   onMove?: (id: string, delta: Point) => void
@@ -65,6 +68,7 @@ function TriggerZone({
       movable={canDrag}
       handles={canResize ? undefined : []}
       options={{ min: 16 }}
+      gridStep={snapTile}
       onSelect={() => onPick?.(t)}
       onCommit={(b, grip) => {
         onPick?.(t)
@@ -78,7 +82,6 @@ function TriggerZone({
       onMouseLeave={() => onHover(null)}
       role="button"
       tabIndex={-1}
-      data-keep={canDrag || undefined}
       title={`${t.name} · ${describeTriggerSummary(t)}${canDrag ? ' · Drag to move' : ''}`}
       style={{ animationDelay: `${0.1 + index * 0.05}s` }}
       className={cn(
@@ -127,6 +130,7 @@ export function TriggerOverlay({
   triggers,
   objectCenters,
   selected,
+  snapTile,
   onPick,
   onMove,
   onReshape,
@@ -185,6 +189,7 @@ export function TriggerOverlay({
           index={index}
           selected={selected === t.id}
           routed={routed}
+          snapTile={snapTile}
           onHover={setHoveredId}
           onPick={onPick}
           area={area}

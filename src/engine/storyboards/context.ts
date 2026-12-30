@@ -1,7 +1,7 @@
 import { GameEntity, type ComponentDef, type EntityRecord } from '@shared/game/core'
 import type { WorldMutation } from '@shared/game/mutations'
 import type { GameSave } from '@shared/game/save'
-import { buildActorStoryVars, resolveDynamicActorTargets, type Storyboard, type StoryboardRunResult, type StoryNode } from '@shared/game/storyboards'
+import { buildActorStoryVars, foreignTexts, resolveDynamicActorTargets, type Storyboard, type StoryboardRunResult, type StoryNode } from '@shared/game/storyboards'
 import type { RunValue, StoryboardRunState } from '@shared/game/storyboards/run'
 import { referencesIn } from '@shared/text'
 import { gameCatalog } from '../../modules/game/characters'
@@ -202,6 +202,11 @@ export class RunContext {
 
   /** Every `@` entity a node names, so the result packet can link them for the agent. */
   harvestNode(node: StoryNode): void {
+    const foreign = foreignTexts(node)
+    if (foreign) {
+      for (const text of foreign) this.harvestText(text)
+      return
+    }
     const d = node.data
     const typed = (kind: string, id?: string) => {
       const clean = id?.trim()

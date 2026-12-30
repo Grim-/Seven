@@ -5,6 +5,7 @@ import { arrivalSpot } from './arrivals'
 import { mapSpawnSpot } from '@shared/mapLayers/completeMap'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
+import { OnLeaveWorld } from '@shared/game/signals/movement/OnLeaveWorld'
 import type { GameSave, SaveCreateOptions, SaveLoadoutOverride } from '@shared/game/save'
 import { GameEntity, createComponent } from '@shared/game/core'
 import { Abilities, Ability, Buffs, Progression, Body, Inventory, ensureCharacterDefaults } from '@shared/game/components'
@@ -22,11 +23,13 @@ import { WorldError, worlds } from './store'
 import { storyboards } from './storyboards'
 import { wakeMapSpawners } from './spawners'
 import { assertOutOfCombat } from './battleGate'
+import { letGo, sayLeaving } from './leaving'
+import { left } from './leaving/bus'
 
-function without(save: GameSave, sheet: string): GameSave {
-  const { [sheet]: _gone, ...characters } = save.characters
-  return { ...save, characters, stand: offMaps(save.stand, sheet) }
-}
+left.on(OnLeaveWorld.id, (news) => {
+  const { [news.payload.who]: _gone, ...characters } = news.save.characters
+  news.save = { ...news.save, characters, ...(news.save.party ? { party: news.save.party.filter((p) => p !== news.payload.who) } : {}) }
+})
 
 export function takeOut(sheet: string): GameSave | null {
   const npc = splitNpcRef(sheet)
@@ -47,7 +50,7 @@ export function takeOut(sheet: string): GameSave | null {
   // The sheet may have been deleted while it was still listed in a save; the save still has to let go of it.
   const sheetId = findSheet(sheet)
   if (!sheetId) {
-    for (const save of saves.all().filter((v) => sheet in v.characters)) saves.write(without(save, sheet))
+    for (const save of saves.all().filter((v) => sheet in v.characters)) letGo(save.id, sheet)
     return null
   }
   const s = getSheet(sheetId)
@@ -56,8 +59,11 @@ export function takeOut(sheet: string): GameSave | null {
     if (s.save) setSheetSave(s.id, '')
     return null
   }
-  const held = save.characters[s.id]
-  const next = saves.write(without(save, s.id))
+  sayLeaving(save.id, s.id)
+  // What they answered with may have changed them, or already taken them out.
+  if (!followsSave(s.id, save.id)) return saves.read(save.id)
+  const held = saves.get(save.id).characters[s.id]
+  const next = letGo(save.id, s.id)
   setSheetSave(s.id, '', { game: held?.game ?? null, gameRules: worlds.exists(save.world) ? worlds.meta(save.world).rules : '' })
   return next
 }
@@ -90,16 +96,17 @@ export function bring(id: string, sheet: string, where = ''): GameSave {
   return next
 }
 
+/** Whether this is a character, by its own id, whose page reads and writes its state in this save. */
+const followsSave = (sheet: string, save: string): boolean => !splitNpcRef(sheet) && findSheet(sheet) === sheet && getSheet(sheet).save === save
+
 export function removeSave(id: string): boolean {
   const save = saves.read(id)
   if (!save) return false
   snapshotAlmanacsForSave(id)
   for (const sheet of Object.keys(save.characters)) {
-    try {
-      takeOut(sheet)
-    } catch (err) {
-      noteFailure(err, 'worlds', 'Could not take a character out of a save being removed')
-    }
+    // Only someone whose page follows this save takes their state home. Anyone else listed here is in another save, or gone: they stay as they are there.
+    if (followsSave(sheet, id)) takeOut(sheet)
+    else letGo(id, sheet)
   }
   return saves.remove(id)
 }
@@ -226,7 +233,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
   const startingMap =
     options?.startingMap !== undefined
       ? options.startingMap
-      : (launch?.startingMap ?? (startingPlace ? uses.find((u) => Boolean(u.entrances?.[startingPlace]))?.map : null) ?? Object.keys(stood)[0] ?? uses[0]?.map ?? null)
+      : (launch?.startingMap ?? (startingPlace ? uses.find((u) => Boolean(u.entrances?.[startingPlace]))?.map : null) ?? Object.keys(stood)[0] ?? worlds.mainMap(world))
 
   const standingSheets = new Set<string>()
   for (const standMap of Object.values(stood)) {
@@ -509,8 +516,7 @@ export function addPartyMember(saveId: string, sheet: string, place?: string | n
     const targetMap =
       map ||
       (place ? uses.find((u) => Boolean(u.entrances?.[place]))?.map : null) ||
-      uses[0]?.map ||
-      null
+      worlds.mainMap(save.world)
     if (targetMap) {
       standAt(actorId, saveId, targetMap, place ?? '')
     }

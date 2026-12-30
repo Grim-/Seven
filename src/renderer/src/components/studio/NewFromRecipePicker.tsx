@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { create } from 'zustand'
-import { Modal, Segmented } from '../ui'
+import { ListRow, Modal, PickerFrame } from '../ui'
 import { StudioRecipeGallery } from './StudioRecipeGallery'
 import type { StudioNewSource } from './studioTypes'
 
@@ -18,24 +18,26 @@ export function openStudioNew(sources: StudioNewSource[], index = 0): void {
 
 const closePicker = () => usePicker.setState({ sources: null })
 
-function SourceGallery({ source, onDone }: { source: StudioNewSource; onDone: () => void }) {
-  return <StudioRecipeGallery entries={source.useEntries()} onDone={onDone} autoFocus />
+function SourceGallery({ source }: { source: StudioNewSource }) {
+  return <StudioRecipeGallery entries={source.useEntries()} onDone={closePicker} />
 }
 
+/** The picker frame (frosted, one search bar) with each source as a place on its rail when there is more than one. */
 function PickerBody({ sources, initial }: { sources: StudioNewSource[]; initial: number }) {
   const [index, setIndex] = useState(initial)
   const source = sources[index] ?? sources[0]
+  const rail =
+    sources.length > 1 ? (
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
+        {sources.map((s, i) => (
+          <ListRow key={s.id} active={s.id === source.id} onClick={() => setIndex(i)} icon={s.icon} title={s.label} />
+        ))}
+      </div>
+    ) : undefined
   return (
-    <div className="flex flex-col gap-3">
-      {sources.length > 1 && (
-        <Segmented
-          value={source.id}
-          onChange={(id) => setIndex(Math.max(0, sources.findIndex((s) => s.id === id)))}
-          options={sources.map((s) => ({ value: s.id, label: s.label }))}
-        />
-      )}
-      <SourceGallery key={source.id} source={source} onDone={closePicker} />
-    </div>
+    <PickerFrame key={source.id} label={`New: ${source.label}`} placeholder="Search recipes, or #tag" rail={rail} onClose={closePicker}>
+      <SourceGallery source={source} />
+    </PickerFrame>
   )
 }
 
@@ -44,7 +46,7 @@ export function StudioNewHost() {
   const sources = usePicker((s) => s.sources)
   const index = usePicker((s) => s.index)
   return (
-    <Modal open={Boolean(sources)} title="New" wide onClose={closePicker} bodyClassName="max-h-[75vh] overflow-y-auto p-4 tablet:max-h-none phone:max-h-none">
+    <Modal open={Boolean(sources)} glass wide title="New" onClose={closePicker}>
       {sources && <PickerBody key={sources.map((s) => s.id).join('|')} sources={sources} initial={index} />}
     </Modal>
   )

@@ -15,6 +15,7 @@ import { isSpawnedNpcStanding, resolveSpawnerTemplate, stampIntoSaveState, type 
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
 import { worlds } from './store'
+import { spawnPlaced } from './placedSpawn'
 import { resetDue, spawnDue } from './spawnRules'
 import './spawnRules/index'
 
@@ -132,7 +133,7 @@ export function wakeMapSpawners(world: string, mapId: string, entering: boolean)
   const map = use?.instance
   const save = saveInPlay(world, true)
   if (!map || !save) return save
-  const next = wakeSpawners(save, map, entering, use)
+  const next = spawnPlaced(wakeSpawners(save, map, entering, use))
   if (next === save) return save
   const written = saves.write(next)
   npcs.emit('changed', world)

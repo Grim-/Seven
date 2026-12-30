@@ -8,18 +8,36 @@ size = 64
 seed = dungeon-rooms-7
 description = Each room of a dungeon is given Ice Cave or Lava Cave at random. A top-to-bottom gradient times noise, plus a base warmth, is written as temperature, so the south runs hot: lava pools in Lava Cave rooms there, snow in the warmer Ice Cave rooms.
 
+[properties]
+biome = biome(value=stone_dungeon) name="Corridors" section="Biomes" hint="The Biome of everything that is not a room" exposed=true
+rooms_a = biome(value=ice_cave) name="Rooms" section="Biomes" exposed=true
+rooms_b = biome(value=lava_cave) name="Other Rooms" section="Biomes" exposed=true
+special = float(value=1, span={ min: 0, max: 1, step: 0.05 }) name="Chance" section="Biomes" hint="The share of rooms given one of the two" exposed=true
+warmth = float(value=0.45, span={ min: 0, max: 1, step: 0.01 }) name="Warmth" section="Heat" exposed=true
+hot_side = int(value=90, span={ min: 0, max: 360, step: 5 }) name="Hot Side" section="Heat" hint="In degrees: 0 right, 90 bottom, 180 left, 270 top" exposed=true
+
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_roomsA = value_biome property=rooms_a at=-260,280
+p_roomsB = value_biome property=rooms_b at=-260,380
+p_special = value_unit property=special at=-260,480
+p_hotSide = value_int property=hot_side at=-260,580
 n_root = root(size=[64, 64]) at=60,180
-n_dungeon = dungeon_standard(biome=stone_dungeon) at=340,180
-n_rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) inputs=[b] at=640,420
-n_grad = gradient_linear(angle=90) at=640,700
+n_dungeon = dungeon_standard at=340,180
+n_rooms = randomize_biome inputs=[b] at=640,420
+n_grad = gradient_linear at=640,700
 n_noise = noise_mask at=640,940
 n_heat = math_multiply at=940,760
-n_warmth = value_float(value=0.45) at=940,1000
+n_warmth = value_float property=warmth at=940,1000
 n_warm = math_add at=1240,760
 n_out = map_output(layerName="Dungeon Rooms") at=1240,180
 
 [wires]
+p_biome.value -> n_dungeon.biome
+p_roomsA.value -> n_rooms.a
+p_roomsB.value -> n_rooms.b
+p_special.value -> n_rooms.chance
+p_hotSide.value -> n_grad.angle
 n_root.out -> n_dungeon.in
 n_dungeon.dungeon.rooms -> n_rooms.shapes
 n_dungeon.dungeon -> n_out.map

@@ -65,14 +65,16 @@ export const FONT_NAMES: Named<FontRole>[] = [
   { id: 'data', label: 'Numbers' }
 ]
 
-export const TYPE_ROLES = ['eyebrow', 'label', 'title', 'heading'] as const
+export const TYPE_ROLES = ['eyebrow', 'label', 'title', 'heading', 'body', 'input'] as const
 export type TypeRole = (typeof TYPE_ROLES)[number]
 
 export const TYPE_NAMES: Named<TypeRole>[] = [
   { id: 'eyebrow', label: 'Eyebrow' },
   { id: 'label', label: 'Field label' },
   { id: 'title', label: 'Panel title' },
-  { id: 'heading', label: 'View heading' }
+  { id: 'heading', label: 'View heading' },
+  { id: 'body', label: 'Reading & messages' },
+  { id: 'input', label: 'Chat & field input' }
 ]
 
 export const TYPE_FONTS = ['inherit', ...FONT_ROLES] as const

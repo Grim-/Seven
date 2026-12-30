@@ -1,0 +1,45 @@
+[meta]
+id = builtin:block:biome-side
+name = Biome on One Side
+tags = block, change, biome
+category = Building Blocks
+order = 233
+size = 96
+seed = block-biome-side
+description = Gives the land on one side of the map you give it a Biome: a frozen north, a desert to the east. The coastline and the other side stay as they are.
+
+[properties]
+biome = biome(value=tundra) name="Biome" section="Side" exposed=true
+side = int(value=270, span={ min: 0, max: 345, step: 15 }) name="Side" section="Side" hint="In degrees: 0 right, 90 bottom, 180 left, 270 top" exposed=true
+reach = float(value=0.5, span={ min: 0, max: 1, step: 0.05 }) name="How Far" section="Side" hint="The share of the map it takes" exposed=true
+border = float(value=5, span={ min: 0, max: 24, step: 0.5 }) name="Rough Border" section="Side" hint="How far the border strays, in tiles" exposed=true
+
+[nodes]
+p_biome = value_biome property=biome at=-260,180
+p_side = value_int property=side at=-260,280
+p_reach = value_unit property=reach at=-260,380
+p_border = value_float property=border at=-260,480
+n_map = map_in at=60,180
+n_ground = select_tile(match=walkable) at=60,420
+n_ahead = gradient_linear at=60,700
+n_rough = domain_warp at=340,700
+n_from = math_invert at=340,960
+n_in = math_step at=620,700
+n_where = math_multiply at=620,420
+n_fill = fill_map at=620,180
+n_out = map_output(layerName="Biome Side", goBetween=true) at=900,180
+
+[wires]
+n_map.out.tiles -> n_ground.tiles
+p_side.value -> n_ahead.angle
+n_ahead.out -> n_rough.in
+p_border.value -> n_rough.strength
+p_reach.value -> n_from.in
+n_rough.out -> n_in.in
+n_from.out -> n_in.edge
+n_ground.mask -> n_where.a
+n_in.out -> n_where.b
+n_map.out -> n_fill.in
+n_where.out -> n_fill.mask
+p_biome.value -> n_fill.fill
+n_fill.out -> n_out.map

@@ -8,7 +8,7 @@ class GetActiveMapNode extends LogicNodeDef {
   readonly subgroupId = 'maps'
   readonly icon = 'Map'
   readonly tone = 'ok' as const
-  readonly description = 'Outputs a MapRef to the currently active live map.'
+  readonly description = 'The map this board runs on: the one it was triggered on, else the World’s main map. For the player’s map, use the Map output of Get Player.'
   readonly order = 320
   readonly outputs = [dataOut('map', 'Active Map', 'mapRef')]
 

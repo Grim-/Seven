@@ -17,6 +17,12 @@ export type WorldMutation =
   | { kind: 'revoke_faction_authority'; factionId: string; actorSheet?: string }
   | {
       kind: 'set_atmosphere'
+      /** The map whose own weather this is; left out, the World's. */
+      mapId?: string
+      /** One map layer of that map, for a map inside a map. */
+      mapLayer?: string
+      /** Takes the map's own weather away instead, so it has the World's again. */
+      followWorld?: boolean
       weather: string
       moodPreset?: ZoneMoodPreset
       moodStrength?: number
@@ -157,8 +163,10 @@ export function cleanWorldMutation(raw: unknown): WorldMutation | null {
       v.effectsMode === 'replace' || v.effectsMode === 'merge' || v.effectsMode === 'clear'
         ? v.effectsMode
         : undefined
+    const mapId = str(v.mapId)
     return {
       kind,
+      ...(mapId ? { mapId, ...(str(v.mapLayer) ? { mapLayer: str(v.mapLayer) } : {}), ...(v.followWorld === true ? { followWorld: true } : {}) } : {}),
       weather,
       ...(str(v.moodPreset) ? { moodPreset: str(v.moodPreset) as ZoneMoodPreset } : {}),
       ...(typeof v.moodStrength === 'number' && Number.isFinite(v.moodStrength) ? { moodStrength: v.moodStrength } : {}),
@@ -208,7 +216,10 @@ export function describeMutation(m: WorldMutation): string {
   if (m.kind === 'shift_faction') return `Faction ${m.factionId}${m.stance ? ` → ${m.stance}` : ''}${m.powerDelta ? ` (${m.powerDelta > 0 ? '+' : ''}${m.powerDelta})` : ''}`
   if (m.kind === 'grant_faction_authority') return `Grant ${m.title} (${m.rank}) in ${m.factionId}`
   if (m.kind === 'revoke_faction_authority') return `Revoke authority in ${m.factionId}`
-  if (m.kind === 'set_atmosphere') return `Atmosphere: ${m.weather}${m.moodPreset ? ` (${m.moodPreset})` : ''}`
+  if (m.kind === 'set_atmosphere') {
+    const where = m.mapId ? ` on ${m.mapId}${m.mapLayer ? ` › ${m.mapLayer}` : ''}` : ''
+    return `Atmosphere${where}: ${m.followWorld ? "the World's" : `${m.weather}${m.moodPreset ? ` (${m.moodPreset})` : ''}`}`
+  }
   if (m.kind === 'grant_item') return m.itemId ? `Grant ${m.quantity ?? 1}× ${m.itemId}` : `Grant ${m.gold ?? 0} GP`
   if (m.kind === 'award_xp') return `Award ${m.amount} XP`
   return `Activate event ${m.eventId}`

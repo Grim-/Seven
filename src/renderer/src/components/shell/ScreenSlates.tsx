@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronsUpDown, EyeOff, LayoutGrid, Rows3 } from 'lucide-react'
+import { ChevronsUpDown, EyeOff, LayoutGrid, Rows3, Settings2 } from 'lucide-react'
 import { SlateContainer, type SlateResizeEdge } from '../entries/EntrySlate'
 import { ErrorBoundary, openMenu, type MenuItem } from '../ui'
 import { frontOf, stackOf, useScreenSlates, type ScreenSlate } from '../../store/screenSlates'
-import { useDashboards } from '../../store/dashboards'
 import { slateBodyUi } from './slates'
-import { onScreen, resizeFrame } from '../../lib/slateFrame'
+import { useSlateWidget } from './slates/slateWidget'
+import { useSlatePeek } from '../../store/slatePeek'
+import { onScreen, resizeFrame, workspaceRect } from '../../lib/slateFrame'
 import { computeSnapRect, detectSnapZone, SNAP_ZONES_MENU, type SlateSnapZone } from '../../lib/slateSnap'
 
 /** Where each open slate is on screen, so one dropped on another can join its stack. */
@@ -19,11 +20,6 @@ function stackTargetAt(id: string, x: number, y: number): string | null {
     if (at && x >= at.left && x <= at.right && y >= at.top && y <= at.bottom) return other
   }
   return null
-}
-
-/** The workspace the slates snap inside: everything between the title bar and the taskbar. */
-function surface(): DOMRect {
-  return document.getElementById('seven-main-workspace')?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight)
 }
 
 /** What a drag in progress is about to do, so the zone it would snap to and the stack it would join can show. */
@@ -48,14 +44,10 @@ function SlateWindow({
   const close = useScreenSlates((s) => s.close)
   const slates = useScreenSlates((s) => s.slates)
   const members = useMemo(() => stackOf(slates, slate), [slates, slate])
-  const dashboards = useDashboards((s) => s.list)
-  const isFramelessWidget = useMemo(() => {
-    if (slate.body.kind !== 'widget') return false
-    const boardId = typeof slate.body.dashboardId === 'string' ? slate.body.dashboardId : ''
-    const widgetId = typeof slate.body.widgetId === 'string' ? slate.body.widgetId : ''
-    const widget = dashboards.find((d) => d.id === boardId)?.widgets.find((w) => w.id === widgetId)
-    return Boolean(widget && widget.source.kind === 'tool' && widget.source.tool === 'speaking_head')
-  }, [slate.body, dashboards])
+  const source = useSlateWidget(slate)?.widget.source
+  const isFramelessWidget = source?.kind === 'tool' && source.tool === 'speaking_head'
+  const peeked = useSlatePeek((s) => s.id === slate.id)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const header = useRef<HTMLDivElement>(null)
   const ui = slateBodyUi(slate.body)
 
@@ -95,7 +87,7 @@ function SlateWindow({
           place(slate.id, { w: slate.restore.w, h: slate.restore.h, snapped: null, restore: null })
         }
       }
-      const room = surface()
+      const room = workspaceRect()
       snap = ev.altKey ? null : detectSnapZone(ev.clientX - room.left, ev.clientY - room.top, { w: room.width, h: room.height })
       onto = snap ? null : stackTargetAt(slate.id, ev.clientX, ev.clientY)
       const at = onScreen({ ...from, x: base.x + dx, y: base.y + dy })
@@ -123,7 +115,7 @@ function SlateWindow({
   }
 
   const snapTo = (zone: SlateSnapZone, before = slate.restore ?? { w: slate.w, h: slate.h }) => {
-    const room = surface()
+    const room = workspaceRect()
     const r = computeSnapRect(zone, { w: room.width, h: room.height })
     place(slate.id, { maximized: false, expanded: true, x: room.left + r.x, y: room.top + r.y, w: r.w, h: r.h, snapped: zone, restore: before })
   }
@@ -131,7 +123,9 @@ function SlateWindow({
   const resize = (e: ReactPointerEvent, edge: SlateResizeEdge) =>
     resizeFrame(e, edge, slate, (patch) => place(slate.id, { maximized: false, snapped: null, restore: null, ...patch }), { w: 320, h: 220 })
 
+  const Settings = ui?.Settings
   const own: MenuItem[] = [
+    ...(Settings ? [{ label: 'Settings…', icon: <Settings2 />, onSelect: () => setSettingsOpen(true) }] : []),
     { label: slate.expanded ? 'Fold to its bar' : 'Open it out', icon: <ChevronsUpDown />, onSelect: () => place(slate.id, { expanded: !slate.expanded }) },
     {
       label: 'Snap to…',
@@ -174,7 +168,7 @@ function SlateWindow({
           maximized={slate.maximized}
           chrome={isFramelessWidget ? 'ghost' : 'slate'}
           interacting={feedback?.id === slate.id}
-          stackHighlight={feedback?.onto === slate.id}
+          stackHighlight={feedback?.onto === slate.id || peeked}
           fillCell={slate.maximized}
           flush
           width={slate.maximized ? undefined : slate.w}
@@ -201,6 +195,7 @@ function SlateWindow({
           </div>
         </SlateContainer>
       </div>
+      {Settings && settingsOpen && <Settings slate={slate} onClose={() => setSettingsOpen(false)} />}
     </div>
   )
 }
@@ -218,7 +213,7 @@ export function ScreenSlates() {
     [slates, fronts]
   )
   if (!shown.length) return null
-  const room = feedback?.snap ? surface() : null
+  const room = feedback?.snap ? workspaceRect() : null
   const zone = feedback?.snap && room ? computeSnapRect(feedback.snap, { w: room.width, h: room.height }) : null
   return (
     // Above the view and the taskbar, below dialogs (z 100+), toasts and menus, so nothing a slate

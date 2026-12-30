@@ -12,7 +12,9 @@ import {
 import { boardNodeRegistry } from '@shared/extensions/nodes/registry'
 import {
   exposableFieldsForNode,
+  isMissingNode,
   isStageNode,
+  MISSING_NODE_TEXT,
   STORY_NODE_BY_KIND,
   type Storyboard,
   type StoryEdge,
@@ -66,7 +68,13 @@ export function NodeSettingsTab({
 }) {
   return (
 
-    !selectedNode || !selectedMeta ? (
+    selectedNode && isMissingNode(selectedNode.kind) ? (
+      <div className="flex flex-col gap-2 py-6 text-center text-[11px] text-dim">
+        <p className="font-semibold text-alert">{selectedNode.title}</p>
+        <p className="font-data text-[10.5px] text-faint">{selectedNode.kind}</p>
+        <p className="text-[10.5px] text-faint">{MISSING_NODE_TEXT}</p>
+      </div>
+    ) : !selectedNode || !selectedMeta ? (
       <div className="flex flex-col gap-2 py-6 text-center text-[11px] text-dim">
         <p className="font-semibold text-ink">No node selected</p>
         <p className="text-[10.5px] text-faint">

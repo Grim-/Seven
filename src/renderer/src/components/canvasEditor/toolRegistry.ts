@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ExtensionRegistry } from '@shared/extensions/registry'
+import { sameTree } from '@shared/sameValue'
 import { useExtensions } from '../../lib/useExtensions'
+import { peekViewPlace, setViewPlace, useViewPlace } from '../../lib/viewPlace'
 import { ANY_STATE, keybindLabel, keySpec, registerKeybindGroup, registerKeybinds, type KeyAction } from '../../store/keybinds'
 
 /**
@@ -68,6 +70,8 @@ export interface ToolSlate {
   tag: string
   storage: string
   width: number
+  /** The narrowest it goes, for options that need the room (a `LibrarySplit`). */
+  minWidth?: number
   corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 }
 
@@ -96,6 +100,20 @@ export abstract class CanvasTool<Ctx = unknown, Opts extends object = Record<str
 
   /** The tool's options when first used in an editor. */
   abstract defaultOptions(ctx: Ctx): Opts
+
+  /** The options remembered when the editor closes, wherever the tool is used next (a brush's size and shape). */
+  readonly keeps: readonly (keyof Opts)[] = []
+  /** The options remembered only for the place worked on, being of that place (the terrain picked from a map's tilesets). */
+  readonly keepsHere: readonly (keyof Opts)[] = []
+
+  /**
+   * What to change for the options to fit what there is now: what they hold that is gone (a deleted prop, a removed
+   * tileset) left out; null when they fit. Asked whenever they are read and never stored, so a thing that is only still
+   * loading, or comes back, is held again.
+   */
+  fitted(_ctx: Ctx, _opts: Opts): Partial<Opts> | null {
+    return null
+  }
 
   /** The tool's live layer over the canvas while it is active (its pointer handling and previews). */
   canvas(_props: ToolProps<Ctx, Opts>): ReactNode {
@@ -154,7 +172,21 @@ export interface CanvasToolControllerOptions<T> {
   keyAgainLeaves?: boolean
   /** Called whenever a tool is picked, before it becomes active. */
   onPick?: (tool: T) => void
+  /** What is being edited (a map), which each tool's `keepsHere` options are remembered for. */
+  place?: string
 }
+
+/** Tools' options by their `optionsKey`. */
+type OptionsByKey = Record<string, object>
+
+const NO_OPTIONS: OptionsByKey = {}
+/** Where the options tools keep everywhere are remembered, and those they keep for one place. */
+const KEPT_OPTIONS = 'tools'
+const keptOptionsAt = (place: string) => `${KEPT_OPTIONS}.${place}`
+
+/** Only `keys` of some options. */
+const optionsIn = (opts: object | undefined, keys: readonly PropertyKey[]): object =>
+  Object.fromEntries(Object.entries(opts ?? {}).filter(([key]) => keys.includes(key)))
 
 export type AnyCanvasTool = CanvasTool<any, any>
 
@@ -211,7 +243,7 @@ export function useCanvasTools<T extends AnyCanvasTool = AnyCanvasTool>(domains:
 export function useCanvasToolController<Ctx, T extends CanvasTool<Ctx, any> = CanvasTool<Ctx, any>>(
   domains: readonly CanvasToolDomain[],
   ctx: Ctx,
-  { fallbackToolId = 'select', keysEnabled = true, keyAgainLeaves = false, onPick, initialToolId }: CanvasToolControllerOptions<T> & {
+  { fallbackToolId = 'select', keysEnabled = true, keyAgainLeaves = false, onPick, place, initialToolId }: CanvasToolControllerOptions<T> & {
     /** The tool active when the editor opens. */
     initialToolId?: string
   } = {}
@@ -220,7 +252,10 @@ export function useCanvasToolController<Ctx, T extends CanvasTool<Ctx, any> = Ca
   const [activeToolId, setActiveToolId] = useState<string>(initialToolId ?? fallbackToolId)
   const onPickRef = useRef(onPick)
   onPickRef.current = onPick
-  const [store, setStore] = useState<Record<string, object>>({})
+  // Each option is held in one place: those a tool keeps where they are remembered, the passing ones here.
+  const [passing, setPassing] = useState<OptionsByKey>(NO_OPTIONS)
+  const [kept] = useViewPlace(KEPT_OPTIONS, NO_OPTIONS)
+  const [keptHere] = useViewPlace(keptOptionsAt(place ?? ''), NO_OPTIONS)
   const previousToolRef = useRef<string>(fallbackToolId)
   const ctxRef = useRef(ctx)
   ctxRef.current = ctx
@@ -232,14 +267,48 @@ export function useCanvasToolController<Ctx, T extends CanvasTool<Ctx, any> = Ca
   const activeIdRef = useRef(activeToolId)
   activeIdRef.current = activeTool?.id ?? fallbackToolId
 
+  /** Each tool's first options, made once, so a tool not set yet is given the same ones each time. */
+  const firstOptions = useRef<Record<string, object>>({})
+  const firstOptionsOf = useCallback((tool: T): object => (firstOptions.current[tool.optionsKey] ??= tool.defaultOptions(ctxRef.current)), [])
+
+  /** Each tool's options as last read, so they stay the same object until something in them changes. */
+  const lastRead = useRef(new Map<string, { from: readonly (object | undefined)[]; held: object; change: object | null; opts: object }>())
+
   const optionsOf = useCallback(
-    (tool: T): object => store[tool.optionsKey] ?? tool.defaultOptions(ctxRef.current),
-    [store]
+    (tool: T): object => {
+      const key = tool.optionsKey
+      const from = [kept[key], keptHere[key], passing[key]]
+      const last = lastRead.current.get(key)
+      const unchanged = last !== undefined && last.from.every((part, i) => part === from[i])
+      const held = unchanged
+        ? last.held
+        : { ...firstOptionsOf(tool), ...optionsIn(from[0], tool.keeps), ...optionsIn(from[1], tool.keepsHere), ...from[2] }
+      const change = tool.fitted(ctxRef.current, held)
+      if (unchanged && sameTree(change, last.change)) return last.opts
+      const opts = change ? { ...held, ...change } : held
+      lastRead.current.set(key, { from, held, change, opts })
+      return opts
+    },
+    [kept, keptHere, passing, firstOptionsOf]
   )
 
-  const setOptionsOf = useCallback((tool: T, patch: object) => {
-    setStore((cur) => ({ ...cur, [tool.optionsKey]: { ...(cur[tool.optionsKey] ?? tool.defaultOptions(ctxRef.current)), ...patch } }))
-  }, [])
+  const setOptionsOf = useCallback(
+    (tool: T, patch: object) => {
+      const key = tool.optionsKey
+      const here = place === undefined ? [] : tool.keepsHere
+      const remember = (at: string, keys: readonly PropertyKey[]) => {
+        const mine = optionsIn(patch, keys)
+        if (Object.keys(mine).length === 0) return
+        const all = peekViewPlace(at, NO_OPTIONS)
+        setViewPlace(at, { ...all, [key]: { ...all[key], ...mine } })
+      }
+      remember(KEPT_OPTIONS, tool.keeps)
+      if (place !== undefined) remember(keptOptionsAt(place), here)
+      const rest = optionsIn(patch, Object.keys(patch).filter((k) => !tool.keeps.includes(k) && !here.includes(k)))
+      if (Object.keys(rest).length > 0) setPassing((cur) => ({ ...cur, [key]: { ...cur[key], ...rest } }))
+    },
+    [place]
+  )
 
   const propsOf = useCallback(
     (tool: T) => ({ ctx: ctxRef.current, opts: optionsOf(tool), setOpts: (patch: object) => setOptionsOf(tool, patch) }),

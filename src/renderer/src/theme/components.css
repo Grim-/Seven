@@ -191,7 +191,7 @@
     box-shadow: inset 0 0 10px color-mix(in srgb, var(--color-shade) 80%, transparent);
   }
 
-  .glow-focus:focus {
+  :where(.glow-focus:focus) {
     outline: none;
     border-color: var(--color-accent);
     background: var(--color-well);
@@ -229,8 +229,11 @@
   }
 
   .prose-seven {
+    font-family: var(--body-font);
     line-height: 1.65;
-    font-size: 14.5px;
+    font-size: var(--body-size, 14.5px);
+    font-weight: var(--body-weight, 400);
+    letter-spacing: var(--body-tracking, 0em);
     word-wrap: break-word;
   }
 
@@ -1127,7 +1130,7 @@
       background 0.15s;
   }
 
-  :where(html:not([data-look-frame]), html[data-look-frame='notched']) .shell-slate {
+  :where(html:not([data-look-frame]), html[data-look-frame='notched']) :is(.shell-slate, .shell-cut) {
     clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--notch-md)), calc(100% - var(--notch-md)) 100%, 0 100%);
   }
 

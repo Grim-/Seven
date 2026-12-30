@@ -20,6 +20,10 @@ export interface WorkSpec {
   made?: WorkMade
   /** A big job (a bake, an import): once finished it stays listed until dismissed. Failed work always does. */
   kept?: boolean
+  /** Heavy canvas-mutating work (bulk paint, fill, bake, undo) that locks its map behind a loading screen while running. */
+  blocking?: boolean
+  /** When `blocking`, show the loading screen immediately (0ms) instead of waiting for `WORK_SHOWN_AFTER_MS`. */
+  immediate?: boolean
   /** Whether it watches its signal and stops at its next safe point once it aborts; with neither this nor `cancel`, no surface offers Cancel. */
   cancellable?: boolean
   /** Stops the work at its next safe point, besides its signal aborting. */
@@ -38,6 +42,10 @@ export interface WorkItem {
   made: WorkMade | null
   /** Whether it stays listed once finished, until dismissed. */
   kept: boolean
+  /** Whether it locks its subject canvas behind a loading screen while running past the show delay. */
+  blocking: boolean
+  /** When `blocking`, show the loading screen immediately without waiting for `WORK_SHOWN_AFTER_MS`. */
+  immediate: boolean
   done: number
   total: number | null
   /** How many were done when it last started counting (`recount`), so its pace is its own. */

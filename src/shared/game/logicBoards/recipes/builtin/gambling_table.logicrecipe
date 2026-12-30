@@ -1,0 +1,59 @@
+[meta]
+id = gambling_table
+name = "Gambling Table"
+tags = gambling, dice, gold, tavern
+category = people
+dmCallable = true
+description = "Put gold down and roll the dice. Reach the number and it comes back with interest; fall short and the house keeps it."
+order = 66
+
+[properties]
+stake = int(value=10, span={ min: 1, max: 1000, step: 5 }) name="Stake" section="Game" hint="Gold put down each time" exposed=true
+dice = dice(value="2d6") name="Dice" section="Game" hint="What is rolled" exposed=true
+target = int(value=8, span={ min: 1, max: 40, step: 1 }) name="To Reach" section="Game" hint="Wins when the dice come to this or more" exposed=true
+pays = float(value=2, span={ min: 1, max: 20, step: 0.5 }) name="Pays" section="Game" hint="Times the stake: 2 gives back double" exposed=true
+won = string(value="The table groans as you rake it in. You rolled") name="Message When Won" section="Messages" hint="Shown before the number rolled" exposed=true
+lost = string(value="The house takes it with a smile. You rolled") name="Message When Lost" section="Messages" hint="Shown before the number rolled" exposed=true
+too_poor = string(value="Come back when your purse is heavier.") name="Message When They Can't Pay" section="Messages" hint="Shown to whoever is short of the stake" exposed=true
+
+[nodes]
+root: logic_root "On Play"
+v_stake: logic_int "Stake" property=stake
+v_dice: logic_dice "Dice" property=dice
+v_target: logic_int "To Reach" property=target
+v_pays: logic_float "Pays" property=pays
+v_won: logic_string "Message When Won" property=won
+v_lost: logic_string "Message When Lost" property=lost
+v_poor: logic_string "Message When They Can't Pay" property=too_poor
+pay: logic_pay "Put It Down"
+poor: piece:world.cue "Can't Pay"
+roll: logic_dice_check "Roll the Dice"
+prize: logic_mul "The Winnings"
+give: logic_modify_inventory "Pay Them Out"
+win_text: logic_join_text "Won, With the Roll" in:between=" "
+win: piece:world.cue "Won"
+lose_text: logic_join_text "Lost, With the Roll" in:between=" "
+lose: piece:world.cue "Lost"
+
+[edges]
+root.exec -> pay.exec
+root.triggerer -> pay.target
+v_stake.value -> pay.gold
+pay.short -> poor.exec
+v_poor.value -> poor.message
+pay.paid -> roll.exec
+v_dice.value -> roll.formula
+v_target.value -> roll.target
+roll.pass -> give.exec
+root.triggerer -> give.target
+v_stake.value -> prize.a
+v_pays.value -> prize.b
+prize.result -> give.gold
+give.next -> win.exec
+v_won.value -> win_text.a
+roll.total -> win_text.b
+win_text.text -> win.message
+roll.fail -> lose.exec
+v_lost.value -> lose_text.a
+roll.total -> lose_text.b
+lose_text.text -> lose.message

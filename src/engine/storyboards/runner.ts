@@ -19,6 +19,7 @@ import { saveInPlay } from '../worlds/playLayer'
 import { almanacs } from '../almanac/store'
 import { storyboards } from '../worlds/storyboards'
 import { worlds } from '../worlds/store'
+import { weatherAround } from '../worlds/weather'
 import { loadBoard } from './boards'
 import { RunContext } from './context'
 import { getRunFrame, getRunNode, type BranchStatus, type StepResult } from './registry'
@@ -333,7 +334,7 @@ function freshRun(board: Storyboard, inline: boolean, req: StartRunRequest): Sto
     chatContext: { attachRefs: [], directorNotes: [] },
     shuffleBags: {},
     mood: null,
-    weather: save?.atmosphere?.weather ?? null,
+    weather: save ? weatherAround(world, save, req.caller.actorSheet || save.party?.[0] || worlds.meta(world).player || null) : null,
     cues: [],
     status: 'running',
     stepTick: 1,

@@ -4,7 +4,9 @@ import { ChangeMap } from '@shared/game/components/world/ChangeMap'
 import { PassagePiece } from '@shared/game/components/world/Passage'
 import { createComponent } from '@shared/game/core'
 import type { Crossed, Held } from '@shared/game/crossing'
+import { mapStateKey } from '@shared/game/interior'
 import { partyMembers } from '@shared/game/save'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 import { almanacs } from '../../almanac/store'
 import { factions } from '../../factions/store'
 import { crossTo } from '../../worlds/crossing'
@@ -90,7 +92,7 @@ registerWorldAct('set_map_layer', (data, { world }) => {
   const save = world ? saveInPlay(world, true) : null
   if (!world || !save) return null
   if (!layerId || !mapId) throw new WorldError('Pick the layer and its map.')
-  const targetMap = mapId
+  const targetMap = mapStateKey(save, mapId)
 
   const prevMap = save.mapLayers?.[targetMap] ?? {}
   const prevLayer = prevMap[layerId] ?? {}
@@ -133,7 +135,9 @@ registerWorldAct('control_spawner', (data, { world }) => {
     return null
   }
   if (!spawnerId || !mapId) throw new WorldError(`Pick the spawner and its map to ${mode === 'spawnNow' ? 'spawn now' : mode}.`)
-  const targetMap = mapId
+  const instance = worlds.outlineUse(world, mapId)?.instance
+  if (!instance || !thingsInSpaces(instance, 'spawners').some((s) => s.id === spawnerId)) throw new WorldError(`There is no spawner "${spawnerId}" on ${instance?.name ?? `map "${mapId}"`}.`)
+  const targetMap = mapStateKey(save, mapId)
 
   const prevMapStates = save.spawnerStates?.[targetMap] ?? {}
   const nextSpawnerStates = {
@@ -156,7 +160,7 @@ registerWorldAct('control_spawner', (data, { world }) => {
   })
 
   if (mode === 'activate' || mode === 'spawnNow') {
-    wakeMapSpawners(world, targetMap, true)
+    wakeMapSpawners(world, mapId, true)
   }
   return null
 })

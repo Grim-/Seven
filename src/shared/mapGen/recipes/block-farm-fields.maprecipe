@@ -1,0 +1,99 @@
+[meta]
+id = builtin:block:farm-fields
+name = Farm Fields
+tags = block, stamp, farm, field
+category = Building Blocks
+order = 215
+size = 48
+seed = block-farm-fields
+description = Ploughed plots with rows of two crops and tracks between them, to stamp onto a map beside a village. It fills its whole piece.
+
+[properties]
+crop_a = tile(value=forest_grass) name="First Crop" section="Tiles" exposed=true
+crop_b = tile(value=dry_grass) name="Second Crop" section="Tiles" exposed=true
+soil_tile = tile(value=loam) name="Soil" section="Tiles" exposed=true
+track_tile = tile(value=dirt) name="Tracks" section="Tiles" exposed=true
+plot_size = int(value=16, span={ min: 6, max: 48, step: 1 }) name="Plot Size" section="Plots" hint="In tiles, tracks included. Best when it goes evenly into the piece's size" exposed=true
+plot_share = float(value=0.88, span={ min: 0.4, max: 1, step: 0.02 }) name="Ploughed" section="Plots" hint="The share of a plot between its tracks" exposed=true
+second = float(value=0.5, span={ min: 0, max: 1, step: 0.05 }) name="Second Crop" section="Plots" hint="The share of plots that grow it" exposed=true
+rows = int(value=12, span={ min: 1, max: 32, step: 1 }) name="Row Count" section="Rows" hint="Across the whole piece. Under half its width shows clearly" exposed=true
+row_width = float(value=0.5, span={ min: 0.1, max: 1, step: 0.05 }) name="Row Width" section="Rows" hint="1 leaves no soil between rows" exposed=true
+across = bool(value=true) name="Rows Run Across" section="Rows" hint="Off, they run up and down" exposed=true
+
+[nodes]
+p_cropA = value_tile property=crop_a at=-260,180
+p_cropB = value_tile property=crop_b at=-260,280
+p_soil = value_tile property=soil_tile at=-260,380
+p_track = value_tile property=track_tile at=-260,480
+p_plot = value_int property=plot_size at=-260,580
+p_share = value_unit property=plot_share at=-260,680
+p_second = value_unit property=second at=-260,780
+p_rows = value_int property=rows at=-260,880
+p_rowWidth = value_unit property=row_width at=-260,980
+p_across = value_bool property=across at=-260,1080
+n_root = root(size=[48, 48]) at=60,180
+n_one = value_float(value=1) at=60,420
+n_scale = math_divide at=340,420
+n_cells = noise_worley(jitter=0, metric=chebyshev) at=620,420
+n_half = value_float(value=0.5) at=60,640
+n_reach = math_multiply at=340,640
+n_past = math_step at=900,420
+n_plots = math_invert at=1180,420
+n_ids = remap at=900,700
+n_secondFrom = math_invert at=620,760
+n_isSecond = math_step at=1180,700
+n_quarter = value_float(value=90) at=60,960
+n_angle = math_multiply at=340,960
+n_ramp = gradient_linear at=620,1040
+n_each = math_divide at=340,1200
+n_lines = transform_symmetry(edge=wrap) at=900,1040
+n_gapAt = math_step at=1180,1040
+n_row = math_invert at=1460,1040
+n_growing = math_multiply at=1460,420
+n_growB = math_multiply at=1740,420
+n_tracks = fill_map at=900,180
+n_soil = fill_map at=1180,180
+n_cropA = fill_map at=1460,180
+n_cropB = fill_map at=1740,180
+n_out = map_output(layerName=Fields, goBetween=false) at=2020,180
+
+[wires]
+n_one.value -> n_scale.a
+p_plot.value -> n_scale.b
+n_scale.out -> n_cells.scale
+p_share.value -> n_reach.a
+n_half.value -> n_reach.b
+n_cells.f1 -> n_past.in
+n_reach.out -> n_past.edge
+n_past.out -> n_plots.in
+n_cells.cellId -> n_ids.in
+p_second.value -> n_secondFrom.in
+n_ids.out -> n_isSecond.in
+n_secondFrom.out -> n_isSecond.edge
+p_across.value -> n_angle.a
+n_quarter.value -> n_angle.b
+n_angle.out -> n_ramp.angle
+n_one.value -> n_each.a
+p_rows.value -> n_each.b
+n_ramp.out -> n_lines.in
+n_each.out -> n_lines.scale
+n_lines.out -> n_gapAt.in
+p_rowWidth.value -> n_gapAt.edge
+n_gapAt.out -> n_row.in
+n_plots.out -> n_growing.a
+n_row.out -> n_growing.b
+n_growing.out -> n_growB.a
+n_isSecond.out -> n_growB.b
+n_root.out -> n_tracks.in
+n_one.value -> n_tracks.mask
+p_track.value -> n_tracks.fill
+n_tracks.out -> n_soil.in
+n_plots.out -> n_soil.mask
+p_soil.value -> n_soil.fill
+n_soil.out -> n_cropA.in
+n_growing.out -> n_cropA.mask
+p_cropA.value -> n_cropA.fill
+n_cropA.out -> n_cropB.in
+n_growB.out -> n_cropB.mask
+p_cropB.value -> n_cropB.fill
+n_cropB.out -> n_out.map

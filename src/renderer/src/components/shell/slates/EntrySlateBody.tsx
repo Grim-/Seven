@@ -2,6 +2,7 @@ import { FileText } from 'lucide-react'
 import { splitLink } from '@shared/text'
 import { presentOf } from '../../../registries/kinds'
 import { entryMenuAt } from '../../../views/data/entryMenu'
+import { EntryPicture } from '../../entries/EntryPicture'
 import { EmptyState } from '../../ui'
 import { registerSlateBody, type SlateBodyProps } from './registry'
 
@@ -24,10 +25,16 @@ function EntryBody({ slate }: SlateBodyProps) {
   )
 }
 
+function Picture({ slate }: SlateBodyProps) {
+  const at = refOf(slate)
+  return at && <EntryPicture kind={at.kind} id={at.id} fallback={<FileText className="m-auto h-full w-5 text-accent" />} />
+}
+
 registerSlateBody('entry', {
   tag: 'ENTRY',
   icon: <FileText />,
   Body: EntryBody,
+  Picture,
   onMenu: (e, slate, extra) => {
     const at = refOf(slate)
     if (!at) return

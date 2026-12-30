@@ -1,9 +1,9 @@
 import { cutField, grownArea, wholeArea } from 'agent_map_gen'
 import { nodeInputs, type AreaReading, type GraphDoc, type GraphNodeIO, type GraphNodeSpec, type GridArea } from './graph'
-import { blankMap } from './map'
+import { blankMap, resampleMap } from './map'
 import { cropMap, pasteMap } from './mapArea'
 import { nodeParams, splitPort } from './evaluate'
-import { isGrid, type Comp, type GraphValue } from './values'
+import { isGrid, type Comp, type GraphValue, type Grid } from './values'
 
 /** The part of a map graph's grid a node works out, as an area. */
 export const partOfIo = (io: GraphNodeIO): GridArea => ({ column: io.column, row: io.row, columns: io.width, rows: io.height })
@@ -113,6 +113,12 @@ export function gridSizeOf(value: GraphValue): { width: number; height: number }
   return grid ? { width: grid.width, height: grid.height } : null
 }
 
+/** The full (unscaled) size of the first grid in a value when a Draft run scaled it down; null otherwise. */
+export function gridFullOf(value: GraphValue): { width: number; height: number } | null {
+  const comps = value.kind === 'number' ? value.lanes : value.kind === 'tile' ? [value.code] : value.kind === 'biome' ? [value.id, value.main] : []
+  return comps.find((c): c is Grid => isGrid(c) && Boolean(c.full))?.full ?? null
+}
+
 /** Where two areas of the grid overlap; null when they don't. */
 export function sharedArea(a: GridArea, b: GridArea): GridArea | null {
   const column = Math.max(a.column, b.column)
@@ -134,6 +140,29 @@ export function cutValue(value: GraphValue, from: GridArea, to: GridArea): Graph
   if (value.kind === 'map' && value.map.width === from.columns && value.map.height === from.rows) {
     return { kind: 'map', map: cropMap(value.map, to.column - from.column, to.row - from.row, to.columns, to.rows) }
   }
+  return value
+}
+
+/**
+ * A value laid over a grid of its own (`own`, its top-left on the map's top-left cell), as it lies over the part `to` of
+ * the map: cells of `to` past its edge hold nothing (0, Empty, no Biome or shape). Values not laid over it pass as they are.
+ */
+export function laidOverPart(value: GraphValue, own: { width: number; height: number }, to: GridArea): GraphValue {
+  const from = new Int32Array(to.columns * to.rows).fill(-1)
+  const both = sharedArea(wholeArea(own.width, own.height), to)
+  if (both) {
+    for (let r = both.row; r < both.row + both.rows; r++) {
+      for (let c = both.column; c < both.column + both.columns; c++) from[(r - to.row) * to.columns + c - to.column] = r * own.width + c
+    }
+  }
+  const laid = (comp: Comp): Comp =>
+    !isGrid(comp) || comp.width !== own.width || comp.height !== own.height
+      ? comp
+      : { width: to.columns, height: to.rows, values: Float32Array.from(from, (cell) => (cell < 0 ? 0 : comp.values[cell])) }
+  if (value.kind === 'number') return { ...value, lanes: value.lanes.map(laid) }
+  if (value.kind === 'tile') return { ...value, code: laid(value.code) }
+  if (value.kind === 'biome') return { ...value, id: laid(value.id), main: laid(value.main) }
+  if (value.kind === 'map' && value.map.width === own.width && value.map.height === own.height) return { kind: 'map', map: resampleMap(value.map, from, to.columns, to.rows) }
   return value
 }
 

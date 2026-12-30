@@ -3,6 +3,7 @@ import type { LibrarySection } from '@shared/types'
 import { engine } from '../lib/ipc'
 import { kindUi } from '../registries/kinds'
 import type { DataSelection } from './data'
+import { leaveWindow } from './unsaved'
 import { useWindows } from './windows'
 
 export type DataOverview = 'everything' | 'recent'
@@ -110,12 +111,16 @@ export const useDataHistory = create<DataHistoryState>((set, get) => ({
           ? { selection: null, overview: 'everything' }
           : { selection: rootSelection, overview: firstPopped?.overview ?? 'everything' }
       }
-      set({ past: stack, restoring: true, overview: target.overview })
-      try {
-        useWindows.getState().set('data', target.selection)
-      } finally {
-        set({ restoring: false })
-      }
+      const { selection, overview } = target
+      // Staying where there are unsaved changes leaves the history as it was.
+      leaveWindow('data', () => {
+        set({ past: stack, restoring: true, overview })
+        try {
+          useWindows.getState().set('data', selection)
+        } finally {
+          set({ restoring: false })
+        }
+      })
     } finally {
       set({ checking: false })
     }

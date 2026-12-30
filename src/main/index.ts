@@ -30,6 +30,9 @@ process.on('unhandledRejection', (err) => problems.add({ severity: 'error', area
 let appWindow: BrowserWindow | null = null
 let tray: SevenTray | null = null
 let quitting = false
+/** The window has changes that were not saved: quitting asks there first. */
+let unsaved = false
+let stuck = false
 
 function ensureAppWindow(show: boolean): BrowserWindow {
   if (appWindow && !appWindow.isDestroyed()) return appWindow
@@ -42,6 +45,13 @@ function ensureAppWindow(show: boolean): BrowserWindow {
   win.on('closed', () => {
     if (appWindow === win) appWindow = null
   })
+  // A page that is gone, starting again or stuck can't answer, so it doesn't hold up quitting.
+  win.webContents.on('render-process-gone', () => (unsaved = false))
+  win.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) unsaved = false
+  })
+  win.on('unresponsive', () => (stuck = true))
+  win.on('responsive', () => (stuck = false))
   appWindow = win
   return win
 }
@@ -65,6 +75,13 @@ let bridge: Bridge | null = null
 function quit(): void {
   quitting = true
   app.quit()
+}
+
+/** Quits, once the window has asked about what is not saved. */
+function askQuit(): void {
+  if (!unsaved || stuck || !appWindow || appWindow.isDestroyed()) return quit()
+  showApp(null)
+  appWindow.webContents.send(Channel.event, { event: 'app.quitAsked', payload: {} })
 }
 
 function applyLoginItem(enabled: boolean): void {
@@ -91,7 +108,7 @@ if (!app.requestSingleInstanceLock()) {
     vault = new Vault(engine, broadcast)
     const network = new Gateway(() => engine.modelRoutes())
     gateway = network
-    const ipc = registerIpc({ engine, vault, gateway: network, problems, showApp, quit })
+    const ipc = registerIpc({ engine, vault, gateway: network, problems, showApp, quit, askQuit, setUnsaved: (any) => void (unsaved = any) })
     const link = new Bridge(() => network.settings(), network.devices, network.uploads, (name, params) => engine.request(name as EngineRequestName, params as never), ipc, () => void network.refresh())
     network.attachBridge({ connected: () => link.connectedDevices(), disconnect: (deviceId) => link.disconnectDevice(deviceId) })
     bridge = link
@@ -133,13 +150,18 @@ if (!app.requestSingleInstanceLock()) {
     tray = createTray({
       showApp: () => showApp(null),
       resetWindow: () => resetWindow(ensureAppWindow(true)),
-      quit
+      quit: askQuit
     })
 
     app.on('activate', () => showApp(null))
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    if (!quitting && unsaved) {
+      event.preventDefault()
+      askQuit()
+      return
+    }
     quitting = true
     vault?.wipeCopies()
     engine.stop()

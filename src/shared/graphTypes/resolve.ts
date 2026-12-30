@@ -34,13 +34,13 @@ export function resolveWire(from: PortType, to: PortType): WireResolution {
  * A value carried over a wire into a port of type `to`, by the same rule `resolveWire` picks; the
  * reason when the wire is refused.
  */
-export function convertWire(value: GraphValue, to: PortType, ctx: ConvertContext): { value: GraphValue } | { reason: string } {
+export function convertWire(value: GraphValue, to: PortType, ctx: ConvertContext): { value: GraphValue; rolled?: boolean } | { reason: string } {
   const from = typeOfValue(value)
   const res = resolveWire(from, to)
   if (res.fit === 'rejected') return { reason: res.reason }
   const rule = graphConversionRegistry.get(res.rule)
   if (!rule) return { reason: 'Unknown conversion' }
-  return { value: rule.convert(value, from, res.result, ctx) }
+  return { value: rule.convert(value, from, res.result, ctx), ...(rule.rolls ? { rolled: true } : {}) }
 }
 
 const lanesOf = (port: PortType) => graphTypeRegistry.get(port.type)?.lanes ?? 0

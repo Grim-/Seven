@@ -14,6 +14,7 @@ export class HasBuff extends ActionPiece {
   static readonly SENTENCE: string = 'If the {who} has[ {buff}][ a buff tagged {tag}]'
   static readonly GROUP: EffectGroup | null = CONDITIONS
   static readonly ICON: string = 'SearchCheck'
+  static readonly ASKS: string = 'hasBuff'
   static readonly BRANCHES: EffectBranch[] = [
     { param: 'emit', label: 'Has it', tone: 'pass', always: true },
     { param: 'onNo', label: 'Does not', tone: 'fail', always: true }

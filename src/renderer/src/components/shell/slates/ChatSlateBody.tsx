@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { MessageSquare } from 'lucide-react'
 import { WindowProvider } from '../../../lib/window'
 import { useScreenSlates } from '../../../store/screenSlates'
+import { SessionPicture } from '../../chat/SessionPicture'
 import { Thread } from '../../chat/Thread'
 import { threadProps, useOpenChat } from '../../chat/useOpenChat'
 import { registerSlateBody, type SlateBodyProps } from './registry'
@@ -42,4 +43,8 @@ function ChatSlateBody({ slate }: SlateBodyProps) {
   )
 }
 
-registerSlateBody('chat', { tag: 'CHAT', icon: <MessageSquare />, Body: ChatSlateBody })
+function Picture({ slate }: SlateBodyProps) {
+  return <SessionPicture sessionId={typeof slate.body.sessionId === 'string' ? slate.body.sessionId : null} size={32} />
+}
+
+registerSlateBody('chat', { tag: 'CHAT', icon: <MessageSquare />, Body: ChatSlateBody, Picture })

@@ -1,0 +1,54 @@
+[meta]
+id = recruit_companion
+name = "Recruit a Companion"
+tags = companion, party, persuasion
+category = people
+dmCallable = true
+description = "Someone who might join. There has to be room in the party, and they have to be talked into it."
+order = 61
+
+[properties]
+who = character name="Companion" section="Who" hint="Pick who joins" exposed=true
+most = float(value=4, span={ min: 1, max: 12, step: 1 }) name="Largest Party" section="Who" hint="Nobody joins a party this big or bigger" exposed=true
+check = check(value=persuasion) name="Check" section="Talking" hint="What it takes to talk them into it" exposed=true
+difficulty = int(value=12, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Talking" hint="What the roll has to reach" exposed=true
+yes = string(value="All right. I'm with you.") name="Message When They Join" section="Messages" hint="Shown as they join" exposed=true
+no = string(value="Not today. Ask me again when you've made a name for yourself.") name="Message When They Refuse" section="Messages" hint="Shown when the check is failed" exposed=true
+full = string(value="You've company enough already.") name="Message When Full" section="Messages" hint="Shown when there is no room" exposed=true
+
+[nodes]
+root: logic_root "On Talk"
+v_who: logic_character_ref "Companion" property=who
+v_most: logic_float "Largest Party" property=most
+v_check: logic_check_ref "Check" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_yes: logic_string "Message When They Join" property=yes
+v_no: logic_string "Message When They Refuse" property=no
+v_full: logic_string "Message When Full" property=full
+party: logic_get_party "The Party"
+size: logic_count_group "How Many Now"
+room: logic_compare "Any Room?" in:op="<"
+crowd: piece:world.cue "No Room"
+talk: logic_skill_check "Talk Them Into It"
+refuse: piece:world.cue "They Refuse"
+join: piece:world.recruit "They Join"
+agree: piece:world.cue "They Agree"
+
+[edges]
+root.exec -> room.exec
+party.entities -> size.list
+size.count -> room.a
+v_most.value -> room.b
+room.no -> crowd.exec
+v_full.value -> crowd.message
+room.yes -> talk.exec
+root.triggerer -> talk.target
+v_check.value -> talk.checkId
+v_dc.value -> talk.dc
+talk.fail -> refuse.exec
+v_no.value -> refuse.message
+talk.pass -> agree.exec
+v_yes.value -> agree.message
+agree.next -> join.exec
+root.triggerer -> join.target
+v_who.value -> join.sheet

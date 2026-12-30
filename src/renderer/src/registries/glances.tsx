@@ -1,8 +1,8 @@
 import type { ComponentType } from 'react'
-import type { Widget } from '@shared/types'
+import type { WidgetOnShow } from './widgets'
 
 export interface GlanceView {
-  View: ComponentType<{ widget?: Widget }>
+  View: ComponentType<{ widget?: WidgetOnShow }>
   entry?: string
 }
 

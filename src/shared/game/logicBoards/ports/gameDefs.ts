@@ -26,6 +26,7 @@ function syncDefPortTypes(): void {
         tone: 'accent',
         family: 'Rules & Items',
         order: 85 + index / 100,
+        names: def.type,
         ...(def.tagsOf ? { tagged: true } : {}),
         valueNode: {
           id: port.node,

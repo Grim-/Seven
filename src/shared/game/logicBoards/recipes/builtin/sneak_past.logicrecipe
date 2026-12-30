@@ -1,0 +1,58 @@
+[meta]
+id = sneak_past
+name = "Sneak Past"
+tags = stealth, party, skill-check, guards
+category = events
+dmCallable = true
+description = "The whole party rolls to slip by, and makes it when at least half of them do. If not, whoever is on watch comes for them."
+order = 24
+
+[properties]
+check = check(value=stealth) name="Check" section="Check" hint="What each of them rolls with their own skills" exposed=true
+difficulty = int(value=12, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Check" hint="What each roll has to reach" exposed=true
+made_it = string(value="Not a sound. You are past them.") name="Message When They Slip By" section="Unseen" hint="Shown when at least half pass" exposed=true
+unseen_signal = signal(value=slipped_by) name="Signal When Unseen" section="Unseen" hint="Heard by every board listening for it" exposed=true
+caught = string(value="A twig snaps. Every head turns.") name="Message When Caught" section="Caught" hint="Shown when too many fail" exposed=true
+guard = creature name="Who Comes" section="Caught" hint="Who attacks; empty: nobody, only the Signal" exposed=true
+guards = int(value=3, span={ min: 1, max: 12, step: 1 }) name="How Many" section="Caught" hint="How many attack" exposed=true
+alarm_signal = signal(value=alarm) name="Signal When Caught" section="Caught" hint="Heard by every board listening for it" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_check: logic_check_ref "Check" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_made: logic_string "Message When They Slip By" property=made_it
+v_unseen: logic_signal_ref "Signal When Unseen" property=unseen_signal
+v_caught: logic_string "Message When Caught" property=caught
+v_guard: logic_creature_ref "Who Comes" property=guard
+v_guards: logic_int "How Many" property=guards
+v_alarm: logic_signal_ref "Signal When Caught" property=alarm_signal
+party: logic_get_party "The Party"
+sneak: logic_group_check "Do They Slip By?"
+past: piece:world.cue "Slipped By"
+tell: logic_emit_signal "Unseen"
+seen: piece:world.cue "Caught"
+alarm: logic_emit_signal "Raise the Alarm"
+any: logic_is_set "Does Anyone Come?"
+spawn: logic_spawn_entity "They Come"
+
+[edges]
+root.exec -> sneak.exec
+party.entities -> sneak.group
+v_check.value -> sneak.checkId
+v_dc.value -> sneak.dc
+sneak.pass -> past.exec
+v_made.value -> past.message
+past.next -> tell.exec
+v_unseen.value -> tell.signal
+sneak.fail -> seen.exec
+v_caught.value -> seen.message
+seen.next -> alarm.exec
+v_alarm.value -> alarm.signal
+alarm.next -> any.exec
+v_guard.value -> any.value
+any.yes -> spawn.exec
+root.activeMap -> spawn.targetMap
+root.position -> spawn.position
+v_guard.value -> spawn.creature
+v_guards.value -> spawn.count

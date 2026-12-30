@@ -1,31 +1,57 @@
 [meta]
 id = poc_cursed_shrine
-name = "AoE Shrine Aura (Radius & Cooldown)"
-tags = shrine, heal, aoe, cooldown
-category = hazards
+name = "Healing Shrine"
+tags = shrine, heal, blessing, cooldown
+category = mechanics
 dmCallable = true
 signals = shrine_touched
-description = "60-minute cooldown guard -> queries all Entities within 4 tiles of the trigger position on the Active Map -> heals every entity in range."
+description = "Heals and blesses everyone standing near it, then has to rest before it works again."
 order = 35
+
+[properties]
+radius = float(value=4, span={ min: 0.5, max: 20, step: 0.5 }) name="Radius" section="Healing" hint="How many tiles around it are reached" exposed=true
+healing = dice(value="3d6+4") name="Healing" section="Healing" hint="Rolled for each of them" exposed=true
+blessing = buff(value=shielded) name="Blessing" section="Blessing" hint="The Buff each of them gets" exposed=true
+blessing_rounds = int(value=10, span={ min: 0, max: 50, step: 1 }) name="Blessing Rounds" section="Blessing" hint="0: as long as the Buff itself says" exposed=true
+wait = int(value=60, span={ min: 1, max: 10080, step: 5 }) name="Rest Between" section="Rest" hint="Minutes on the World's clock" exposed=true
+resting = string(value="The shrine is cold and silent. Its strength has yet to return.") name="Message While Resting" section="Rest" hint="Shown when touched too soon" exposed=true
+memory = string(value="") name="Remembered As" section="Rest" hint="Give each shrine its own name when several triggers share this board; empty: the board's own" exposed=true
+effect = vfxPrefab(value=heal_motes) name="Effect" section="Look" hint="Played over the shrine" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-cd: logic_cooldown "60m Cooldown" in:key=shrine_cd in:minutes=60
-nearby: logic_get_entities_radius "Entities Within 4 Tiles" in:radius=4
-each: logic_for_each_entity "For Each Nearby"
-heal_roll: logic_random_int "Heal Roll (10-25)" in:min=10 in:max=25
-heal: logic_heal "Shrine Blessing"
-vfx: logic_play_vfx "Radiant Pulse" in:prefab=heal_motes in:intensity=1.3
+v_radius: logic_float "Radius" property=radius
+v_heal: logic_dice "Healing" property=healing
+v_bless: logic_buff_ref "Blessing" property=blessing
+v_rounds: logic_int "Blessing Rounds" property=blessing_rounds
+v_wait: logic_int "Rest Between" property=wait
+v_resting: logic_string "Message While Resting" property=resting
+v_memory: logic_string "Remembered As" property=memory
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+cd: logic_cooldown "Rested?"
+nearby: logic_get_entities_radius "Everyone Near"
+heal: logic_heal "Heal"
+bless: logic_modify_buff "Bless"
+vfx: logic_play_vfx "Shrine Light" in:intensity=1.3
+still: piece:world.cue "Still Resting"
 
 [edges]
 root.exec -> cd.exec
-cd.ready -> each.exec
+v_memory.value -> cd.key
+v_wait.value -> cd.minutes
+cd.ready -> heal.exec
 root.activeMap -> nearby.map
 root.position -> nearby.center
-nearby.entities -> each.list
-each.loop -> heal.exec
-each.item -> heal.target
-heal_roll.value -> heal.amount
-each.done -> vfx.exec
+v_radius.value -> nearby.radius
+nearby.entities -> heal.target
+v_heal.value -> heal.amount
+heal.next -> bless.exec
+nearby.entities -> bless.target
+v_bless.value -> bless.buff
+v_rounds.value -> bless.rounds
+bless.next -> vfx.exec
 root.activeMap -> vfx.targetMap
 root.position -> vfx.position
+v_effect.value -> vfx.prefab
+cd.cooling -> still.exec
+v_resting.value -> still.message

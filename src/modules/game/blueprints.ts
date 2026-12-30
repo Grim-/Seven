@@ -1,6 +1,6 @@
 import { CHARACTER_TEMPLATES, CREATURE_TEMPLATES, catalogFrom } from '@shared/game/defs'
 import { GAME_BESTIARY } from '@shared/game/templateKinds'
-import { registerBlueprintProvider } from '../../engine/worlds/blueprints'
+import { registerBlueprintProvider } from '../../engine/worlds/bestiaries'
 import { WorldError } from '../../engine/worlds/store'
 import { gameDefs } from './store'
 

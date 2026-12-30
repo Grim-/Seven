@@ -11,6 +11,7 @@ type Drag<M extends string> = ReturnType<typeof useSpaceDrag<M>>
 export function ScaleTurnHandles<M extends string>({ drag, box, scale, turn }: { drag: Drag<M>; box: RefObject<HTMLElement | null>; scale: M; turn?: M }) {
   const grip = (mode: M) => ({
     'data-hit': true,
+    'data-keep': true,
     'data-canvas-ui': true,
     onPointerDown: (e: PointerEvent) => {
       e.preventDefault()
@@ -18,7 +19,7 @@ export function ScaleTurnHandles<M extends string>({ drag, box, scale, turn }: {
     },
     onPointerMove: drag.move,
     onPointerUp: drag.end,
-    onPointerCancel: drag.end
+    onPointerCancel: drag.cancel
   })
   return (
     <>

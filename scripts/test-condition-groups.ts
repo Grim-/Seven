@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import './support/viteGlob'
 
 await import('../src/shared/game/components')
-await import('../src/shared/game/rules/conditions')
+const { conditionLeafMetas, defaultCondition } = await import('../src/shared/game/rules/conditions')
 const { conditionFields, test } = await import('../src/shared/game/core')
 const { convertConditionGroups } = await import('../src/engine/conversions/trees/conditionGroups')
 
@@ -39,6 +39,15 @@ describe('condition fields', () => {
     assert.equal(conditionFields('class').id.templateKind, 'game_class')
     assert.equal(conditionFields('trait').id.templateKind, 'game_trait')
     assert.equal(conditionFields('stat').stat.templateKind, 'stat')
-    assert.deepEqual(conditionFields('chance'), {})
+  })
+
+  it('every condition says all its fields, and a limit left empty limits nothing', () => {
+    for (const { kind } of conditionLeafMetas()) {
+      const { type: _type, ...start } = defaultCondition(kind)
+      for (const key of Object.keys(start)) assert.ok(key in conditionFields(kind), `${kind}.${key}`)
+    }
+    const stat = { ...ctx({}), stat: () => 12 }
+    assert.equal(test({ type: 'stat', stat: 'str', min: 12 }, stat), true)
+    assert.equal(test({ type: 'stat', stat: 'str', max: 11 }, stat), false)
   })
 })

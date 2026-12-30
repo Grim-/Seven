@@ -1,7 +1,7 @@
-import { useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { mapBounds, mapObjects, mapThingKey, objectCenter, PROP_THING, type ConditionGating, type Wire, type PlaceVisitor, type MapData, type MapSpace, type CreatureSpawner } from '@shared/maps'
 import type { WorldEntity } from '@shared/world'
-import type { Bounds, Point, Shape, ShapeForm } from '@shared/shapes'
+import type { Bounds, Point, Shape, ShapeForm, Size } from '@shared/shapes'
 import type { TriggerDef } from '@shared/game/triggers'
 import { Viewport, type ViewFocus } from '../space/Viewport'
 import { boxPlace, boxSvg } from '../space/boxFrame'
@@ -46,6 +46,8 @@ export interface MapCanvasProps {
   /** The viewport's own zoom buttons; off where the surface has its own. */
   controls?: boolean
   suspendHits?: boolean
+  /** When set, drags of props, spawners, triggers, tokens, and groups snap to this tile grid (`Alt` inverts). */
+  snapTile?: Size
   selected?: string | null
   onPick?: (shape: Shape) => void
   onPickRegion?: (key: string) => void
@@ -75,8 +77,8 @@ export interface MapCanvasProps {
   selection?: string[]
   onSelection?: (keys: string[]) => void
   onSelectionMenu?: (e: MouseEvent, keys: string[]) => void
-  /** Dragging one of several picked things moves them all (`done` on release). */
-  onMoveSelection?: (keys: string[], by: Point, done: boolean) => void
+  /** Dragging one of several picked things moves them all (`done` on release, `'cancel'` on abort). */
+  onMoveSelection?: (keys: string[], by: Point, done: boolean | 'cancel') => void
   /** A plain drag on an empty spot draws a selection box (otherwise Shift-drag does). */
   dragSelects?: boolean
   wireDrag?: (from: string, to: string) => void
@@ -121,6 +123,7 @@ export function MapCanvas(props: MapCanvasProps) {
     zoomOnDoubleClick,
     controls,
     suspendHits = false,
+    snapTile,
     selected,
     onBlank,
     onBlankMenu,
@@ -166,9 +169,18 @@ export function MapCanvas(props: MapCanvasProps) {
   const [zoom, setZoom] = useState(1)
   const mapOriginRef = useRef<HTMLDivElement>(null)
   const activeSpawners = spawners ?? map.spawners ?? []
-  const standing = new Set(tokens.map((t) => t.visitor.sheet))
+  const standing = useMemo(() => new Set(tokens.map((t) => t.visitor.sheet)), [tokens])
   const marked = (placeKey: string) => (here[placeKey] ?? []).filter((v) => !standing.has(v.sheet))
-  const area = mapBounds(map)
+  const area = useMemo(() => mapBounds(map), [map])
+  const allObjects = useMemo(() => mapObjects(map.layers), [map.layers])
+  const objectCenters = useMemo(
+    () => new Map(allObjects.map((o) => [mapThingKey(PROP_THING, o.id), objectCenter(o, map.layers)])),
+    [allObjects, map.layers]
+  )
+  const shownPlaceShapes = useMemo(
+    () => placeShapes(shapes, places).filter((s) => !overlay || s.id !== selected),
+    [shapes, places, overlay, selected]
+  )
   const things = () => collectThings({ props, zoom })
   const enter = insides?.onEnter
   const claim = enter && insides
@@ -178,7 +190,11 @@ export function MapCanvas(props: MapCanvasProps) {
         return Boolean(spot)
       }
     : undefined
-  const picking = useThingPicking({ area, enabled: !suspendHits, things, selection, onSelection, onSelectionMenu, wireDrag, intercept, onMoveSelection, claim })
+  const picking = useThingPicking({ area, enabled: !suspendHits, things, selection, snapTile, onSelection, onSelectionMenu, wireDrag, intercept, onMoveSelection, claim })
+  const effectiveObjects = useMemo<MapObjectHandlers>(
+    () => (snapTile && !objects.snapTile ? { ...objects, snapTile } : objects),
+    [objects, snapTile]
+  )
   const shownLinks = wireDrag ? links : links.filter((l) => linkFocus.includes(l.from) || linkFocus.includes(l.to))
   const needThings = selection.length > 1 || shownLinks.length > 0 || Boolean(isOff)
   const all = needThings ? things() : []
@@ -221,15 +237,15 @@ export function MapCanvas(props: MapCanvasProps) {
           size={area}
           origin={area}
           variant="place"
-          shapes={placeShapes(shapes, places).filter((s) => !overlay || s.id !== selected)}
+          shapes={shownPlaceShapes}
           selected={selected}
           routed
           marks={(s) => (marked(s.id).length ? <PresenceMarkers visitors={marked(s.id)} onMenu={onCharacterMenu && ((e, v) => onCharacterMenu(e, v, s.id))} /> : null)}
         />
         {/* Everything else is drawn from the map's own 0,0, wherever in the map that is. */}
         <div ref={mapOriginRef} style={{ left: -area.x, top: -area.y }} className="absolute">
-        <MapObjects.Provider value={objects}>
-          <HeldMapLayers held={held} space={map.space}>
+        <MapObjects.Provider value={effectiveObjects}>
+          <HeldMapLayers held={held} space={map.space} camera={camera}>
             <FarMapPicture map={map} />
             <LayerStack map={map} gating={layerGating} propGating={propGating} flags={flags} />
           </HeldMapLayers>
@@ -241,7 +257,7 @@ export function MapCanvas(props: MapCanvasProps) {
             <rect x={area.x} y={area.y} width={area.w} height={area.h} className="stroke-line" strokeWidth={1} strokeDasharray="4 6" vectorEffect="non-scaling-stroke" />
           </svg>
         )}
-        {props.placeObjects && mapObjects(map.layers).map(object => {
+        {props.placeObjects && allObjects.map(object => {
           const key = props.placeObjects?.get(object.id)
           if (!key || !object.visible) return null
           const at = objectCenter(object, map.layers)
@@ -256,8 +272,9 @@ export function MapCanvas(props: MapCanvasProps) {
           <TriggerOverlay
             area={area}
             triggers={triggers}
-            objectCenters={new Map(mapObjects(map.layers).map((o) => [mapThingKey(PROP_THING, o.id), objectCenter(o, map.layers)]))}
+            objectCenters={objectCenters}
             selected={selectedTrigger}
+            snapTile={snapTile}
             onPick={onPickTrigger}
             onMove={suspendHits ? undefined : onMoveTrigger}
             onReshape={suspendHits ? undefined : onReshapeTrigger}
@@ -266,9 +283,9 @@ export function MapCanvas(props: MapCanvasProps) {
           />
         )}
         {activeSpawners.length > 0 && (
-          <SpawnerLayer spawners={activeSpawners} selectedId={selectedSpawner ?? null} onSelect={onPickSpawner ?? (() => {})} onMove={onMoveSpawner ?? (() => {})} onMenu={onSpawnerMenu} />
+          <SpawnerLayer spawners={activeSpawners} selectedId={selectedSpawner ?? null} snapTile={snapTile} onSelect={onPickSpawner ?? (() => {})} onMove={onMoveSpawner ?? (() => {})} onMenu={onSpawnerMenu} />
         )}
-        {tokens.length > 0 && <TokenLayer tokens={tokens} handlers={onToken} mapSize={tokenSizeOf(map)} />}
+        {tokens.length > 0 && <TokenLayer tokens={tokens} handlers={onToken} mapSize={tokenSizeOf(map)} snapTile={snapTile} />}
         {off.length > 0 && <OffMarks things={off} />}
         {shownLinks.length > 0 && <LinkLines area={area} links={shownLinks} things={all} label={linkLabel} onMenu={onLinkMenu} />}
         {rings.length > 0 && <SelectionRings things={rings} />}
@@ -280,7 +297,7 @@ export function MapCanvas(props: MapCanvasProps) {
         <MapPointPickBanner />
       </div>
       <LiveMapLayers held={held} live={live} space={map.space}>{overlay}</LiveMapLayers>
-      {!still && <MapVfxLayer map={map} originRef={mapOriginRef} zoom={zoom} />}
+      {!still && <MapVfxLayer map={map} originRef={mapOriginRef} camera={camera} zoom={zoom} />}
     </Viewport>
   )
 }

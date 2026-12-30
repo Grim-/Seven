@@ -9,7 +9,7 @@ import { cleanEntityRecord, cleanSaveNpcs, type SaveNpcState } from '../worldNpc
 import { cleanBattleRecord, type BattleRecord } from './state/battle'
 import { cleanSaveFactionState, type SaveFactionState } from './factions'
 import { cleanWorldEventRuntime, type WorldEventRuntime } from './worldEvents'
-import { cleanSaveAtmosphere, type SaveAtmosphereState } from './weather'
+import { cleanMapAtmospheres, cleanSaveAtmosphere, type MapAtmospheres, type SaveAtmosphereState } from './weather'
 import { cleanEnactedDecrees, type EnactedDecreeRecord } from './commandTable'
 import { cleanStoryboardRun, type StoryboardRunState } from './storyboards/run'
 import { cleanBeings, type BeingRecord } from './beings/being'
@@ -217,8 +217,10 @@ export interface GameSave {
   factions?: Record<string, SaveFactionState>
   mapLayers?: Record<string, Record<string, SaveMapLayerState>>
   spawnerStates?: Record<string, Record<string, SaveSpawnerState>>
-  /** Save-level DM / Storyboard atmosphere & weather override. */
+  /** The World's weather and mood, for every map without its own. Ask `atmosphereAt` what a map has. */
   atmosphere?: SaveAtmosphereState
+  /** The weather maps have of their own. */
+  mapAtmospheres?: MapAtmospheres
   /** WorldPulse: append-only log of WorldBeats bridging Play View, Storyboards, World Sim, and Agents. */
   pulse?: WorldPulseState | null
   /** Storyboard IDs already completed in this save (for `once: true` triggers). */
@@ -355,6 +357,7 @@ export function cleanSave(raw: unknown, id: string): GameSave {
   const respawn = cleanRespawn(v.respawn)
   const combatGrace = cleanCombatGrace(v.combatGrace)
   const atmosphere = cleanSaveAtmosphere(v.atmosphere)
+  const mapAtmospheres = cleanMapAtmospheres(v.mapAtmospheres)
   const enactedDecrees = cleanEnactedDecrees(v.enactedDecrees)
   const beings = cleanBeings(v.beings)
   const voyages = cleanVoyages(v.voyages)
@@ -405,6 +408,7 @@ export function cleanSave(raw: unknown, id: string): GameSave {
       ? { spawnerStates: v.spawnerStates as GameSave['spawnerStates'] }
       : {}),
     ...(atmosphere ? { atmosphere } : {}),
+    ...(Object.keys(mapAtmospheres).length ? { mapAtmospheres } : {}),
     ...(completedStoryboards.length ? { completedStoryboards } : {}),
     ...(Object.keys(storyboardRuns).length ? { storyboardRuns } : {}),
     ...(enactedDecrees ? { enactedDecrees } : {}),

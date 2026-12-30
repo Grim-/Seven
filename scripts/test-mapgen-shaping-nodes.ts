@@ -3,13 +3,10 @@
  * `npx tsx --tsconfig tsconfig.node.json scripts/test-mapgen-shaping-nodes.ts`
  * Exits 1 on any failure.
  */
-import fs from 'node:fs'
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import './support/viteGlob'
 
-await import('../src/shared/mapGen/registerGenerators')
-const { mapNodeRegistry } = await import('../src/shared/extensions/mapGen/nodes')
+// Registers the built-in materials, biomes and nodes, as the app does.
+const { mapNodeRegistry } = await import('../src/shared/mapGen')
 const {
   MAP_GRAPH_KIND,
   evaluateGraph,
@@ -18,11 +15,6 @@ const {
   parseMapRecipeDsl,
   valuePart
 } = await import('../src/shared/graphTypes')
-
-for (const sub of ['materials', 'biomes', 'nodes/defs']) {
-  const dir = path.resolve('src/shared/mapGen', sub)
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts')).sort()) await import(pathToFileURL(path.join(dir, f)).href)
-}
 
 let failed = 0
 const out = (line: string) => process.stdout.write(`${line}\n`)

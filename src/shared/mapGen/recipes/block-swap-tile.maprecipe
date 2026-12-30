@@ -1,0 +1,45 @@
+[meta]
+id = builtin:block:swap-tile
+name = Swap a Tile
+tags = block, change, ground
+category = Building Blocks
+order = 224
+size = 96
+seed = block-swap-tile
+description = Turns one Tile into another over the map you give it, all of it or in patches. Everything else stays as it is.
+
+[properties]
+from = tile(value=loam) name="Turn This" section="Tiles" exposed=true
+to = tile(value=grass) name="Into This" section="Tiles" exposed=true
+amount = float(value=1, span={ min: 0, max: 1, step: 0.05 }) name="How Much" section="Patches" hint="1 swaps all of it" exposed=true
+spacing = vec2(value=[0.1, 0.18], span={ min: 0.01, max: 0.4, step: 0.005 }) name="Patch Spacing" section="Patches" hint="Low and high: smaller is bigger patches. Used when How Much is under 1" exposed=true
+
+[nodes]
+p_from = value_tile property=from at=-260,180
+p_to = value_tile property=to at=-260,280
+p_amount = value_unit property=amount at=-260,380
+p_spacing = value_vec2 property=spacing at=-260,480
+n_map = map_in at=60,180
+n_pick = select_tile at=340,420
+n_noise = noise_mask at=60,700
+n_even = remap at=340,700
+n_keep = math_invert at=340,960
+n_at = math_step at=620,700
+n_swap = math_multiply at=900,420
+n_fill = fill_map at=900,180
+n_out = map_output(layerName=Swap, goBetween=true) at=1200,180
+
+[wires]
+n_map.out.tiles -> n_pick.tiles
+p_from.value -> n_pick.tile
+p_spacing.value -> n_noise.scale
+n_noise.noise -> n_even.in
+p_amount.value -> n_keep.in
+n_even.out -> n_at.in
+n_keep.out -> n_at.edge
+n_pick.mask -> n_swap.a
+n_at.out -> n_swap.b
+n_map.out -> n_fill.in
+n_swap.out -> n_fill.mask
+p_to.value -> n_fill.fill
+n_fill.out -> n_out.map

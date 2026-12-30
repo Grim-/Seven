@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { Plus, Unlink } from 'lucide-react'
-import { CascadingPickerMenu, type CascadingPickerItem } from '../ui'
+import { CascadingPickerMenu, Toggle, type CascadingPickerItem } from '../ui'
 import type { Point2D } from '../canvasEditor'
-import type { GraphNodeTemplate } from './types'
+import type { GraphNodeTemplate, NodeOffer } from './types'
 import { TONE_COLOR } from './portTones'
 
 export interface QuickSpawnMenuState {
@@ -12,6 +12,8 @@ export interface QuickSpawnMenuState {
   connectFrom?: { nodeId: string; portId: string; existingEdgeId?: string }
   /** When set, picking a node creates a brand-new dynamic output port on `nodeId` AND spawns + wires the new node! */
   addDynamicFrom?: { nodeId: string }
+  /** When set, the picked node goes in the middle of this wire. */
+  betweenEdgeId?: string
 }
 
 /**
@@ -22,11 +24,19 @@ export function NodeSpawnMenu({
   state,
   stageRef,
   templates,
+  offer = null,
+  showAll,
+  onShowAll,
   onDisconnectExisting,
   onAddEmptyPin,
   onPick,
   onClose
 }: {
+  /** The nodes the wire fits: only these are listed, each saying which input it would go into, unless `showAll`. */
+  offer?: NodeOffer | null
+  showAll?: boolean
+  /** Shows a switch for `showAll`; without it only fitting nodes can be listed. */
+  onShowAll?: (next: boolean) => void
   state: QuickSpawnMenuState
   stageRef: React.RefObject<HTMLDivElement | null>
   templates: readonly GraphNodeTemplate[]
@@ -35,19 +45,27 @@ export function NodeSpawnMenu({
   onPick: (template: GraphNodeTemplate) => void
   onClose: () => void
 }) {
+  const everything = Boolean(showAll && onShowAll)
   const items = useMemo<CascadingPickerItem[]>(
     () =>
-      templates.map((tpl) => ({
-        id: tpl.id ?? tpl.kind,
-        label: tpl.label,
-        description: tpl.description,
-        group: tpl.group?.trim() || 'Nodes',
-        groupOrder: tpl.groupOrder,
-        subgroup: tpl.subgroup?.trim() || 'General',
-        tone: TONE_COLOR[tpl.tone ?? 'default'],
-        icon: tpl.icon ?? <Plus className="h-3.5 w-3.5" />
-      })),
-    [templates]
+      templates.flatMap((tpl) => {
+        const fit = offer?.fit(tpl)
+        if (offer && !fit && !everything) return []
+        return [
+          {
+            id: tpl.id ?? tpl.kind,
+            label: tpl.label,
+            description: tpl.description,
+            group: tpl.group?.trim() || 'Nodes',
+            groupOrder: tpl.groupOrder,
+            subgroup: tpl.subgroup?.trim() || 'General',
+            tone: TONE_COLOR[tpl.tone ?? 'default'],
+            icon: tpl.icon ?? <Plus className="h-3.5 w-3.5" />,
+            ...(offer ? { note: fit ? `→ ${fit.into}` : undefined, rank: fit?.rank ?? Infinity } : {})
+          }
+        ]
+      }),
+    [templates, offer, everything]
   )
 
   const menuW = 236
@@ -62,13 +80,17 @@ export function NodeSpawnMenu({
 
   const title = state.addDynamicFrom
     ? 'Add Output & Connect'
-    : state.connectFrom
-      ? 'Connect to Node'
-      : 'Add Node'
+    : (offer?.title ?? (state.connectFrom ? 'Connect to Node' : 'Add Node'))
 
   const headerExtra =
-    onDisconnectExisting || onAddEmptyPin ? (
+    onDisconnectExisting || onAddEmptyPin || onShowAll ? (
       <>
+        {onShowAll && (
+          // Keeps the cursor in the search box while the switch is clicked.
+          <div onMouseDown={(e) => e.preventDefault()} title="Also list nodes this wire can't go into: they are added without a wire">
+            <Toggle checked={everything} onChange={onShowAll} label="Show all nodes" />
+          </div>
+        )}
         {onDisconnectExisting && (
           <button
             type="button"
@@ -106,7 +128,7 @@ export function NodeSpawnMenu({
       <CascadingPickerMenu
         title={title}
         placeholder="Type to search nodes…"
-        emptyText="No matching nodes."
+        emptyText={offer && !everything ? (onShowAll ? 'No matching node takes this wire. Show all nodes to see the rest.' : 'No matching node fits on this wire.') : 'No matching nodes.'}
         items={items}
         headerExtra={headerExtra}
         resetKey={state}

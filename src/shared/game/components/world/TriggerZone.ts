@@ -179,6 +179,7 @@ export function objectAttachedTriggers(
 
       out.push({
         id: `obj_tz:${obj.id}:${i}`,
+        object: obj.id,
         name: obj.name || 'Object Trigger',
         shape: {
           kind: 'box',

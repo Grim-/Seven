@@ -1,0 +1,59 @@
+[meta]
+id = explosion
+name = "Explosion"
+tags = explosion, fire, area, barrel
+category = hazards
+dmCallable = true
+description = "A barrel, a rune, a spell gone wrong: full damage at the middle, less the further away you stand. Its Signal can set off the next one."
+order = 23
+
+[properties]
+radius = float(value=5, span={ min: 1, max: 30, step: 0.5 }) name="Radius" section="Blast" hint="How many tiles it reaches" exposed=true
+damage = dice(value="6d6") name="Damage" section="Blast" hint="At the middle; one roll for each of them" exposed=true
+edge = float(value=0.25, span={ min: 0, max: 1, step: 0.05 }) name="Damage at the Edge" section="Blast" hint="Share of it felt at the very edge: 0.25 is a quarter" exposed=true
+damage_type = damageType(value=fire) name="Damage Type" section="Blast" hint="What resistances it is weighed against" exposed=true
+effect = vfxPrefab(value=fireball_explosion) name="Effect" section="Look" hint="Played at the middle" exposed=true
+after_signal = signal(value=explosion) name="Signal After" section="Chain" hint="Heard by every board listening for it, such as another barrel" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_radius: logic_float "Radius" property=radius
+v_damage: logic_dice "Damage" property=damage
+v_edge: logic_float "Damage at the Edge" property=edge
+v_type: logic_damage_type "Damage Type" property=damage_type
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+v_signal: logic_signal_ref "Signal After" property=after_signal
+vfx: logic_play_vfx "Blast" in:intensity=1.6
+near: logic_get_entities_radius "Everyone Near"
+each: logic_for_each_entity "Each of Them"
+who: logic_get_entity_info "Where They Stand"
+far: logic_distance2d "How Far Away"
+share: logic_map_range "Less Further Out" in:from=0 in:atFrom=1
+felt: logic_mul "What They Feel"
+hit: logic_deal_damage "Hurt Them"
+tell: logic_emit_signal "Set Off the Next"
+
+[edges]
+root.exec -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position
+v_effect.value -> vfx.prefab
+vfx.next -> each.exec
+root.activeMap -> near.map
+root.position -> near.center
+v_radius.value -> near.radius
+near.entities -> each.list
+each.loop -> hit.exec
+each.item -> hit.target
+each.item -> who.target
+root.position -> far.a
+who.position -> far.b
+far.distance -> share.value
+v_radius.value -> share.to
+v_edge.value -> share.atTo
+v_damage.value -> felt.a
+share.result -> felt.b
+felt.result -> hit.amount
+v_type.value -> hit.type
+each.done -> tell.exec
+v_signal.value -> tell.signal

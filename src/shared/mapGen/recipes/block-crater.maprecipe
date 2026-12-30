@@ -1,0 +1,66 @@
+[meta]
+id = builtin:block:crater
+name = Crater
+tags = block, stamp, crater
+category = Building Blocks
+order = 203
+size = 32
+seed = block-crater
+description = A crater with a raised rim and a floor you choose, to stamp onto a map: scorched earth, a lava pit, a sinkhole. Nothing around it is touched.
+
+[properties]
+rim_tile = tile(value=rock) name="Rim" section="Tiles" exposed=true
+floor_tile = tile(value=cracked_earth) name="Floor" section="Tiles" exposed=true
+middle_tile = tile(value=lava) name="Middle" section="Tiles" exposed=true
+middle_size = float(value=0.35, span={ min: 0, max: 1, step: 0.05 }) name="Middle Size" section="Shape" hint="Its share of the crater: 0 has none" exposed=true
+radius = float(value=0.42, span={ min: 0.1, max: 0.48, step: 0.01 }) name="Crater Size" section="Shape" hint="Its share of the piece" exposed=true
+rim_width = float(value=0.2, span={ min: 0.05, max: 0.9, step: 0.05 }) name="Rim Width" section="Shape" hint="Its share of the crater" exposed=true
+roughness = float(value=0.3, span={ min: 0, max: 0.6, step: 0.05 }) name="Rough Edges" section="Shape" hint="0 is a clean circle" exposed=true
+
+[nodes]
+p_rim = value_tile property=rim_tile at=-260,180
+p_floor = value_tile property=floor_tile at=-260,280
+p_middle = value_tile property=middle_tile at=-260,380
+p_middleSize = value_unit property=middle_size at=-260,480
+p_radius = value_unit property=radius at=-260,580
+p_rimWidth = value_unit property=rim_width at=-260,680
+p_rough = value_unit property=roughness at=-260,780
+n_root = root(size=[32, 32]) at=60,180
+n_round = gradient_radial at=340,420
+n_noise = noise_mask at=60,700
+n_bumps = math_multiply at=340,700
+n_uneven = math_subtract at=620,420
+n_shape = math_step(edge=0.02) at=900,420
+n_basin = math_step at=900,700
+n_middleFrom = math_invert at=340,960
+n_middleAt = math_step at=620,960
+n_middleIn = math_multiply at=900,960
+n_rim = fill_map at=1180,180
+n_floor = fill_map at=1460,180
+n_middle = fill_map at=1740,180
+n_out = map_output(layerName=Crater, goBetween=true) at=2020,180
+
+[wires]
+p_radius.value -> n_round.radius
+n_noise.noise -> n_bumps.a
+p_rough.value -> n_bumps.b
+n_round.out -> n_uneven.a
+n_bumps.out -> n_uneven.b
+n_uneven.out -> n_shape.in
+n_uneven.out -> n_basin.in
+p_rimWidth.value -> n_basin.edge
+p_middleSize.value -> n_middleFrom.in
+n_round.out -> n_middleAt.in
+n_middleFrom.out -> n_middleAt.edge
+n_middleAt.out -> n_middleIn.a
+n_basin.out -> n_middleIn.b
+n_root.out -> n_rim.in
+n_shape.out -> n_rim.mask
+p_rim.value -> n_rim.fill
+n_rim.out -> n_floor.in
+n_basin.out -> n_floor.mask
+p_floor.value -> n_floor.fill
+n_floor.out -> n_middle.in
+n_middleIn.out -> n_middle.mask
+p_middle.value -> n_middle.fill
+n_middle.out -> n_out.map

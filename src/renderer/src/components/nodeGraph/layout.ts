@@ -23,6 +23,8 @@ export type GraphInputRow =
   | { kind: 'section'; label: string }
   | { kind: 'add' }
   | { kind: 'fold' }
+  /** Nothing on the left: the row is an output's. */
+  | { kind: 'blank' }
 
 /** One row of a node's right column (including inline draggable step rows beneath `ordered` output ports). */
 export type GraphOutputRow =
@@ -33,8 +35,9 @@ export type GraphOutputRow =
 /**
  * A node's left column, top to bottom: its inputs above `foldAt`, the add-input row, the fold row,
  * then the rest of its inputs — each group (`GraphPort.section`) under its own heading row.
+ * A fold row with tabs has its line to itself, so it comes below every output row (`edges` for the step rows among them).
  */
-export function inputRows(node: GraphNodeItem): GraphInputRow[] {
+export function inputRows(node: GraphNodeItem, edges?: readonly GraphEdgeItem[]): GraphInputRow[] {
   const inputs = node.inputs ?? []
   const split = node.foldLabel ? Math.min(inputs.length, node.foldAt ?? inputs.length) : inputs.length
   const withSections = (ports: GraphPort[]): GraphInputRow[] => {
@@ -45,9 +48,11 @@ export function inputRows(node: GraphNodeItem): GraphInputRow[] {
       return [...head, { kind: 'port', port }]
     })
   }
+  const above: GraphInputRow[] = [...withSections(inputs.slice(0, split)), ...(node.addInputLabel ? [{ kind: 'add' } as const] : [])]
+  const outputs = node.foldLabel && node.foldTabs?.length ? portAndStepRows(node, edges).length : 0
   return [
-    ...withSections(inputs.slice(0, split)),
-    ...(node.addInputLabel ? [{ kind: 'add' } as const] : []),
+    ...above,
+    ...Array.from({ length: Math.max(0, outputs - above.length) }, () => ({ kind: 'blank' }) as const),
     ...(node.foldLabel ? [{ kind: 'fold' } as const] : []),
     ...withSections(inputs.slice(split))
   ]
@@ -72,6 +77,9 @@ export function outputRows(node: GraphNodeItem, edges?: readonly GraphEdgeItem[]
   return rows
 }
 
+/** The right column's rows beside the inputs: all but the add-output row, which goes under everything. */
+export const portAndStepRows = (node: GraphNodeItem, edges?: readonly GraphEdgeItem[]): GraphOutputRow[] => outputRows(node, edges).filter((r) => r.kind !== 'addOutput')
+
 /** Centre Y (from the node's top) of row `idx` of the port rows. */
 export function portRowCenter(node: GraphNodeItem, idx: number): number {
   return NODE_HEADER_HEIGHT + measureBodyHeight(node) + 5 + idx * NODE_PORT_ROW_HEIGHT + Math.round(NODE_PORT_ROW_HEIGHT / 2)
@@ -80,8 +88,8 @@ export function portRowCenter(node: GraphNodeItem, idx: number): number {
 export function measureNodeHeight(node: GraphNodeItem, edges?: readonly GraphEdgeItem[]): number {
   if (node.collapsed) return NODE_HEADER_HEIGHT
   if (node.height && node.height > 0) return node.height
-  const inRows = inputRows(node).length
-  const outRowsWithoutAdd = outputRows(node, edges).filter((r) => r.kind !== 'addOutput').length
+  const inRows = inputRows(node, edges).length
+  const outRowsWithoutAdd = portAndStepRows(node, edges).length
   const extraAddRow = node.addOutputLabel ? 1 : 0
   const ports = Math.max(1, Math.max(inRows, outRowsWithoutAdd) + extraAddRow)
   return NODE_HEADER_HEIGHT + measureBodyHeight(node) + ports * NODE_PORT_ROW_HEIGHT + 10 + measureFooterHeight(node)
@@ -94,11 +102,12 @@ export function measureNodeWidth(node: GraphNodeItem): number {
 export function inputPortPoint(
   node: GraphNodeItem,
   offset: Point2D = { x: 0, y: 0 },
-  portId?: string
+  portId?: string,
+  edges?: readonly GraphEdgeItem[]
 ): Point2D {
   const wireable = node.inputs?.filter((p) => p.wireable !== false) ?? []
   if (wireable.length > 0 && !node.collapsed && (!node.headerInput || portId)) {
-    const rows = inputRows(node)
+    const rows = inputRows(node, edges)
     const wanted = portId ?? wireable[0].id
     const rawIdx = rows.findIndex((r) => r.kind === 'port' && r.port.id === wanted)
     const idx = rawIdx >= 0 ? rawIdx : rows.findIndex((r) => r.kind === 'port' && r.port.wireable !== false)
@@ -114,9 +123,9 @@ export function inputPortPoint(
 export const FOLD_DROP_PORT = '$fold'
 
 /** Centre of a node's fold row. */
-export function foldRowPoint(node: GraphNodeItem, offset: Point2D = { x: 0, y: 0 }): Point2D {
+export function foldRowPoint(node: GraphNodeItem, offset: Point2D = { x: 0, y: 0 }, edges?: readonly GraphEdgeItem[]): Point2D {
   if (node.collapsed) return inputPortPoint(node, offset)
-  const idx = Math.max(0, inputRows(node).findIndex((r) => r.kind === 'fold'))
+  const idx = Math.max(0, inputRows(node, edges).findIndex((r) => r.kind === 'fold'))
   return { x: node.x + offset.x, y: node.y + offset.y + portRowCenter(node, idx) }
 }
 
@@ -162,8 +171,8 @@ export function addOutputPortPoint(
   offset: Point2D = { x: 0, y: 0 },
   edges?: readonly GraphEdgeItem[]
 ): Point2D {
-  const inCount = inputRows(node).length
-  const outCount = outputRows(node, edges).filter((r) => r.kind !== 'addOutput').length
+  const inCount = inputRows(node, edges).length
+  const outCount = portAndStepRows(node, edges).length
   const idx = Math.max(inCount, outCount)
   const w = measureNodeWidth(node)
   if (node.collapsed) return { x: node.x + offset.x + w, y: node.y + offset.y + Math.round(NODE_HEADER_HEIGHT / 2) }
@@ -202,6 +211,22 @@ export const wireSamples = (from: Point2D, to: Point2D, count: number): Point2D[
  * Exact cubic Bézier midpoint at t = 0.5 for placing interactive wire-cut badges cleanly on the curve.
  */
 export const bezierWireMidpoint = (from: Point2D, to: Point2D): Point2D => wirePointAt(from, to, 0.5)
+
+const segmentDistance = (a: Point2D, b: Point2D, p: Point2D): number => {
+  const [dx, dy] = [b.x - a.x, b.y - a.y]
+  const along = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+  return Math.hypot(p.x - a.x - along * dx, p.y - a.y - along * dy)
+}
+
+/** How far a point is from the drawn wire; Infinity when it is more than `reach` from it. */
+export function wireDistance(from: Point2D, to: Point2D, p: Point2D, reach: number): number {
+  // The curve never leaves the box around its control points.
+  const [xs, ys] = [wireControls(from, to).map((c) => c.x), wireControls(from, to).map((c) => c.y)]
+  if (p.x < Math.min(...xs) - reach || p.x > Math.max(...xs) + reach || p.y < Math.min(...ys) - reach || p.y > Math.max(...ys) + reach) return Infinity
+  const points = wireSamples(from, to, 24)
+  const nearest = Math.min(...points.slice(1).map((b, i) => segmentDistance(points[i], b, p)))
+  return nearest <= reach ? nearest : Infinity
+}
 
 export function graphContentBounds(nodes: readonly GraphNodeItem[], edges?: readonly GraphEdgeItem[]): Rect2D {
   if (!nodes.length) return { x: 0, y: 0, w: 1200, h: 720 }

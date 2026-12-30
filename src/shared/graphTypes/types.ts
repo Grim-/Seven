@@ -26,6 +26,7 @@ export type GraphTypeDomain =
   | 'entityList'
   | 'ref'
   | 'destination'
+  | 'setting'
 
 /**
  * One wireable type, shared by every graph kind. Numbers are lanes of Floats (Vector2 = 2 lanes);
@@ -69,6 +70,12 @@ export interface GraphTypeDef extends RegisteredExtension {
   readonly valueNode?: GraphValueNodeSpec
   /** Its values carry tags (a character's, an Item's, a World's): it wires into a Has Tag check. */
   readonly tagged?: boolean
+  /** No wire carries it: an input of it is only ever set on the node. */
+  readonly unwired?: boolean
+  /** The entry kind its stored value is the id of (an Item, a Faction): exports bring that entry along, and a game param naming one is set through this type. */
+  readonly names?: string
+  /** How a value of this type reads in a few words (what a wire carried in a run); without it, what its control would store. `nameOf` names a stored id. */
+  describe?(value: GraphValue, nameOf: (id: string) => string): string
   /** The value an unwired port holds from what its control stored (numbers, a code, a choice); null if unreadable. */
   inline?(raw: unknown): GraphValue | null
   /** What its control would store for a value: the reverse of `inline` (a config written from a graph reads it). */
@@ -115,6 +122,8 @@ export interface ConvertContext {
   map: MapValue | null
   ramp: RampSpec | null
   issues: string[]
+  /** The run's own random numbers, for a conversion that rolls. */
+  random?: () => number
 }
 
 /** A conversion rule's answer: what the port receives and how, or why it can't. */
@@ -129,6 +138,8 @@ export type ConversionOutcome =
 /** One row of the wiring matrix: the source/target pairs it covers and what it does with them. */
 export interface GraphConversion extends RegisteredExtension {
   readonly id: string
+  /** It rolls: converting the same value again may give another answer, so a run keeps the one it got. */
+  readonly rolls?: boolean
   applies(from: PortType, to: PortType): boolean
   resolve(from: PortType, to: PortType): ConversionOutcome
   /** The value turned into what `to` (the resolved result) takes. */

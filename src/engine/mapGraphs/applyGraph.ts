@@ -4,25 +4,25 @@ import { BoundedGraphCache } from '@shared/mapGen/boundedCache'
 import { transformedSource } from '@shared/mapGen/generatedSource'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import type { MapRef } from '@shared/mapGen/mapRef'
-import { bakeTarget, NO_MADE_LAND, outlineCellsEdit } from '@shared/mapBake'
-import { areaFrom0, areaShared } from '@shared/mapLayers/area'
+import { bakeTarget, NO_LAND, outlineCellsEdit } from '@shared/mapBake'
+import { areaShared } from '@shared/mapLayers/area'
 import { withSpaceCleared } from '@shared/mapLayers/completeMap'
-import { cellChangeOf } from '@shared/game/cellEdits'
 import { bakeOutline } from '../maps/bakeHost'
-import { readCellIds } from '../maps/chunkCells'
+import { readCellChange } from '../maps/chunkCells'
 import type { ChunkedMapRead } from '../maps/chunkFiles'
 import { engineBakeBatch } from '../maps/bakeBatch'
 import { terrainSource } from '../maps/terrainSource'
 import { MapUndoRecord } from '../maps/undoRecord'
 import { engineWork } from '../util/work'
 import { bakeStored, givenFrom, libraryGraph, placeStored, reportedSource, sameMap, storedTarget, type GraphRunOptions } from './run'
+import { withSuppliedPictures } from './host'
 import { freezeReads } from '@shared/mapGen/freeze'
 import { terrainTilesetFor } from '@shared/mapGen/writeMap'
 import { ensureDefaultMapTileset } from '../maps/defaultTileset'
 
-/** What a change kept by `record` did: the map as it is now (`now`), and the cells it took away and made since `before`. */
-function changeOf(record: MapUndoRecord, now: ChunkedMapRead, before: ReadonlySet<string>): AppliedChange {
-  return { undo: record.id, before: record.before, after: { map: now.outline, layers: now.layers }, cells: cellChangeOf(before, readCellIds(now)) }
+/** What a change kept by `record` did: the map as it is now (`now`), and the cells it took away and made since `start`, how the map was read then. */
+function changeOf(record: MapUndoRecord, start: ChunkedMapRead, now: ChunkedMapRead): AppliedChange {
+  return { undo: record.id, before: record.before, after: { map: now.outline, layers: now.layers }, cells: readCellChange(record.asItWas(start), now, record.changed()) }
 }
 
 /**
@@ -34,13 +34,16 @@ function changeOf(record: MapUndoRecord, now: ChunkedMapRead, before: ReadonlySe
  * and the map's other complete maps are left alone.
  */
 export async function applyGraph(input: GraphApply & { inputs?: Record<string, GraphValue> }): Promise<AppliedChange> {
+  return withSuppliedPictures(input.pictures, () => runApplyGraph(input))
+}
+
+async function runApplyGraph(input: GraphApply & { inputs?: Record<string, GraphValue> }): Promise<AppliedChange> {
   const { target, graph, clear, at, transform, label, inputs } = input
   const into = input.into ?? target.inside
   const stored = storedTarget(target)
   const start = stored.read()
   // Asked for no tileset, it draws with the default one.
   const tileset = input.tileset ?? terrainTilesetFor(start.outline, ensureDefaultMapTileset())
-  const before = readCellIds(start)
   const record = MapUndoRecord.start(start)
   const save = record.saving(stored.save, stored.read)
   const saving = { save, made: stored.made }
@@ -48,25 +51,26 @@ export async function applyGraph(input: GraphApply & { inputs?: Record<string, G
   try {
     const takes = graphTakes(graph, mapNodeRegistry)
     if (takes) {
-      // What it changes is read from the complete map an area at a time; a stamp reads only the area under it.
+      // What it changes is read from the complete map's full area (every chunk — generated, stamped, expanded, or painted).
       // It is read as it was before the change: a batch reads past its own chunks, into ones already changed.
       const changes = givenFrom({ ...target, inside: into }, graph, record.asItWas(start))
-      // A stamp changes what of it lies on made land; past that there is nothing to change.
-      const made = areaFrom0(changes.width, changes.height)
-      const under = at ? areaShared({ ...at, columns: graph.width, rows: graph.height }, made) : made
-      if (!under) throw new Error(`${start.outline.name} ${NO_MADE_LAND}`)
+      const full = changes.area
+      const under = at ? areaShared({ ...at, columns: graph.width, rows: graph.height }, full) : full
+      if (!under) throw new Error(`${start.outline.name} ${NO_LAND}`)
+      const offset = { column: under.column - full.column, row: under.row - full.row }
       const { source, issues } = await reportedSource(
         { ...graph, width: under.columns, height: under.rows },
         {
           env: {
             seed: seedNumber(graph.seed),
-            givenReader: givenAt(changes.given, under),
+            givenReader: givenAt(changes.given, offset),
             ...(inputs ? { inputs } : {})
           },
           cache: new BoundedGraphCache(),
           gathered: new Map()
         },
-        start.outline.id
+        start.outline.id,
+        true
       )
       if (!source) throw new Error(`${graph.name || label} gives no Map${issues.length ? ` (${issues.join('; ')})` : ''}.`)
       if (source.width !== under.columns || source.height !== under.rows) {
@@ -87,7 +91,8 @@ export async function applyGraph(input: GraphApply & { inputs?: Record<string, G
           cache: new BoundedGraphCache(),
           gathered: new Map()
         },
-        start.outline.id
+        start.outline.id,
+        true
       )
       if (!made.source) throw new Error(`${graph.name || label} gives no Map${made.issues.length ? ` (${made.issues.join('; ')})` : ''}.`)
       const source = transform ? transformedSource(made.source, transform) : made.source
@@ -103,10 +108,10 @@ export async function applyGraph(input: GraphApply & { inputs?: Record<string, G
         await bakeStored(read, { generated: source, into: goes?.id, label, tileset, generator, terrain }, saving, (o) => (goes ? withSpaceCleared(o, goes.id) : o))
       }
     }
-    return changeOf(record, stored.read(), before)
+    return changeOf(record, start, stored.read())
   } catch (err) {
     // Whatever was saved before it failed or was stopped is put back, so the map is never left half changed.
-    await engineWork.run({ label: `Putting back ${start.outline.name}`, area: 'maps', unit: 'chunks', subject: start.outline.id, cancellable: false }, (work) => record.restore(stored.save, engineBakeBatch(), work))
+    await engineWork.run({ label: `Restoring ${start.outline.name}`, area: 'maps', unit: 'sections', subject: start.outline.id, blocking: true, immediate: true, cancellable: false }, (work) => record.restore(stored.save, engineBakeBatch(), work))
     record.drop()
     throw err
   }
@@ -135,21 +140,15 @@ export async function undoChange(target: MapRef, id: string): Promise<AppliedCha
   const record = recordOf(id)
   const stored = storedTarget(target)
   const start = stored.read()
-  const before = readCellIds(start)
   const back = MapUndoRecord.start(start)
-  await engineWork.run({ label: `Undoing on ${start.outline.name}`, area: 'maps', unit: 'chunks', subject: start.outline.id, cancellable: false }, (work) =>
+  await engineWork.run({ label: `Undoing on ${start.outline.name}`, area: 'maps', unit: 'sections', subject: start.outline.id, blocking: true, immediate: true, cancellable: false }, (work) =>
     record.restore(back.saving(stored.save, stored.read), engineBakeBatch(), work)
   )
   record.drop()
-  return changeOf(back, stored.read(), before)
+  return changeOf(back, start, stored.read())
 }
 
 /** Lets go of a change's record: it can no longer be taken back. */
 export function dropChange(id: string): void {
   MapUndoRecord.find(id)?.drop()
-}
-
-/** Chunks of the map as it was before a change, of those the change replaced. */
-export function changedChunks(id: string, want: Record<string, string[]>): Record<string, Record<string, unknown>> {
-  return recordOf(id).parts(want)
 }

@@ -1,11 +1,11 @@
-import { registerCanvasTool, type ToolProps } from '../../../canvasEditor/toolRegistry'
-import { cellToolStatus, SPLIT_CELL, CELL_TOOLS, cellsNotice } from '../cellTools'
+import { registerCanvasTool, type ToolFix, type ToolProps } from '../../../canvasEditor/toolRegistry'
+import { cellToolStatus, SPLIT_CELL, CELL_TOOLS, cellsFix, cellsNotice } from '../cellTools'
 import { SplitCellLayer } from '../layers/SplitCellLayer'
 import { MapTool, type MapToolContext } from '../MapTool'
 
 type Props = ToolProps<MapToolContext, Record<string, never>>
 
-/** Cuts a cell of the map in two along a dragged line. */
+/** Cuts one or more cells of the map along a dragged line (starting inside or outside a cell). */
 export class SplitCellTool extends MapTool {
   readonly id = SPLIT_CELL.id
   readonly label = SPLIT_CELL.label
@@ -33,6 +33,10 @@ export class SplitCellTool extends MapTool {
 
   notice({ ctx }: Props): string | null {
     return cellsNotice(ctx)
+  }
+
+  fix({ ctx }: Props): ToolFix | null {
+    return cellsFix(ctx)
   }
 
   status({ ctx }: Props): string {

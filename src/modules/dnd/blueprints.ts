@@ -3,7 +3,7 @@ import { monsterToSheetInput } from '@shared/game/creatures'
 import { CREATURE_TEMPLATES, catalogFrom } from '@shared/game/defs'
 import type { Catalog } from '@shared/game/core'
 import type { ComponentDef } from '@shared/game/core/registry'
-import { registerBlueprintProvider } from '../../engine/worlds/blueprints'
+import { registerBlueprintProvider } from '../../engine/worlds/bestiaries'
 import { gameDefs } from '../game/store'
 import { compendium } from './compendium'
 

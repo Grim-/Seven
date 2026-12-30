@@ -1,0 +1,73 @@
+[meta]
+id = bring_an_item
+name = "Bring an Item"
+tags = errand, delivery, reward
+category = story
+dmCallable = true
+description = "Someone wants something. Whoever brings enough of it hands it over and is paid once, in gold, XP and an Item if you like."
+order = 50
+
+[properties]
+item = item name="Wanted Item" section="Wanted" hint="Pick what they ask for" exposed=true
+count = int(value=1, span={ min: 1, max: 50, step: 1 }) name="How Many" section="Wanted" hint="Taken when it is handed over" exposed=true
+asking = string(value="Come back when you have what I asked for.") name="Message While Waiting" section="Wanted" hint="Shown to whoever comes without enough" exposed=true
+gold = int(value=50, span={ min: 1, max: 5000, step: 5 }) name="Gold" section="Reward" hint="Given to whoever brings it" exposed=true
+xp = dice(value="100") name="XP" section="Reward" hint="A number or dice" exposed=true
+reward = item name="Reward Item" section="Reward" hint="Given with the gold; empty: only the gold" exposed=true
+thanks = string(value="You found it! Take this, with my thanks.") name="Message of Thanks" section="After" hint="Shown as they are paid" exposed=true
+done = string(value="I won't forget what you did.") name="Message Ever After" section="After" hint="Shown every time after that" exposed=true
+entry = string(value="A favour was done, and paid for.") name="Almanac Entry" section="After" hint="Written once" exposed=true
+flag = string(value=errand_done) name="Done Flag" section="After" hint="Set once it is paid; give each errand its own. Other boards can check it" exposed=true
+
+[nodes]
+root: logic_root "On Talk"
+v_item: logic_item_ref "Wanted Item" property=item
+v_count: logic_int "How Many" property=count
+v_asking: logic_string "Message While Waiting" property=asking
+v_gold: logic_int "Gold" property=gold
+v_xp: logic_dice "XP" property=xp
+v_reward: logic_item_ref "Reward Item" property=reward
+v_thanks: logic_string "Message of Thanks" property=thanks
+v_done: logic_string "Message Ever After" property=done
+v_entry: logic_string "Almanac Entry" property=entry
+v_flag: logic_string "Done Flag" property=flag
+paid: logic_get_flag "Done Already?"
+after: piece:world.cue "Already Done"
+has: logic_has_item "Have They Enough?"
+hand: logic_pay "Hand It Over"
+ask: piece:world.cue "Still Waiting"
+mark: logic_set_flag "It Is Done"
+thank: piece:world.cue "Thank Them"
+pay: logic_modify_inventory "Pay Them"
+xp: piece:action.awardXp "Give XP"
+log: logic_log_almanac "Record It"
+
+[edges]
+root.exec -> paid.exec
+v_flag.value -> paid.key
+paid.on -> after.exec
+v_done.value -> after.message
+paid.off -> has.exec
+root.triggerer -> has.target
+v_item.value -> has.item
+v_count.value -> has.count
+has.no -> ask.exec
+v_asking.value -> ask.message
+has.yes -> hand.exec
+root.triggerer -> hand.target
+v_item.value -> hand.item
+v_count.value -> hand.count
+hand.short -> ask.exec
+hand.paid -> mark.exec
+v_flag.value -> mark.key
+mark.next -> thank.exec
+v_thanks.value -> thank.message
+thank.next -> pay.exec
+root.triggerer -> pay.target
+v_gold.value -> pay.gold
+v_reward.value -> pay.item
+pay.next -> xp.exec
+root.triggerer -> xp.target
+v_xp.value -> xp.amount
+xp.next -> log.exec
+v_entry.value -> log.text

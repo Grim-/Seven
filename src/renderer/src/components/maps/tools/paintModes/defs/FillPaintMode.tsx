@@ -13,7 +13,7 @@ export class FillPaintMode extends PaintMode {
   readonly picture = <FillModePicture />
   readonly hint = 'Click to fill the touching area of the same tile'
   readonly order = 40
-  readonly keybind = { id: 'fill', key: 'F' }
+  readonly keybind = { id: 'fill', key: 'F', overridesAny: true }
 
   hover(spot: PaintSpot, at: PaintTile): number[] {
     return spot.target.sameArea(at.col, at.row)

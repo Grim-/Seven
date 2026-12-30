@@ -9,7 +9,7 @@ import { AgentAvatar } from '../agents/look'
 import { CharacterAvatar } from './CharacterAvatar'
 import { useCharacterStatus } from './status/useCharacterStatus'
 import { HealthBar } from './status/HealthBar'
-import { Markdown } from './Markdown'
+import { AsideCallout, Markdown } from './Markdown'
 import { findPage, useData } from '../../store/data'
 import { useApp } from '../../store/app'
 import { useSessions } from '../../store/sessions'
@@ -65,6 +65,7 @@ interface BeatViewProps {
   agent: AgentProfile | null
   sessionId: string | null
   index: number
+  showIllustrations?: boolean
 }
 
 export interface RoleplayBeat {
@@ -75,6 +76,8 @@ export interface RoleplayBeat {
 
 const SAY = /^\s*\**([\p{L}\p{N}][\p{L}\p{N}' .-]{0,40}?)\**\s*:\s*((?:\*[^*\n]+\*\s*)*["“«].*)$/u
 const ACT = /^\s*\*(?!\*)([^*\n].*?)\*\s*$/
+const ASIDE_LINE_OPEN = /^\s*<aside\b[^>]*>/i
+const ASIDE_LINE_CLOSE = /<\/aside\s*>/i
 
 const words = (text: string) =>
   text
@@ -403,15 +406,24 @@ function SayBeatView({ beat, agent, sessionId }: BeatViewProps) {
   )
 }
 
-function ActBeatView({ beat }: BeatViewProps) {
+function ActBeatView({ beat, showIllustrations = true }: BeatViewProps) {
   return (
     <div className="relative flex items-start gap-2.5 border border-secondary-ink/25 border-l-2 border-l-secondary-ink bg-secondary-ink/[0.04] px-3.5 py-2 text-[14px] italic leading-relaxed text-secondary-ink/90">
       <Sparkles className="mt-1 h-3.5 w-3.5 shrink-0 text-secondary-ink/70" />
       <div className="min-w-0 flex-1">
         <Markdown text={beat.text} />
-        <BeatIllustrations text={beat.text} />
+        {showIllustrations && <BeatIllustrations text={beat.text} />}
       </div>
     </div>
+  )
+}
+
+function AsideBeatView({ beat, showIllustrations = true }: BeatViewProps) {
+  return (
+    <AsideCallout>
+      <Markdown text={beat.text} />
+      {showIllustrations && <BeatIllustrations text={beat.text} />}
+    </AsideCallout>
   )
 }
 
@@ -440,6 +452,14 @@ function makeActBeat(text: string): RoleplayBeat {
   }
 }
 
+function makeAsideBeat(text: string): RoleplayBeat {
+  return {
+    speaker: null,
+    text,
+    View: AsideBeatView
+  }
+}
+
 function makeTellBeat(text: string): RoleplayBeat {
   return {
     speaker: null,
@@ -451,12 +471,56 @@ function makeTellBeat(text: string): RoleplayBeat {
 export function parseRoleplay(text: string): RoleplayBeat[] {
   const blocks: RoleplayBeat[] = []
   const tell: string[] = []
+  let asideBuf: string[] | null = null
+  let inFence = false
   const flush = () => {
     const body = tell.join('\n').trim()
     if (body) blocks.push(makeTellBeat(body))
     tell.length = 0
   }
+  const flushAside = () => {
+    if (!asideBuf) return
+    const body = asideBuf.join('\n').trim()
+    if (body) blocks.push(makeAsideBeat(body))
+    asideBuf = null
+  }
   for (const line of text.split('\n')) {
+    if (asideBuf !== null) {
+      const close = ASIDE_LINE_CLOSE.exec(line)
+      if (close) {
+        asideBuf.push(line.slice(0, close.index))
+        flushAside()
+        const rest = line.slice(close.index + close[0].length).trim()
+        if (rest) tell.push(rest)
+      } else {
+        asideBuf.push(line)
+      }
+      continue
+    }
+    if (line.trimStart().startsWith('```')) {
+      inFence = !inFence
+      tell.push(line)
+      continue
+    }
+    if (inFence) {
+      tell.push(line)
+      continue
+    }
+    const openAside = ASIDE_LINE_OPEN.exec(line)
+    if (openAside) {
+      flush()
+      const after = line.slice(openAside[0].length)
+      const close = ASIDE_LINE_CLOSE.exec(after)
+      if (close) {
+        const body = after.slice(0, close.index).trim()
+        if (body) blocks.push(makeAsideBeat(body))
+        const rest = after.slice(close.index + close[0].length).trim()
+        if (rest) tell.push(rest)
+      } else {
+        asideBuf = [after]
+      }
+      continue
+    }
     const say = SAY.exec(line)
     if (say) {
       flush()
@@ -479,6 +543,7 @@ export function parseRoleplay(text: string): RoleplayBeat[] {
     }
     tell.push(line)
   }
+  flushAside()
   flush()
   return blocks
 }
@@ -563,6 +628,30 @@ export function RoleplayText({ text, agent }: { text: string; agent: AgentProfil
       {blocks.map((b, i) => (
         <b.View key={i} beat={b} agent={agent} sessionId={sessionId} index={i} />
       ))}
+    </div>
+  )
+}
+
+/**
+ * Renders user messages in roleplay chats with the exact same `*action*` card styling,
+ * inline `*action*` emphasis styling, `<aside>` callouts, and markdown formatting as the agent.
+ */
+export function UserRoleplayText({ text }: { text: string }) {
+  const blocks = useMemo(() => parseRoleplay(text), [text])
+  return (
+    <div className="flex flex-col gap-2 whitespace-normal">
+      {blocks.map((b, i) =>
+        b.View === ActBeatView || b.View === AsideBeatView ? (
+          <b.View key={i} beat={b} agent={null} sessionId={null} index={i} showIllustrations={false} />
+        ) : (
+          <div
+            key={i}
+            className="leading-relaxed text-ink [&_em]:font-ui [&_em]:text-[0.92em] [&_em]:not-italic [&_em]:text-secondary-ink/90"
+          >
+            <Markdown text={b.speaker ? `**${b.speaker}:** ${b.text}` : b.text} />
+          </div>
+        )
+      )}
     </div>
   )
 }

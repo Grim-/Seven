@@ -1,0 +1,73 @@
+[meta]
+id = builtin:block:mountain
+name = Mountain
+tags = block, stamp, mountain, hills
+category = Building Blocks
+order = 201
+size = 48
+seed = block-mountain
+description = A mountain with foothills, bare slopes and a capped peak, to stamp onto a map. Nothing around it is touched.
+
+[properties]
+foot_tile = tile(value=gravel) name="Foothills" section="Tiles" exposed=true
+slope_tile = tile(value=rock) name="Slopes" section="Tiles" exposed=true
+peak_tile = tile(value=snow) name="Peak" section="Tiles" exposed=true
+slope_start = float(value=0.25, span={ min: 0.1, max: 1, step: 0.01 }) name="Slopes Start" section="Shape" hint="How high up: 0.1 is the foot, 1 the top" exposed=true
+peak_start = float(value=0.5, span={ min: 0.1, max: 1, step: 0.01 }) name="Peak Starts" section="Shape" hint="How high up: 0.1 is the foot, 1 the top" exposed=true
+fills = float(value=0.95, span={ min: 0.2, max: 1, step: 0.05 }) name="Mountain Size" section="Shape" hint="Its share of the piece" exposed=true
+roughness = float(value=0.5, span={ min: 0, max: 0.8, step: 0.05 }) name="Ruggedness" section="Shape" hint="0 is a clean cone" exposed=true
+detail = vec2(value=[0.08, 0.15], span={ min: 0.01, max: 0.4, step: 0.01 }) name="Detail" section="Shape" hint="Low and high: higher makes smaller bumps" exposed=true
+
+[nodes]
+p_foot = value_tile property=foot_tile at=-260,180
+p_slope = value_tile property=slope_tile at=-260,280
+p_peak = value_tile property=peak_tile at=-260,380
+p_slopeStart = value_unit property=slope_start at=-260,480
+p_peakStart = value_unit property=peak_start at=-260,580
+p_fills = value_unit property=fills at=-260,680
+p_rough = value_unit property=roughness at=-260,780
+p_detail = value_vec2 property=detail at=-260,880
+n_root = root(size=[48, 48]) at=60,180
+n_half = value_float(value=0.5) at=60,420
+n_radius = math_multiply at=340,420
+n_round = gradient_radial at=620,420
+n_noise = noise_mask at=340,700
+n_bumps = math_multiply at=620,700
+n_uneven = math_subtract at=900,420
+n_top = value_float(value=32) at=900,700
+n_height = math_multiply at=1180,700
+n_shape = math_step(edge=0.1) at=1180,420
+n_slopes = math_step at=1460,420
+n_peaks = math_step at=1740,420
+n_foot = fill_map at=1460,180
+n_slope = fill_map at=1740,180
+n_peak = fill_map at=2020,180
+n_out = map_output(layerName=Mountain, goBetween=true) at=2300,180
+
+[wires]
+p_fills.value -> n_radius.a
+n_half.value -> n_radius.b
+n_radius.out -> n_round.radius
+p_detail.value -> n_noise.scale
+n_noise.noise -> n_bumps.a
+p_rough.value -> n_bumps.b
+n_round.out -> n_uneven.a
+n_bumps.out -> n_uneven.b
+n_uneven.out -> n_height.a
+n_top.value -> n_height.b
+n_uneven.out -> n_shape.in
+n_uneven.out -> n_slopes.in
+p_slopeStart.value -> n_slopes.edge
+n_uneven.out -> n_peaks.in
+p_peakStart.value -> n_peaks.edge
+n_root.out -> n_foot.in
+n_height.out -> n_foot.in.height
+n_shape.out -> n_foot.mask
+p_foot.value -> n_foot.fill
+n_foot.out -> n_slope.in
+n_slopes.out -> n_slope.mask
+p_slope.value -> n_slope.fill
+n_slope.out -> n_peak.in
+n_peaks.out -> n_peak.mask
+p_peak.value -> n_peak.fill
+n_peak.out -> n_out.map

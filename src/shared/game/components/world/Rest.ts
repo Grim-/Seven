@@ -17,6 +17,7 @@ export class ShortRest extends WorldPiece {
     label: { kind: 'text' as const, default: 'Field Camp', description: 'Label for this rest.' }
   }
   static readonly SENTENCE: string = 'Take a short rest'
+  static readonly AIMS: boolean = false
   static readonly ICON: string = 'Flame'
 
   affordances(): Verb[] {
@@ -47,6 +48,7 @@ export class LongRest extends WorldPiece {
     label: { kind: 'text' as const, default: 'Camp', description: 'Label shown if this sets a respawn point.' }
   }
   static readonly SENTENCE: string = 'Take a long rest'
+  static readonly AIMS: boolean = false
   static readonly ICON: string = 'Moon'
 
   affordances(): Verb[] {

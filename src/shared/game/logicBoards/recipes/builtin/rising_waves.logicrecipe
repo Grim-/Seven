@@ -1,0 +1,75 @@
+[meta]
+id = rising_waves
+name = "Rising Waves"
+tags = waves, spawn, defence, siege
+category = hazards
+dmCallable = true
+signals = next_wave
+description = "Each time it runs, a bigger wave comes. After the last one the fight is won, and it is ready to begin again."
+order = 24.5
+
+[properties]
+creature = creature name="Creature" section="Waves" hint="Pick who attacks" exposed=true
+faction = faction(value=monsters) name="Faction" section="Waves" hint="Whose side they are on" exposed=true
+first = float(value=2, span={ min: 1, max: 20, step: 1 }) name="In the First Wave" section="Waves" hint="How many come first" exposed=true
+more = float(value=2, span={ min: 0, max: 10, step: 1 }) name="More Each Wave" section="Waves" hint="Added every wave after" exposed=true
+waves = float(value=4, span={ min: 1, max: 20, step: 1 }) name="Waves" section="Waves" hint="How many there are before it is won" exposed=true
+flag = string(value=wave) name="Wave Flag" section="Progress" hint="The flag the wave reached is kept in; give each siege its own" exposed=true
+won = string(value="The last of them falls. It is over.") name="Message When Won" section="Winning" hint="Shown after the last wave" exposed=true
+xp = dice(value="200") name="XP When Won" section="Winning" hint="For each of the party" exposed=true
+won_signal = signal(value=waves_won) name="Signal When Won" section="Winning" hint="Heard by every board listening for it" exposed=true
+
+[nodes]
+root: logic_root "On Next Wave"
+v_creature: logic_creature_ref "Creature" property=creature
+v_faction: logic_faction_ref "Faction" property=faction
+v_first: logic_float "In the First Wave" property=first
+v_more: logic_float "More Each Wave" property=more
+v_waves: logic_float "Waves" property=waves
+v_flag: logic_string "Wave Flag" property=flag
+v_won: logic_string "Message When Won" property=won
+v_xp: logic_dice "XP When Won" property=xp
+v_signal: logic_signal_ref "Signal When Won" property=won_signal
+wave: logic_add_to_flag "Next Wave" in:amount=1
+over: logic_compare "Any Waves Left?" in:op="<="
+before: logic_sub "Waves Before This" in:b=1
+grown: logic_mul "Added So Far"
+count: logic_add "How Many Come"
+words: logic_join_text "Wave Number" in:between=" " in:a=Wave
+say: piece:world.cue "Say Which Wave"
+spawn: logic_spawn_entity "They Come"
+clear: logic_clear_flag "Ready to Begin Again"
+cheer: piece:world.cue "Say It Is Won"
+party: logic_get_party "The Party"
+reward: piece:action.awardXp "Give XP"
+tell: logic_emit_signal "Tell Other Boards"
+
+[edges]
+root.exec -> wave.exec
+v_flag.value -> wave.key
+wave.next -> over.exec
+wave.value -> over.a
+v_waves.value -> over.b
+over.yes -> say.exec
+wave.value -> words.b
+words.text -> say.message
+say.next -> spawn.exec
+root.activeMap -> spawn.targetMap
+root.position -> spawn.position
+v_creature.value -> spawn.creature
+v_faction.value -> spawn.faction
+wave.value -> before.a
+before.result -> grown.a
+v_more.value -> grown.b
+v_first.value -> count.a
+grown.result -> count.b
+count.result -> spawn.count
+over.no -> clear.exec
+v_flag.value -> clear.key
+clear.next -> cheer.exec
+v_won.value -> cheer.message
+cheer.next -> reward.exec
+party.entities -> reward.target
+v_xp.value -> reward.amount
+reward.next -> tell.exec
+v_signal.value -> tell.signal

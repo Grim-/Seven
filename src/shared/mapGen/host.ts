@@ -19,6 +19,9 @@ export interface FoundMap {
 export interface PicturePixels {
   width: number
   height: number
+  /** Full unscaled dimensions when `maxSide` scaled the picture down for a Draft preview. */
+  fullWidth?: number
+  fullHeight?: number
   data: Uint8ClampedArray
 }
 
@@ -32,8 +35,11 @@ export interface MapGenHost {
   readMade(ref: StoredMapRef, layer: string, area: GridArea): Promise<MadeWindow | null>
   /** Goes up whenever a map, World or save changes: nodes reading stored maps rerun then. */
   version(): number
-  /** A picture's RGBA pixels at `size` (its own pixel size when null), tiled `repeat` times; absent where pictures can't be read. */
-  readPixels?(asset: string, size: { width: number; height: number } | null, repeat: number): Promise<PicturePixels | null>
+  /**
+   * A picture's RGBA pixels stretched to `size`, tiled `repeat` times, optionally capped to `maxSide` for Draft preview;
+   * with `area` (cells of it at that size), only those pixels. Absent where pictures can't be read.
+   */
+  readPixels?(asset: string, size: { width: number; height: number }, repeat: number, maxSide?: number, area?: GridArea): Promise<PicturePixels | null>
 }
 
 let current: MapGenHost | null = null

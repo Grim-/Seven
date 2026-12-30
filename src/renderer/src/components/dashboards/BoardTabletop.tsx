@@ -62,6 +62,7 @@ import {
 } from '../chat/tabletopStore'
 import { fileThings, placeOnBoard } from './AddPicker'
 import { WidgetBody } from './WidgetBody'
+import { saveOnBoard } from './saveOnBoard'
 import { WidgetEditor } from './WidgetEditor'
 import { cn } from '../../lib/cn'
 
@@ -1686,7 +1687,7 @@ export function BoardTabletop({
       </AnimatePresence>
 
       {configuring && (
-        <WidgetEditor dashboard={dashboard} widget={configuring} onClose={() => setConfiguring(null)} />
+        <WidgetEditor widget={configuring} save={saveOnBoard(dashboard.id, configuring.id)} onClose={() => setConfiguring(null)} />
       )}
     </div>
   )

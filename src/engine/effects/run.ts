@@ -4,7 +4,7 @@ import { beingOf, putBeing } from '@shared/game/beings'
 import { effectTargetKey, placedKey, type EffectOutcome, type PlacedRef, type EffectResult, type EffectRun, type EffectTargetRef } from '@shared/effects'
 import { Body, Effects, type ActionEvent, type UseContext } from '@shared/game/components'
 import type { GameSave } from '@shared/game/save'
-import { createComponent, GameEntity, type Catalog, type ComponentDef, type ComponentRecord, type SignalContext, type SignalDef, type SignalPayload } from '@shared/game/core'
+import { createComponent, GameEntity, roll, type Catalog, type ComponentDef, type ComponentRecord, type SignalContext, type SignalDef, type SignalPayload } from '@shared/game/core'
 import type { Storyboard } from '@shared/game/storyboards'
 import type { CharacterSheet } from '@shared/types'
 import { actorLink, npcActorId, splitNpcRef } from '@shared/worldNpcs'
@@ -12,6 +12,7 @@ import { findSheet, getSheet, setGame } from '../library/sheets'
 import { runEffectOutcome } from '../storyboards/cues'
 import { startRun } from '../storyboards/runner'
 import { ToolError } from '../tools/types'
+import { spawnedNow } from '../worlds/placedSpawn'
 import { saveInPlay } from '../worlds/playLayer'
 import { saves } from '../worlds/saves'
 import { worlds } from '../worlds/store'
@@ -19,12 +20,17 @@ import { storyboards } from '../worlds/storyboards'
 import { effectCatalog } from './catalog'
 import { worldAct } from './acts'
 import { placedThing } from './placed'
+import { settling } from './settle'
 import { dropLostConcentration } from '../../modules/game/characters'
 import './acts/flag'
 import './acts/loot'
 import './acts/worldState'
 import './acts/link'
 import './acts/wireRunners'
+import './acts/spawn'
+import './acts/startCombat'
+import './acts/recruit'
+import './acts/rest'
 
 interface Side {
   key: string | null
@@ -68,7 +74,7 @@ function placedSide(at: PlacedRef, world: string | null, cat: Catalog): Side {
   const save = saveInPlay(world, true)
   if (!save) throw new ToolError('No active save in play.')
   const storageKey = placedKey({ ...at, map: mapStateKey(save, at.map) })
-  const kept = save.placed[storageKey]
+  const kept = (save.placed[storageKey] ? save : spawnedNow(save)).placed[storageKey]
   if (!kept) throw new ToolError(`${found.name} has not been spawned in this save: nobody has been on its map.`)
   const entity = GameEntity.fromRecord(kept, cat)
   return {
@@ -145,7 +151,9 @@ function resolveStoryboardForEffects(world: string | null, id: string): Storyboa
   return storyboards.get('', key)
 }
 
-export function runEffects(req: EffectRun): EffectOutcome {
+export const runEffects = (req: EffectRun): EffectOutcome => settling(() => carryOut(req))
+
+function carryOut(req: EffectRun): EffectOutcome {
   const cat = effectCatalog()
   if (!cat) throw new ToolError('The game module is not available.')
   const lines: string[] = []
@@ -208,7 +216,9 @@ export function runEffects(req: EffectRun): EffectOutcome {
   }
   const action = new Effects({ id: req.action ?? 'effects' })
   addPieces(action, defs)
-  user.entity.add(action)
+  const heard = new Set<string>()
+  for (const event of req.hears ?? []) action.signals.on(event, () => void heard.add(event))
+  action.runOn(user.entity)
   user.entity.start()
   if (acted !== user) acted.entity.start()
   try {
@@ -227,8 +237,12 @@ export function runEffects(req: EffectRun): EffectOutcome {
         depth--
       }
     }
+    const { diceSeed } = req
+    let drawn = 0
+    const random = diceSeed ? () => roll(diceSeed, `act:${drawn++}`) : Math.random
     const ctx: UseContext = {
       actorSheet,
+      ...(diceSeed ? { diceSeed } : {}),
       origin: req.user?.placed ? user.entity.uid : acted.entity.uid,
       ...(req.linkPath ? { linkPath: req.linkPath } : {}),
       user: user.entity,
@@ -242,7 +256,7 @@ export function runEffects(req: EffectRun): EffectOutcome {
         const act = worldAct(event.kind)
         if (!act) return void view.push({ kind: event.kind, data: event.data, target: side.token })
         if (dry) return
-        const line = act(event.data, { outcome: { results, lines, view }, world: req.world ?? null, target: side.entity, targetKey: side.key, actor: actorSheet, catalog: cat })
+        const line = act(event.data, { outcome: { results, lines, view }, world: req.world ?? null, target: side.entity, targetKey: side.key, token: side.token, actor: actorSheet, catalog: cat, random })
         if (line) lines.push(line)
       }
     }
@@ -258,7 +272,7 @@ export function runEffects(req: EffectRun): EffectOutcome {
     user.entity.stop()
     if (acted !== user) acted.entity.stop()
   }
-  return { results, lines, view }
+  return { results, lines, view, ...(req.hears ? { heard: [...heard] } : {}) }
 }
 
 type HeardFrom = Pick<SignalContext, 'actorSheet' | 'linkPath'>
@@ -270,7 +284,10 @@ export const signalPlaced = (world: string, at: PlacedRef, signal: string, conte
 export const signalWith = <P extends SignalPayload>(world: string, ref: EffectTargetRef, signal: SignalDef<P>, payload: P, context: HeardFrom): EffectOutcome =>
   signalled(world, ref, context, (entity, ctx) => entity.emit(signal, payload, ctx))
 
-function signalled(world: string, ref: EffectTargetRef, context: HeardFrom, send: (entity: GameEntity, context: SignalContext) => void): EffectOutcome {
+const signalled = (world: string, ref: EffectTargetRef, context: HeardFrom, send: (entity: GameEntity, context: SignalContext) => void): EffectOutcome =>
+  settling(() => answered(world, ref, context, send))
+
+function answered(world: string, ref: EffectTargetRef, context: HeardFrom, send: (entity: GameEntity, context: SignalContext) => void): EffectOutcome {
   const cat = effectCatalog()
   if (!cat) throw new ToolError('The game module is not available.')
   const lines: string[] = []
@@ -287,7 +304,7 @@ function signalled(world: string, ref: EffectTargetRef, context: HeardFrom, send
       view: (event: { kind: string; data: Record<string, unknown> }) => {
         const act = worldAct(event.kind)
         if (!act) return void view.push({ kind: event.kind, data: event.data, target: null })
-        const line = act(event.data, { outcome: { results, lines, view }, world, target: side.entity, targetKey: side.key, actor: context.actorSheet ?? null, catalog: cat })
+        const line = act(event.data, { outcome: { results, lines, view }, world, target: side.entity, targetKey: side.key, token: side.token, actor: context.actorSheet ?? null, catalog: cat, random: Math.random })
         if (line) lines.push(line)
       }
     })

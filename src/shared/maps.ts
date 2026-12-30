@@ -202,6 +202,12 @@ export interface PictureLayer {
   rotation: number
   /** Mirrored left to right (before turning). */
   flip?: boolean
+  /**
+   * Camera-relative zoom scaling (-1..1, default 0):
+   * 0 = fixed world size; >0 keeps landmarks/towns visible when zoomed out (1 = constant screen size);
+   * <0 shrinks faster when zoomed out so local props/airships don't loom from space.
+   */
+  zoomScale?: number
 }
 
 export interface ImageLayerData extends LayerBase, PictureLayer {
@@ -251,6 +257,8 @@ export interface SpaceLists {
   spawners: CreatureSpawner
   /** Named player spawn / respawn points (made by the generator or placed by hand). */
   spawnPoints: MapSpawnPoint
+  /** Signal wires connecting props and triggers in this space. */
+  links: Wire
 }
 
 /** Each list a space keeps. */
@@ -420,7 +428,6 @@ export interface WorldMapUse {
   propGating?: Record<string, ConditionGating>
   layers?: MapUseLayer[]
   layerOf?: Record<string, string>
-  links?: Wire[]
 }
 
 export interface MapUseLayer {
@@ -483,9 +490,21 @@ export function mapUseInPlay(use: WorldMapUse, flags: Flags): WorldMapUse {
   }
 }
 
+/** Removes any signal wires connected to `keys` from a space or map layer. */
+export function withoutThingLinks<S extends Pick<SpaceListed, 'links'>>(space: S, keys: readonly string[]): S {
+  if (!space.links?.length || !keys.length) return space
+  const gone = new Set(keys)
+  const kept = space.links.filter((l) => !gone.has(l.from) && !gone.has(l.to))
+  return kept.length === space.links.length ? space : { ...space, links: kept }
+}
+
 export function forgetMapThing(use: WorldMapUse, key: string): WorldMapUse {
   const { [key]: _gone, ...layerOf } = use.layerOf ?? {}
-  return { ...use, layerOf, links: (use.links ?? []).filter((l) => l.from !== key && l.to !== key) }
+  return {
+    ...use,
+    layerOf,
+    instance: withEachSpace(use.instance, (layer) => withoutThingLinks(layer, [key]))
+  }
 }
 
 export function layerDescendants(layers: MapUseLayer[], id: string): Set<string> {
@@ -691,11 +710,13 @@ export function cleanSpaceThings(v: Record<string, unknown>): SpaceThings {
   const triggers = cleanTriggers(v.triggers)
   const spawners = cleanSpawners(v.spawners)
   const spawnPoints = cleanSpawnPoints(v.spawnPoints)
+  const links = cleanLinks(v.links)
   return {
     ...(Object.keys(shapes).length ? { shapes } : {}),
     ...(triggers.length ? { triggers } : {}),
     ...(spawners.length ? { spawners } : {}),
     ...(spawnPoints.length ? { spawnPoints } : {}),
+    ...(links.length ? { links } : {}),
     ...cleanFarPicture(v.farPicture)
   }
 }
@@ -793,8 +814,7 @@ function cleanMapUse(u: Record<string, unknown>, id: string): WorldMapUse {
     layerGating: cleanGating(u.layerGating),
     propGating: cleanGating(u.propGating),
     layers: cleanUseLayers(u.layers),
-    layerOf: cleanLayerOf(u.layerOf),
-    links: cleanLinks(u.links)
+    layerOf: cleanLayerOf(u.layerOf)
   }
 }
 
@@ -813,7 +833,7 @@ function cleanLayerOf(raw: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(obj(raw)).filter((e): e is [string, string] => typeof e[1] === 'string' && Boolean(e[1])))
 }
 
-function cleanLinks(raw: unknown): Wire[] {
+export function cleanLinks(raw: unknown): Wire[] {
   return (Array.isArray(raw) ? raw.map(obj) : []).flatMap((l): Wire[] => {
     const from = str(l.from)
     const to = str(l.to)

@@ -11,21 +11,42 @@ description = Turns seas and rivers into molten lava while radiating a heatwave 
 [properties]
 heat = float(value=0.55, span={ min: 0, max: 1, step: 0.01 }) name="Heat Wave" section="Volcanic" exposed=true
 
+lava_tile = tile(value=magma_water) name="Lava" section="Volcanic" exposed=true
+scorch_width = int(value=2, span={ min: 1, max: 12, step: 1 }) name="Scorched Coast" section="Volcanic" hint="How many tiles inland" exposed=true
+scorch_tile = tile(value=cracked_earth) name="Scorched Ground" section="Volcanic" exposed=true
+repaint = bool(value=false) name="Repaint as One Biome" section="Repaint" hint="Off, every place keeps its own Biome" exposed=true
+biome = biome(value=temperate) name="Biome" section="Repaint" hint="Used when Repaint is on" exposed=true
+
 [nodes]
+n_heat = value_unit property=heat at=-260,180
+p_lava = value_tile property=lava_tile at=-260,280
+p_width = value_int property=scorch_width at=-260,380
+p_scorch = value_tile property=scorch_tile at=-260,480
+p_repaint = value_bool property=repaint at=-260,580
+p_biome = value_biome property=biome at=-260,680
 n_map = map_in at=60,180
-n_heat = value_unit property=heat at=60,360
-n_add_t = math_add at=360,340
-n_scorch = fill_map(fill=temperate, invert=false) at=660,180
-n_liquid = select_tile(match=liquid) at=660,420
-n_lava = fill_map(fill=magma_water, invert=false) at=980,180
-n_out = map_output(layerName="Magma Seas", goBetween=true) at=1300,180
+n_add_t = math_add at=360,420
+n_scorch = fill_map at=660,180
+n_liquid = select_tile(match=liquid) at=360,700
+n_near = shape_grow at=660,700
+n_coast = fill_map at=980,180
+n_lava = fill_map at=1280,180
+n_out = map_output(layerName="Magma Seas", goBetween=true) at=1580,180
 
 [wires]
+p_biome.value -> n_scorch.fill
+p_repaint.value -> n_scorch.mask
+n_liquid.mask -> n_near.in
+p_width.value -> n_near.radius
+n_scorch.out -> n_coast.in
+n_near.out -> n_coast.mask
+p_scorch.value -> n_coast.fill
+p_lava.value -> n_lava.fill
 n_map.out -> n_scorch.in
 n_map.out.temperature -> n_add_t.a
 n_heat.value -> n_add_t.b
 n_add_t.out -> n_scorch.in.temperature
 n_map.out.tiles -> n_liquid.tiles
-n_scorch.out -> n_lava.in
+n_coast.out -> n_lava.in
 n_liquid.mask -> n_lava.mask
 n_lava.out -> n_out.map

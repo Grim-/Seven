@@ -1,13 +1,19 @@
 import { boardNodeRegistry } from '../../extensions/nodes/registry'
-import { builtinBoardNode } from './catalog'
+import { builtinBoardNode, isMissingNode } from './catalog'
 import { interactivePropPorts } from './stageElements'
 import type { StoryNode, StoryPortSpec, Storyboard } from './types'
 
 /**
  * Computes the typed output port sockets for any StoryNode.
  * Shared identically by the reusable Node Graph Editor AND the Storyboard Runner!
+ * A missing node has a port for each of its wires in `edges`, so they still show.
  */
-export function storyNodeOutputPorts(node: StoryNode): StoryPortSpec[] {
+export function storyNodeOutputPorts(node: StoryNode, edges: Storyboard['edges'] = []): StoryPortSpec[] {
+  if (isMissingNode(node.kind)) {
+    const wired = edges.filter((e) => e.fromNodeId === node.id).map((e) => e.fromPort)
+    return [...new Set(['next', ...wired])].map((id) => ({ id, label: id === 'next' ? 'Next' : id, tone: 'default' }))
+  }
+
   // A built-in node class gives its whole port list itself.
   const builtin = builtinBoardNode(node.kind)
   if (builtin) {
@@ -24,8 +30,8 @@ export function storyNodeOutputPorts(node: StoryNode): StoryPortSpec[] {
 
   // Extension nodes — append interactive `branch` Stage Prop ports onto ANY stage node automatically!
   const propPorts = interactivePropPorts(
-    node.data.props,
-    node.data.lines?.map((l) => l.props)
+    Array.isArray(node.data.props) ? node.data.props : undefined,
+    Array.isArray(node.data.lines) ? node.data.lines.map((l) => l.props) : undefined
   )
 
   const extDef = boardNodeRegistry.get(node.kind)

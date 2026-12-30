@@ -11,6 +11,7 @@ class RandomFloatNode extends LogicNodeDef {
   readonly tone = 'cyan' as const
   readonly description = 'Generate a random decimal between Min and Max.'
   readonly order = 220
+  readonly rolls = true
   readonly inputs = [
     dataIn('min', 'Min', 'float', { default: numberValue('float', [0]), span: { min: -1000, max: 1000, step: 0.1 } }),
     dataIn('max', 'Max', 'float', { default: numberValue('float', [1]), span: { min: -1000, max: 1000, step: 0.1 } })

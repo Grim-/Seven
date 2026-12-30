@@ -1,0 +1,49 @@
+[meta]
+id = revival_altar
+name = "Revival Altar"
+tags = revive, party, offering
+category = mechanics
+dmCallable = true
+signals = altar_prayer
+description = "Brings the fallen of the party back at a share of their Health, for gold, an offering or nothing at all."
+order = 36
+
+[properties]
+gold = int(value=0, span={ min: 0, max: 5000, step: 5 }) name="Gold" section="Offering" hint="Taken from whoever prays; 0 is none" exposed=true
+offering = item name="Offering" section="Offering" hint="An Item it asks for; empty: no Item" exposed=true
+refused = string(value="The altar waits for an offering.") name="Message Without It" section="Offering" hint="Shown to whoever comes without the offering" exposed=true
+health = float(value=0.5, span={ min: 0.05, max: 1, step: 0.05 }) name="Health They Return With" section="Revival" hint="Share of their Health: 0.5 is half" exposed=true
+minutes = int(value=60, span={ min: 1, max: 1440, step: 5 }) name="Time It Takes" section="Revival" hint="Minutes on the World's clock" exposed=true
+effect = vfxPrefab(value=heal_motes) name="Effect" section="Look" hint="Played over the altar" exposed=true
+
+[nodes]
+root: logic_root "On Prayer"
+v_gold: logic_int "Gold" property=gold
+v_offering: logic_item_ref "Offering" property=offering
+v_refused: logic_string "Message Without It" property=refused
+v_health: logic_float "Health They Return With" property=health
+v_minutes: logic_int "Time It Takes" property=minutes
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+offer: logic_pay "Make the Offering"
+wait: piece:world.cue "It Waits"
+time: logic_advance_clock "Time Passes"
+party: logic_get_party "The Party"
+raise: piece:action.revive "Bring Them Back"
+vfx: logic_play_vfx "Altar Light" in:intensity=1.5
+
+[edges]
+root.exec -> offer.exec
+root.triggerer -> offer.target
+v_gold.value -> offer.gold
+v_offering.value -> offer.item
+offer.short -> wait.exec
+v_refused.value -> wait.message
+offer.paid -> time.exec
+v_minutes.value -> time.minutes
+time.next -> raise.exec
+party.entities -> raise.target
+v_health.value -> raise.fraction
+raise.next -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position
+v_effect.value -> vfx.prefab

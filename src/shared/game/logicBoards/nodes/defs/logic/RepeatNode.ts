@@ -1,4 +1,4 @@
-import { LogicNodeDef, dataIn, dataOut, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
+import { LogicNodeDef, dataIn, dataOut, execIn, execOut, registerLogicNode, runPath, runTurn, type LogicNodeIO, type LogicSteps } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue } from '../../../../../graphTypes'
 import { numOf } from '../../read'
 
@@ -19,15 +19,15 @@ class RepeatNode extends LogicNodeDef {
     execOut('loop', 'Each Step', 'Runs on every repetition'),
     dataOut('index', 'Step Number', 'int', '0 on the first run, 1 on the second, and so on'),
     execOut('done', 'After All', 'Runs after all repetitions complete')
-  ]
+  ];
 
-  execute(io: LogicNodeIO): void {
+  *execute(io: LogicNodeIO): LogicSteps {
     const count = Math.max(0, Math.min(64, Math.round(numOf(io.input('count'), 0))))
     io.note(`Repeat ${count}×`, 'info')
     for (let i = 0; i < count; i++) {
-      io.fire('loop', { index: numberValue('int', [i]) })
+      if (!(yield* runTurn('loop', { index: numberValue('int', [i]) }))) break
     }
-    io.fire('done')
+    yield* runPath('done')
   }
 }
 

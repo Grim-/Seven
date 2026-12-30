@@ -1,11 +1,11 @@
-import { registerCanvasTool, type ToolProps } from '../../../canvasEditor/toolRegistry'
-import { cellToolStatus, MOVE_BORDER, CELL_TOOLS, cellsNotice } from '../cellTools'
+import { registerCanvasTool, type ToolFix, type ToolProps } from '../../../canvasEditor/toolRegistry'
+import { cellToolStatus, MOVE_BORDER, CELL_TOOLS, cellsFix, cellsNotice } from '../cellTools'
 import { MoveBorderLayer } from '../layers/MoveBorderLayer'
 import { MapTool, type MapToolContext } from '../MapTool'
 
 type Props = ToolProps<MapToolContext, Record<string, never>>
 
-/** Drags a corner of the border between cells of the map. */
+/** Drags a corner or border edge between cells of the map. */
 export class MoveBorderTool extends MapTool {
   readonly id = MOVE_BORDER.id
   readonly label = MOVE_BORDER.label
@@ -33,6 +33,10 @@ export class MoveBorderTool extends MapTool {
 
   notice({ ctx }: Props): string | null {
     return cellsNotice(ctx)
+  }
+
+  fix({ ctx }: Props): ToolFix | null {
+    return cellsFix(ctx)
   }
 
   status({ ctx }: Props): string {

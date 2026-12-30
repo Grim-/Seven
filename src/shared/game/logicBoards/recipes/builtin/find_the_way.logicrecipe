@@ -1,0 +1,62 @@
+[meta]
+id = find_the_way
+name = "Find the Way"
+tags = travel, survival, wilderness, lost
+category = travel
+dmCallable = true
+description = "Woods, dunes or fog: one of the party leads. A good roll brings everyone out where they meant to go; a bad one costs hours and strength and leaves them somewhere else."
+order = 47
+
+[properties]
+check = check(value=survival) name="Check" section="Finding It" hint="What whoever leads rolls" exposed=true
+difficulty = int(value=13, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Finding It" hint="What the roll has to reach" exposed=true
+right_way = destination name="Leads To" section="Finding It" hint="Where they meant to go; empty: they stay here" exposed=true
+wrong_way = destination name="Lost Leads To" section="Getting Lost" hint="Where they come out when lost; empty: they stay here" exposed=true
+lost_minutes = int(value=240, span={ min: 1, max: 10080, step: 5 }) name="Time Lost" section="Getting Lost" hint="Minutes on the World's clock" exposed=true
+lost_damage = dice(value="1d6") name="Strain" section="Getting Lost" hint="Damage to the party, rolled for each of them" exposed=true
+found = string(value="The trees thin, and you know where you are.") name="Message When Found" section="Messages" hint="Shown when the check is passed" exposed=true
+lost = string(value="Every tree looks like the last. You have been here before.") name="Message When Lost" section="Messages" hint="Shown when the check is failed" exposed=true
+
+[nodes]
+root: logic_root "On Setting Out"
+v_check: logic_check_ref "Check" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_right: logic_destination_ref "Leads To" property=right_way
+v_wrong: logic_destination_ref "Lost Leads To" property=wrong_way
+v_minutes: logic_int "Time Lost" property=lost_minutes
+v_damage: logic_dice "Strain" property=lost_damage
+v_found: logic_string "Message When Found" property=found
+v_lost: logic_string "Message When Lost" property=lost
+lead: logic_skill_check "Find the Way"
+party: logic_get_party "The Party"
+yes: piece:world.cue "Found It"
+go_on: logic_move_entity "Out Where They Meant"
+no: piece:world.cue "Lost"
+time: logic_advance_clock "Hours Go By"
+strain: logic_deal_damage "Strain" in:type=cold
+astray: logic_move_entity "Out Somewhere Else"
+
+[edges]
+root.exec -> lead.exec
+root.triggerer -> lead.target
+v_check.value -> lead.checkId
+v_dc.value -> lead.dc
+lead.pass -> yes.exec
+v_found.value -> yes.message
+yes.next -> go_on.exec
+party.entities -> go_on.target
+v_right.value -> go_on.destination
+root.activeMap -> go_on.map
+root.position -> go_on.position
+lead.fail -> no.exec
+v_lost.value -> no.message
+no.next -> time.exec
+v_minutes.value -> time.minutes
+time.next -> strain.exec
+party.entities -> strain.target
+v_damage.value -> strain.amount
+strain.next -> astray.exec
+party.entities -> astray.target
+v_wrong.value -> astray.destination
+root.activeMap -> astray.map
+root.position -> astray.position

@@ -14,6 +14,7 @@ import { useApp } from '../../store/app'
 import { kindUi } from '../../registries/kinds'
 import { failed, copyText } from '../../lib/notify'
 import { useWindows } from '../../store/windows'
+import { forgetUnsaved } from '../../store/unsaved'
 import { showInData } from '../../lib/library'
 import { referenceInChat, startChatWith, startDmChatWith } from '../../lib/conversation'
 import { useAgents } from '../../store/agents'
@@ -96,7 +97,11 @@ export function deleteEntry(section: LibrarySection, id: string, title: string, 
       ? `This deletes the folder "${showName(title)}" and everything inside it. This can't be undone.`
       : `This removes it from ${section.plural} for good.`
   const message = section.kind === 'folder' ? folderDeleteWarning([id], intro) : intro
-  confirmDelete(`Delete ${showName(title)}?`, message, () => engine('library.remove', { entry }), () => {
+  const remove = () => {
+    forgetUnsaved(section.kind, id)
+    return engine('library.remove', { entry })
+  }
+  confirmDelete(`Delete ${showName(title)}?`, message, remove, () => {
     after?.()
     useDataHistory.getState().forgetEntry(section.kind, id)
   })
@@ -119,6 +124,7 @@ export function deleteEntries(section: LibrarySection, ids: string[], after?: ()
       let failCount = 0
       for (const id of roots) {
         try {
+          forgetUnsaved(section.kind, id)
           await engine('library.remove', { entry: entryRef(section.kind, id) })
           useDataHistory.getState().forgetEntry(section.kind, id)
           removed += 1

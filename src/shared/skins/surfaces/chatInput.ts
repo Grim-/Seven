@@ -5,6 +5,7 @@ registerSurface({
   label: 'Chat input',
   group: 'Chat',
   colours: ['well', 'panel', 'ink', 'faint', 'line', 'accent'],
+  textRoles: ['input'],
   usesBlur: true,
   contrastPair: ['well', 'ink']
 })

@@ -1,5 +1,7 @@
 import { usePlaces } from '../store/places'
 import { createContext, useContext, useLayoutEffect, type ReactNode } from 'react'
+import { sameValue } from '@shared/sameValue'
+import { leaveWindow } from '../store/unsaved'
 import { useWindows, type WindowApp } from '../store/windows'
 
 const WindowContext = createContext<string | null>(null)
@@ -28,8 +30,12 @@ export function useRememberedLocation<T>(fallback: T): [T, (next: T) => void] {
   const remembered = usePlaces((s) => s.places[key] as T | undefined)
   const [value, set] = useLocation<T | undefined>(undefined)
   const save = (next: T) => {
-    set(next)
-    usePlaces.getState().save(key, next)
+    const go = () => {
+      set(next)
+      usePlaces.getState().save(key, next)
+    }
+    if (sameValue(value, next)) go()
+    else leaveWindow(id, go)
   }
   return [value !== undefined ? value : remembered !== undefined ? remembered : fallback, save]
 }

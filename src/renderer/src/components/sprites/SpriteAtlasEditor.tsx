@@ -51,6 +51,8 @@ import { readImage } from '../../lib/assetSource'
 import { engine, main } from '../../lib/ipc'
 import { copyText, failed } from '../../lib/notify'
 import { useRoleColours } from '../../lib/skins/useRoleColours'
+import { useUnsaved } from '../../lib/useUnsaved'
+import { useViewPlace } from '../../lib/viewPlace'
 import { useApp } from '../../store/app'
 import { assetUrl } from '../../store/data'
 import { toast } from '../../store/toasts'
@@ -194,10 +196,10 @@ export function SpriteAtlasEditor({
   useEffect(() => subscribeAtlasTexturePool(() => setPoolTick((n) => n + 1)), [])
 
   // Slicer tuning
-  const [skipEmpty, setSkipEmpty] = useState(true)
-  const [alphaThreshold, setAlphaThreshold] = useState(12)
-  const [minSize, setMinSize] = useState(4)
-  const [mergeGap, setMergeGap] = useState(1)
+  const [skipEmpty, setSkipEmpty] = useViewPlace('spriteSlicer.skipEmpty', true)
+  const [alphaThreshold, setAlphaThreshold] = useViewPlace('spriteSlicer.alpha', 12)
+  const [minSize, setMinSize] = useViewPlace('spriteSlicer.minSize', 4)
+  const [mergeGap, setMergeGap] = useViewPlace('spriteSlicer.mergeGap', 1)
   const defaultPivot: SpritePivot = DEFAULT_PIVOT
 
   // Pan / zoom viewport
@@ -346,8 +348,9 @@ export function SpriteAtlasEditor({
     if (!blend) throw new Error(`${file.name} has no corner wangset`)
     patchAtlas((prev) => ({ ...prev, blend }))
   }, [patchAtlas])
-  const handleSave = useCallback(async () => {
-    if (!asset) return
+  /** Saves the slices onto the picture; false when it could not. */
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (!asset) return false
     setSaving(true)
     try {
       const updated = await engine('data.assets.setAtlas', {
@@ -357,12 +360,15 @@ export function SpriteAtlasEditor({
       setDirty(false)
       onSaved?.(updated)
       toast.info('Saved Atlas', `${atlas.sprites.length} slice${atlas.sprites.length === 1 ? '' : 's'} on ${asset.name}`)
+      return true
     } catch (err) {
       failed('Could not save sprite atlas')(err)
+      return false
     } finally {
       setSaving(false)
     }
   }, [asset, atlas, onSaved])
+  useUnsaved({ name: asset?.name ?? '', unsaved: Boolean(asset) && dirty, save: handleSave, discard: () => setDirty(false) })
 
   const handleExportJson = useCallback(() => {
     if (!asset || !img) return

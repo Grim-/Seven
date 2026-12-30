@@ -1,25 +1,46 @@
 [meta]
 id = thaw_spring
-name = "Spring Thaw (Melt Snow & Clear Weather)"
+name = "Spring Thaw"
 tags = weather, thaw, mutation
 category = events
 dmCallable = true
 signals = spring_thaw_triggered
-description = "Clears winter weather back to clear skies and melts snow and ice back to grass and water on the Active Map in place."
+description = "The sky clears, the light warms, and snow and ice melt back to grass and water."
 order = 16
+
+[properties]
+weather = weather(value=clear) name="Weather" section="Sky" hint="What the map's weather becomes" exposed=true
+light = mood(value=hearth) name="Light" section="Sky" hint="The mood of light over the map" exposed=true
+strength = float(value=0.25, span={ min: 0, max: 2, step: 0.05 }) name="Strength" section="Sky" hint="How strong the light is" exposed=true
+change_land = bool(value=true) name="Change the Land" section="Land" hint="Off: only the sky changes" exposed=true
+land_change = mapGraph(value="builtin:mutate:thaw-spring") name="Land Change" section="Land" hint="The map recipe run on the map" exposed=true
+entry = string(value="Warm winds melted the snow and ice across the region.") name="Almanac Entry" section="Story" hint="Written once it is done" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-clear_wx: logic_weather_ref "Clear Skies" in:value=clear
-set_wx: logic_set_map_weather "Clear Atmosphere" in:mood=hearth in:intensity=0.25
-run_gen: logic_run_map_graph "Melt Snow & Ice" in:graph="builtin:mutate:thaw-spring"
-log: logic_log_almanac "Record Spring Thaw" in:text="Warm winds melted the snow and ice across the region."
+v_weather: logic_weather_ref "Weather" property=weather
+v_light: logic_mood_ref "Light" property=light
+v_strength: logic_float "Strength" property=strength
+v_land: logic_bool "Change the Land" property=change_land
+v_graph: logic_map_graph_ref "Land Change" property=land_change
+v_entry: logic_string "Almanac Entry" property=entry
+set_wx: logic_set_map_weather "Change the Sky"
+land: logic_branch "Change the Land?"
+run_gen: logic_run_map_graph "Melt the Snow"
+log: logic_log_almanac "Record It"
 
 [edges]
 root.exec -> set_wx.exec
 root.activeMap -> set_wx.targetMap
-clear_wx.value -> set_wx.weather
-set_wx.next -> run_gen.exec
+v_weather.value -> set_wx.weather
+v_light.value -> set_wx.mood
+v_strength.value -> set_wx.intensity
+set_wx.next -> land.exec
+v_land.value -> land.condition
+land.true -> run_gen.exec
 root.activeMap -> run_gen.targetMap
-clear_wx.value -> run_gen.weatherOverride
+v_graph.value -> run_gen.graph
+v_weather.value -> run_gen.weatherOverride
 run_gen.done -> log.exec
+land.false -> log.exec
+v_entry.value -> log.text

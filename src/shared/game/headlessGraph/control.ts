@@ -7,6 +7,7 @@ import {
   resolveSubGraphCallVars,
   type StoryNode
 } from '../storyboards'
+import { drawFromBag, weightedIndex } from '../../random'
 import { registerHeadlessStep } from './registry'
 import type { HeadlessRuntime } from './types'
 
@@ -69,32 +70,16 @@ registerHeadlessStep('switch_var', (node, rt) => {
 registerHeadlessStep('random_branch', (node, rt) => {
   const opts = node.data.options ?? []
   if (!opts.length) return rt.advance(node, 'next')
-  const total = opts.reduce((s, o) => s + Math.max(1, o.weight), 0)
-  let roll = Math.random() * total
-  let picked = opts[opts.length - 1]
-  for (const opt of opts) {
-    roll -= Math.max(1, opt.weight)
-    if (roll <= 0) {
-      picked = opt
-      break
-    }
-  }
-  return rt.advance(node, `opt:${picked.id}`)
+  return rt.advance(node, `opt:${opts[weightedIndex(opts.map((o) => Math.max(1, o.weight)))].id}`)
 })
 
 registerHeadlessStep('shuffle_bag', (node, rt) => {
-  const opts = node.data.options ?? []
-  if (!opts.length) return rt.advance(node, 'next')
-  const seen = rt.shuffleUsed.get(node.id) ?? new Set<string>()
-  let pool = opts.filter((o) => !seen.has(o.id))
-  if (!pool.length) {
-    seen.clear()
-    pool = opts
-  }
-  const picked = pool[Math.floor(Math.random() * pool.length)]
-  seen.add(picked.id)
-  rt.shuffleUsed.set(node.id, seen)
-  return rt.advance(node, `opt:${picked.id}`)
+  const all = (node.data.options ?? []).map((o) => o.id)
+  const used = rt.shuffleUsed.get(node.id) ?? new Set<string>()
+  const draw = drawFromBag(all, all.filter((id) => !used.has(id)))
+  if (!draw) return rt.advance(node, 'next')
+  rt.shuffleUsed.set(node.id, new Set(all.filter((id) => !draw.left.includes(id))))
+  return rt.advance(node, `opt:${draw.picked}`)
 })
 
 registerHeadlessStep('gate', (node, rt) => {

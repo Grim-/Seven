@@ -53,11 +53,20 @@ test('cells are largest where one terrain type lies, and halve towards where typ
   const { coarse, fine } = cellSizes(plain)
   assert.ok(fine < coarse && fine >= 16)
   const field = generateSubdivision(plain, source)
-  const coast = generateSubdivision(world(64, 64, (c) => (c < 30 ? GRASS : SEA)), source)
-  const woods = generateSubdivision(world(64, 64, (c) => (c < 30 ? GRASS : FOREST)), source)
+  // The types meet inside the largest cells (two tiles across here), not along their edges.
+  const coast = generateSubdivision(world(64, 64, (c) => (c < 31 ? GRASS : SEA)), source)
+  const woods = generateSubdivision(world(64, 64, (c) => (c < 31 ? GRASS : FOREST)), source)
   assert.ok(MapCells.from(coast).count > MapCells.from(field).count)
   assert.ok(MapCells.from(woods).count > MapCells.from(field).count, 'two types of one group still need finer cells where they meet')
   assert.equal(coast.parameters.spacing, fine)
+})
+
+test('the largest cells are a fortieth of the map, and never more than a quarter of a chunk across', () => {
+  const small = world(1, 1, () => GRASS)
+  const sized = (side: number): MapSpace => ({ ...small, layers: small.layers.map((l) => ({ ...(l as MapLayerData), area: { column: 0, row: 0, columns: side, rows: side } })) })
+  const tiles = (side: number) => cellSizes(sized(side)).coarse / 16
+  assert.ok(tiles(500) >= 12 && tiles(500) <= 14, `${tiles(500)} tiles`)
+  assert.equal(tiles(4096), C / 4)
 })
 
 test('no cell crosses from one group into another', () => {

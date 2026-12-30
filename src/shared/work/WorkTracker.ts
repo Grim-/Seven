@@ -64,6 +64,8 @@ export class WorkTracker {
       subject: spec.subject ?? null,
       made: spec.made ?? null,
       kept: Boolean(spec.kept),
+      blocking: Boolean(spec.blocking),
+      immediate: Boolean(spec.immediate),
       done: 0,
       startedDone: 0,
       total: spec.total ?? null,

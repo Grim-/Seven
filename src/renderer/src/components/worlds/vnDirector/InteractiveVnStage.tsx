@@ -1551,9 +1551,8 @@ export function InteractiveVnStage({
       {/* Screen-Anchored Top Floating HUD Strip (never scales when zooming stage!) */}
       {!playing && (
         <div
-          data-slate-avoid="top"
           onClick={(e) => e.stopPropagation()}
-          className="pointer-events-none absolute left-3 right-3 top-2.5 z-40 flex flex-wrap items-center justify-between gap-2"
+          className="pointer-events-none absolute left-3 right-3 top-2.5 z-30 flex flex-wrap items-center justify-between gap-2"
         >
           <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
             <button

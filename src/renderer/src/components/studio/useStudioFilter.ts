@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { GraphProperty } from '@shared/graphTypes'
 import { normalizeTag } from '@shared/tags'
 import { parseTokenFilter, type FilterOption } from '../ui'
 import { tagCounts } from './tagCounts'
@@ -8,6 +9,8 @@ interface Filterable {
   description?: string
   category?: string
   tags: readonly string[]
+  /** The names of the exposed ones are searched too. */
+  properties?: readonly GraphProperty[]
 }
 
 /** One search's text and picked `#tag`s, shareable by several filters on a page. */
@@ -40,7 +43,8 @@ export function useStudioFilter<T extends Filterable>(items: readonly T[], query
       const own = item.tags.map(normalizeTag)
       if (!active.every((t) => own.includes(t))) return false
       if (!q) return true
-      return [item.name, item.description ?? '', item.category ?? '', ...own].some((s) => s.toLowerCase().includes(q))
+      const settings = (item.properties ?? []).filter((p) => p.exposed).map((p) => p.name)
+      return [item.name, item.description ?? '', item.category ?? '', ...own, ...settings].some((s) => s.toLowerCase().includes(q))
     })
   }, [items, active, parsed.text])
 

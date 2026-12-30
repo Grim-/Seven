@@ -1,0 +1,83 @@
+[meta]
+id = builtin:block:cap-heights
+name = Cap the Heights
+tags = block, change, snow, hills
+category = Building Blocks
+order = 232
+size = 96
+seed = block-cap-heights
+description = Covers the highest ground of the map you give it with one Tile, and a thin edge of another below it: snow on the hills, ash on a volcano. It needs a map with height, so run Raise Hills first on a flat one.
+
+[properties]
+cap_tile = tile(value=snow) name="Cap" section="Tiles" exposed=true
+edge_tile = tile(value=slush) name="Below It" section="Tiles" exposed=true
+starts = float(value=0.86, span={ min: 0, max: 1, step: 0.01 }) name="Starts" section="Heights" hint="How high up: 0 is the lowest ground, 1 the very top. Lower it after Raise Hills" exposed=true
+edge_width = int(value=1, span={ min: 0, max: 8, step: 1 }) name="Edge Width" section="Heights" hint="In tiles" exposed=true
+roughness = float(value=0.15, span={ min: 0, max: 0.6, step: 0.05 }) name="Rough Edges" section="Heights" hint="0 follows the height exactly" exposed=true
+
+[nodes]
+p_cap = value_tile property=cap_tile at=-260,180
+p_edge = value_tile property=edge_tile at=-260,280
+p_starts = value_unit property=starts at=-260,380
+p_edgeWidth = value_int property=edge_width at=-260,480
+p_rough = value_unit property=roughness at=-260,580
+n_map = map_in at=60,180
+n_ground = select_tile(match=liquid, invert=true) at=60,420
+n_water = math_invert at=60,700
+n_far = value_float(value=1000) at=60,960
+n_lifted = math_multiply at=340,700
+n_noSea = math_add at=620,700
+n_lowest = reduce_min at=900,700
+n_above = math_subtract at=1180,700
+n_onGround = math_multiply at=1460,700
+n_tallest = reduce_max at=1740,700
+n_even = math_divide at=2020,700
+n_noise = noise_mask(scale=[0.1, 0.18]) at=1460,960
+n_bumps = math_multiply at=1740,960
+n_uneven = math_subtract at=2020,960
+n_zero = value_float(value=0) at=2020,1220
+n_level = math_max at=2300,960
+n_high = math_step at=2300,700
+n_caps = math_multiply at=620,420
+n_wide = shape_grow at=900,420
+n_edges = math_multiply at=1180,420
+n_edge = fill_map at=1180,180
+n_cap = fill_map at=1460,180
+n_out = map_output(layerName=Caps, goBetween=true) at=1740,180
+
+[wires]
+n_map.out.tiles -> n_ground.tiles
+n_ground.mask -> n_water.in
+n_water.out -> n_lifted.a
+n_far.value -> n_lifted.b
+n_map.out.height -> n_noSea.a
+n_lifted.out -> n_noSea.b
+n_noSea.out -> n_lowest.in
+n_map.out.height -> n_above.a
+n_lowest.out -> n_above.b
+n_above.out -> n_onGround.a
+n_ground.mask -> n_onGround.b
+n_onGround.out -> n_tallest.in
+n_onGround.out -> n_even.a
+n_tallest.out -> n_even.b
+n_noise.noise -> n_bumps.a
+p_rough.value -> n_bumps.b
+n_even.out -> n_uneven.a
+n_bumps.out -> n_uneven.b
+n_uneven.out -> n_level.a
+n_zero.value -> n_level.b
+n_level.out -> n_high.in
+p_starts.value -> n_high.edge
+n_high.out -> n_caps.a
+n_ground.mask -> n_caps.b
+n_caps.out -> n_wide.in
+p_edgeWidth.value -> n_wide.radius
+n_wide.out -> n_edges.a
+n_ground.mask -> n_edges.b
+n_map.out -> n_edge.in
+n_edges.out -> n_edge.mask
+p_edge.value -> n_edge.fill
+n_edge.out -> n_cap.in
+n_caps.out -> n_cap.mask
+p_cap.value -> n_cap.fill
+n_cap.out -> n_out.map

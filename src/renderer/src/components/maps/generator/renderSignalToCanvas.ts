@@ -10,6 +10,31 @@ const tileSizeFor = (width: number, height: number, maxSide = 384) => Math.max(1
 function paintCells(canvas: HTMLCanvasElement, width: number, height: number, maxSide: number, rgba: (i: number) => readonly number[], cellPx?: number): void {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
+  // Downsample oversized grids when drawing thumbnails or unbounded previews so huge images never allocate 50MB canvases on the main thread.
+  if (!cellPx && Math.max(width, height) > maxSide) {
+    const scale = maxSide / Math.max(width, height)
+    const outW = Math.max(1, Math.round(width * scale))
+    const outH = Math.max(1, Math.round(height * scale))
+    canvas.width = outW
+    canvas.height = outH
+    const img = ctx.createImageData(outW, outH)
+    const data = img.data
+    for (let y = 0; y < outH; y++) {
+      const sy = Math.min(height - 1, Math.floor((y * height) / outH))
+      const rowOffset = sy * width
+      for (let x = 0; x < outW; x++) {
+        const sx = Math.min(width - 1, Math.floor((x * width) / outW))
+        const c = rgba(rowOffset + sx)
+        const p = (y * outW + x) * 4
+        data[p] = c[0]
+        data[p + 1] = c[1]
+        data[p + 2] = c[2]
+        data[p + 3] = c[3] ?? 255
+      }
+    }
+    ctx.putImageData(img, 0, 0)
+    return
+  }
   const tileSize = cellPx ?? tileSizeFor(width, height, maxSide)
   canvas.width = width * tileSize
   canvas.height = height * tileSize

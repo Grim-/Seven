@@ -1,0 +1,118 @@
+/* Light that follows the pointer (`LightCard`, `pointerLight`) and fanned pictures (`CardFan`). */
+@layer components {
+  .light {
+    --light-x: 50%;
+    --light-y: 0%;
+    --light-turn-x: 0;
+    --light-turn-y: 0;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    transition:
+      transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.2s,
+      box-shadow 0.25s;
+  }
+
+  /* The same light over something with its own look: `.lit` is lit, the `PointerGlow` in it draws the light. */
+  .lit {
+    position: relative;
+  }
+
+  .light-glow {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .light::before,
+  .light::after,
+  .light-glow::before,
+  .light-glow::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+
+  .light::before,
+  .light-glow::before {
+    background: radial-gradient(13rem circle at var(--light-x, 50%) var(--light-y, 0%),color-mix(in srgb, var(--color-accent) calc(24% * var(--glow)), transparent), transparent 70%);
+  }
+
+  /* The edge nearest the pointer lights up brightest. */
+  .light::after,
+  .light-glow::after {
+    padding: 1px;
+    border-radius: inherit;
+    background: radial-gradient(9rem circle at var(--light-x, 50%) var(--light-y, 0%),var(--color-secondary-ink), var(--color-accent) 45%, transparent 80%);
+    mask:
+      linear-gradient(var(--color-ink) 0 0) content-box exclude,
+      linear-gradient(var(--color-ink) 0 0);
+  }
+
+  .light:hover::before,
+  .light:hover::after,
+  .light:focus-visible::after,
+  .light[data-on='true']::before,
+  .light[data-on='true']::after,
+  .lit:hover > .light-glow::before,
+  .lit:hover > .light-glow::after,
+  .lit:focus-visible > .light-glow::after,
+  .lit[data-on='true'] > .light-glow::before,
+  .lit[data-on='true'] > .light-glow::after {
+    opacity: 1;
+  }
+
+  .light:hover {
+    box-shadow: 0 8px 28px color-mix(in srgb, var(--color-accent) calc(16% * var(--glow)), transparent);
+  }
+
+  .light[data-tilt='true']:hover {
+    transform: perspective(640px) rotateX(calc(var(--light-turn-x) * 7deg)) rotateY(calc(var(--light-turn-y) * 7deg)) translateY(-2px);
+  }
+
+  .card-fan {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .card-fan > * {
+    position: absolute;
+    height: 82%;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-well);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--color-shade) 60%, transparent);
+    transform: translateX(calc(var(--fan) * 52%)) translateY(calc(var(--fan-drop) * 5%)) rotate(calc(var(--fan) * 7deg));
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .light:hover .card-fan > *,
+  .light[data-on='true'] .card-fan > *,
+  .lit:hover .card-fan > *,
+  .lit[data-on='true'] .card-fan > * {
+    transform: translateX(calc(var(--fan) * 84%)) translateY(calc(var(--fan-drop) * 9%)) rotate(calc(var(--fan) * 11deg));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .light,
+    .light[data-tilt='true']:hover,
+    .card-fan > * {
+      transition: none;
+    }
+
+    .light[data-tilt='true']:hover {
+      transform: none;
+    }
+  }
+}

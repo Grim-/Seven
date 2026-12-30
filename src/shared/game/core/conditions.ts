@@ -54,9 +54,18 @@ const STAT: ParamSpec = { kind: 'template', templateKind: 'stat', default: '', d
 registerCondition('all', (def, ctx) => list(def.conditions).every((d) => test(d, ctx)), GROUP)
 registerCondition('any', (def, ctx) => list(def.conditions).some((d) => test(d, ctx)), GROUP)
 registerCondition('not', (def, ctx) => !test(def.condition as ConditionDef, ctx), INNER)
-registerCondition('chance', (def, ctx) => roll(ctx.seed, String(def.salt ?? 'chance')) * 100 < Number(def.percent ?? 0))
+registerCondition('chance', (def, ctx) => roll(ctx.seed, String(def.salt ?? 'chance')) * 100 < Number(def.percent ?? 0), {
+  percent: { kind: 'number', min: 0, max: 100, default: 50, description: 'How often, out of 100.' }
+})
 registerCondition('stat', (def, ctx) => {
   const v = ctx.stat(ctx.self, String(def.stat))
   return v >= Number(def.min ?? -Infinity) && v <= Number(def.max ?? Infinity)
-}, { stat: STAT })
-registerCondition('is', (def, ctx) => ctx.payload[String(def.field)] === def.value)
+}, {
+  stat: STAT,
+  min: { kind: 'number', label: 'at least', default: '', description: 'The lowest it may be. Empty: no lowest.' },
+  max: { kind: 'number', label: 'at most', default: '', description: 'The highest it may be. Empty: no highest.' }
+})
+registerCondition('is', (def, ctx) => ctx.payload[String(def.field)] === def.value, {
+  field: { kind: 'text', default: '', description: 'The field of the signal.' },
+  value: { kind: 'text', default: '', description: 'What it must hold.' }
+})

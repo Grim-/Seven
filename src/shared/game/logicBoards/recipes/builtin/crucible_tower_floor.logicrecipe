@@ -1,29 +1,56 @@
 [meta]
 id = crucible_tower_floor
-name = "Crucible Tower · Arena Floor Trial"
+name = "Arena Floor"
 tags = arena, combat, tower, progression
 category = events
 dmCallable = true
 signals = spire_enter_arena
-description = "Launches a procedural Arena Battle for the current floor. On Victory, advances spire_floor and logs the triumph so the player returns to the Sanctuary Hall to rest, shop, and RP before challenging the next floor. On Defeat, resets the win streak and logs the setback."
+description = "Fights an Arena Battle for the floor reached. Winning moves up a floor and counts a streak; losing ends the streak."
 order = 25
+
+[properties]
+arena = mapGraph(value="builtin:arena:colosseum") name="Arena" section="Battle" hint="The map recipe the arena is made with" exposed=true
+challenger = creature name="Challenger" section="Battle" hint="Who is fought; empty: a fighter fit for the floor" exposed=true
+how_many = int(value=1, span={ min: 1, max: 6, step: 1 }) name="How Many" section="Battle" hint="Every tenth floor is one champion whatever this says" exposed=true
+floor_flag = string(value=spire_floor) name="Floor Flag" section="Progress" hint="The flag the floor reached is kept in; give each tower its own" exposed=true
+streak_flag = string(value=spire_streak) name="Streak Flag" section="Progress" hint="The flag wins in a row are kept in" exposed=true
+win_entry = string(value="Triumphed in the Crucible Spire arena and returned to the Sanctuary Hall to rest at the Hearthfire, trade with Quartermaster Vex, and prepare for the next floor.") name="Entry When Won" section="Story" hint="Written in the Almanac" exposed=true
+loss_entry = string(value="Driven back from the Crucible Spire arena and carried to the Sanctuary Hearthfire to recover.") name="Entry When Lost" section="Story" hint="Written in the Almanac" exposed=true
 
 [nodes]
 root: logic_root "On Enter Arena"
-get_floor: logic_get_flag "Current Floor" in:key="spire_floor"
-fight: logic_start_arena_battle "Arena Trial" in:count=1 in:arenaRecipe="builtin:arena:colosseum"
+v_arena: logic_map_graph_ref "Arena" property=arena
+v_challenger: logic_creature_ref "Challenger" property=challenger
+v_count: logic_int "How Many" property=how_many
+v_floor: logic_string "Floor Flag" property=floor_flag
+v_streak: logic_string "Streak Flag" property=streak_flag
+v_win: logic_string "Entry When Won" property=win_entry
+v_loss: logic_string "Entry When Lost" property=loss_entry
+get_floor: logic_get_flag "Current Floor"
+fight: logic_start_arena_battle "Arena Trial"
 add_floor: logic_add "Next Floor" in:b=1
-save_floor: logic_set_flag "Save Next Floor" in:key="spire_floor"
-log_win: logic_log_almanac "Log Floor Victory" in:text="Triumphed in the Crucible Spire arena and returned to the Sanctuary Hall to rest at the Hearthfire, trade with Quartermaster Vex, and prepare for the next floor."
-reset_streak: logic_set_flag "Reset Streak" in:key="spire_streak" in:value="0"
-log_fall: logic_log_almanac "Log Arena Defeat" in:text="Driven back from the Crucible Spire arena and carried to the Sanctuary Hearthfire to recover."
+save_floor: logic_set_flag "Save Next Floor"
+add_streak: logic_add_to_flag "Count the Win" in:amount=1
+log_win: logic_log_almanac "Log Victory"
+reset_streak: logic_set_flag "End the Streak" in:value="0"
+log_fall: logic_log_almanac "Log Defeat"
 
 [edges]
 root.exec -> fight.exec
+v_floor.value -> get_floor.key
 get_floor.number -> fight.floor
+v_arena.value -> fight.arenaRecipe
+v_challenger.value -> fight.creature
+v_count.value -> fight.count
 fight.onVictory -> save_floor.exec
 fight.floorOut -> add_floor.a
+v_floor.value -> save_floor.key
 add_floor.result -> save_floor.value
-save_floor.next -> log_win.exec
+save_floor.next -> add_streak.exec
+v_streak.value -> add_streak.key
+add_streak.next -> log_win.exec
+v_win.value -> log_win.text
 fight.onDefeat -> reset_streak.exec
+v_streak.value -> reset_streak.key
 reset_streak.next -> log_fall.exec
+v_loss.value -> log_fall.text

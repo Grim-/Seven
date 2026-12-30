@@ -324,7 +324,7 @@ test("a character stood past the edge grows the world's map", () => {
   const use: WorldMapUse = { map: 'm', template: 'm', instance: shore(),stand: {} }
   const stood = worldMapGrown(use, { ...use, stand: { hero: { layer: 'land', at: { x: 0, y: 40 * 16 } } } })
   assert.deepEqual(landOf(stood.instance).area, { column: -40, row: -20, columns: 80, rows: 61 })
-  assert.equal(worldMapGrown(stood, { ...stood, links: [] }).instance, stood.instance)
+  assert.equal(worldMapGrown(stood, { ...stood, layerOf: { 'prop:a': 'g1' } }).instance, stood.instance)
 })
 
 test('Make cells makes only what is missing: every other cell keeps its id and place, and the new ones fit round them', () => {

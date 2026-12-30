@@ -18,7 +18,7 @@ export function TerrainPaintLayer({ props, mode, erase }: { props: ToolProps<Map
       mode={mode}
       erase={erase}
       resetOn={[props.ctx.activeTileLayer?.id, opts.stamp]}
-      redrawOn={[opts.gid, opts.wang, opts.collar, props.ctx.activeTileLayer?.chunks]}
+      redrawOn={[opts.gid, opts.mix, opts.wang, opts.collar, props.ctx.activeTileLayer?.chunks]}
     />
   )
 }

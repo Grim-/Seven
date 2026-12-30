@@ -28,6 +28,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d)
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
 
+/** Whether a node's setting is a whole map graph carried inside it. */
+export const isMapGraph = (v: unknown): v is MapGraph => isObj(v) && Array.isArray(v.nodes) && Array.isArray(v.edges)
+
 /** A stored or imported map graph made safe to use, or null when it is not one. */
 export function cleanMapGraph(raw: unknown, fallbackId?: string): MapGraph | null {
   if (!isObj(raw) || !Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) return null

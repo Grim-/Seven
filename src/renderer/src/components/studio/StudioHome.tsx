@@ -10,6 +10,7 @@ import { openStudioNew } from './NewFromRecipePicker'
 import { StudioItemCard } from './StudioItemCard'
 import { StudioRecipeGallery } from './StudioRecipeGallery'
 import type { StudioItem, StudioItemActions, StudioNewEntries, StudioNewSource } from './studioTypes'
+import { usePropertyNames } from './usePropertyNames'
 import { useStudioFilter, useStudioQuery, type StudioQuery } from './useStudioFilter'
 import { useViewSearch } from '../../store/viewSearch'
 
@@ -82,6 +83,7 @@ function HomePage<T extends StudioItem>({
   const search = useRef<HTMLInputElement>(null)
   useSlashFocus(search, true)
   const filter = useStudioFilter(items, query, entries.recipes)
+  const nameOf = usePropertyNames(items)
   const placeholder = `Filter ${itemLabel.toLowerCase()} and recipes, or #tag…`
   useViewSearch({ id: `studio:${title}`, label: title, placeholder, query: query.text, setQuery: query.setText, count: filter.shown.length, total: items.length, priority: 2 })
   const [tagsFor, setTagsFor] = useState<string | null>(null)
@@ -211,6 +213,7 @@ function HomePage<T extends StudioItem>({
                 <StudioItemCard
                   key={item.id}
                   item={item}
+                  nameOf={nameOf}
                   selected={selection.isSelected(item.id)}
                   selecting={picked.length > 0}
                   onPick={(e) => selection.click(item.id, e)}

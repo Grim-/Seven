@@ -31,6 +31,20 @@ test('an edit changes only the chunks it touched, and the outline it keeps has n
   assert.equal(tileAt(groundOf(held.joined(next)), 5, 5), 2, 'the draft shows the edit')
 })
 
+test('painting a tile leaves the cells and painted collision the same objects, so nothing read from them is read again', async () => {
+  const map = walled()
+  const land = map.layers[0] as MapLayerData
+  const { held, outline } = stored({ ...map, layers: [{ ...land, collision: { types: [], chunks: { '0,0': Array(CHUNK * CHUNK).fill(0) } } }] })
+  await held.pin('view', [area(0, 0)])
+  const whole = held.joined(outline)
+  const after = held.joined(held.edit(whole, painted(whole, 5, 5, 2)))
+  assert.notEqual(after, whole)
+  assert.equal((after.layers[0] as MapLayerData).collision, (whole.layers[0] as MapLayerData).collision)
+  const cleared = { ...after, layers: [{ ...(after.layers[0] as MapLayerData), collision: { types: [], chunks: {} } }] }
+  const gone = held.joined(held.edit(after, cleared))
+  assert.deepEqual((gone.layers[0] as MapLayerData).collision.chunks, {}, 'collision that did change is not kept')
+})
+
 test('an edit that reaches a chunk not loaded says which areas it needs, and changes nothing', async () => {
   const { held, outline } = stored(walled())
   await held.pin('view', [area(0, 0)])

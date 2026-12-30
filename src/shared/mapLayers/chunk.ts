@@ -140,6 +140,14 @@ export function chunksInView(within: TileArea, tile: { w: number; h: number }, v
   return squaresOver(seen, COLLISION_CHUNK).map(([c, r]) => wholeChunk(c, r))
 }
 
+/** How many chunks `chunksInView` gives, without making them. */
+export function chunkCountInView(within: TileArea, tile: { w: number; h: number }, view: Bounds | null): number {
+  const seen = view ? sharedOrNone(within, tilesInView(view, tile)) : within
+  if (!seen.columns || !seen.rows) return 0
+  const { columns, rows } = wholeChunksOf(seen)
+  return (columns / COLLISION_CHUNK) * (rows / COLLISION_CHUNK)
+}
+
 /** The `VIEW_PIECE` squares of a chunk that a view (pixels) sees (`tilesInView`), to draw it in; each keyed on its own. With no view, all of them. */
 export function piecesInView(chunk: TileChunk, tile: { w: number; h: number }, view: Bounds | null): TileChunk[] {
   const seen = view ? sharedOrNone(chunk, tilesInView(view, tile)) : chunk
@@ -173,6 +181,15 @@ export function keysSpan(keys: Iterable<string>): TileArea | null {
   }
   if (c1 <= c0) return null
   return { column: c0 * COLLISION_CHUNK, row: r0 * COLLISION_CHUNK, columns: (c1 - c0) * COLLISION_CHUNK, rows: (r1 - r0) * COLLISION_CHUNK }
+}
+
+/** An area out to the edges of the chunks it reaches. */
+export function wholeChunksOf(area: TileArea): TileArea {
+  const down = (n: number) => Math.floor(n / COLLISION_CHUNK) * COLLISION_CHUNK
+  const up = (n: number) => Math.ceil(n / COLLISION_CHUNK) * COLLISION_CHUNK
+  const column = down(area.column)
+  const row = down(area.row)
+  return { column, row, columns: up(area.column + area.columns) - column, rows: up(area.row + area.rows) - row }
 }
 
 /** The keys of the chunks an area (in tiles) reaches, inside `within` when given. Never asked of a whole map: only of what is seen, edited or made. */

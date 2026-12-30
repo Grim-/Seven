@@ -1,19 +1,25 @@
 import type { CompendiumRef } from '@shared/compendium'
+import type { CollisionTypeDef } from '@shared/game/core/catalog'
 import type { PredefinedObject } from '@shared/game/predefinedObjects'
 import { objectLayerFrom, type StoredMapObject } from '@shared/game/mapObjects'
-import type { MapData, MapSpace, ObjectLayerData, Tileset } from '@shared/maps'
+import type { MapData, MapSpace, ObjectLayerData, TileLayerData, Tileset } from '@shared/maps'
 import type { MapGraph } from '@shared/mapGraphs'
+import { transformedSize, type MapTransform } from '@shared/graphTypes'
 import type { GraphApply } from '@shared/mapGen/graphApply'
-import type { Point } from '@shared/shapes'
+import type { Point, ShapeForm } from '@shared/shapes'
+import type { SpriteAtlasMeta, SpritePivot } from '@shared/spriteAtlas'
 import { CanvasTool, type ToolProps } from '../../canvasEditor/toolRegistry'
 import type { StampBrush } from '../AtlasToolDock'
 import type { CellLook } from '../cells/cellPaths'
+import type { TerrainCatalog } from '../TilesetTileThumb'
+import type { MapBrush } from './brushes/MapBrush'
 import type { CellEditHost } from './cellTools'
 import type { ActiveTerrainStamp, GeneratedMap } from './MapStudioTool'
+import { propOffsetForAnchor } from './propPlacement'
 import type { ToolPaletteSection } from './toolPalette'
 import type { TrimHost } from './trimMap'
 
-/** One prop to place: which, the palette value it came from, where (its top-left), and how. */
+/** One prop to place: which, the palette value it came from, where (its pivot/center anchor), and how. */
 export interface PropPlacement {
   prop: PredefinedObject | StoredMapObject
   template: string
@@ -21,11 +27,13 @@ export interface PropPlacement {
   scale: number
   rotation: number
   flip: boolean
+  pivot?: SpritePivot
 }
 
-/** The map object a placement makes. */
+/** The map object a placement makes, positioned so its pivot (default center) lands directly on `p.at`. */
 export function placedProp(p: PropPlacement): ObjectLayerData {
-  return { ...objectLayerFrom(p.prop, p.at), template: p.template, scale: p.scale, rotation: p.rotation, ...(p.flip ? { flip: true } : {}) }
+  const offset = propOffsetForAnchor(p.at, p.prop.size, p.scale, p.pivot)
+  return { ...objectLayerFrom(p.prop, offset), template: p.template, scale: p.scale, rotation: p.rotation, ...(p.flip ? { flip: true } : {}) }
 }
 
 /** The domain of the tools Map Studio and World Studio share: one class each, listed by both studios. */
@@ -40,7 +48,43 @@ export const SHARED_MAP_TOOLS = 'map'
 export interface MapToolContext extends CellEditHost {
   /** The space worked on: one map layer of the map, at its own 0,0. */
   map: MapSpace
+  /** The latest space worked on, for work that runs between renders. */
+  current(): MapSpace
+  /** Changes the space worked on without a new undo step (live strokes); pass an updater so unheld chunks pin and retry. */
+  change(next: MapSpace | ((current: MapSpace) => MapSpace)): void
+  /** Stages a live stroke frame into `HeldMap` without re-rendering studio chrome until `settleStroke()`. */
+  stageStroke(edit: (current: MapSpace) => MapSpace): void
+  /** Commits a staged live stroke to React `draft` and autosave once. */
+  settleStroke(): void
+  /** Changes the space worked on as one undo step; pass an updater so unheld chunks pin and retry. */
+  commit(next: MapSpace | ((current: MapSpace) => MapSpace)): void
+  /** Starts an undo step for changes that follow. */
+  pushUndo(): void
+  /**
+   * Edits a tile layer's `tiles` (`tileNumber`), with `edit` giving the layer as edited for each batch. One undo step
+   * unless `live` (a stroke in progress, staged quietly without `paintMade`); large edits run over several frames.
+   * `reach` is how many tiles past `tiles` the edit reads and writes: the chunks it covers are loaded first.
+   */
+  editTiles(layerId: string, tiles: number[], edit: (layer: TileLayerData, batch: number[]) => TileLayerData, live?: boolean, reach?: number): Promise<void>
+  /** Settles a finished live tile stroke (`tiles`: every tile touched), syncing `paintMade` and React `draft` once. */
+  settleTiles(layerId: string, tiles: readonly number[], reach?: number): Promise<void>
+  activeTileLayer: TileLayerData | null
+  activeTileset: Tileset | null
+  terrain: TerrainCatalog
+  /** The game's collision types, which the Collision tool paints. */
+  collisionTypes: readonly CollisionTypeDef[]
+  openGenerator(): void
+  /** Adds a tile layer to paint on and makes it the active one. */
+  addTileLayer(): void
+  /** Opens the map's tilesets, to add one. */
+  openTilesets(): void
+  /** Makes a tileset the active one (tools follow through `tilesetPicked`). */
+  pickTileset(id: string): void
   zoom: number
+  /** True when the studio's tile grid is visible (placement & drags snap by default; `Alt` temporarily inverts). */
+  gridSnap: boolean
+  /** Resolves Sprite Studio atlas metadata for an image asset id, if any. */
+  atlasOf(assetId: string): SpriteAtlasMeta | undefined
   libraryObjects: StoredMapObject[]
   monsters: CompendiumRef[]
   /**
@@ -58,6 +102,18 @@ export interface MapToolContext extends CellEditHost {
   askSpawnerAt(at: Point): void
   /** Makes a prop template from a picture and places it. */
   addCustomProp(): void
+  /** Adds a Trigger Zone with the drawn shape and opens its inspector. */
+  addTrigger(shape: ShapeForm): void
+  /** Selects a Trigger Zone and opens its inspector (nothing while triggers are hidden or locked). */
+  pickTrigger(id: string): void
+  /** Finds a linkable prop or trigger at `at` on the current map space, if any. */
+  linkThingAt(at: Point): { key: string; label: string; center: Point } | null
+  /** Resolves the canvas center of a linkable prop or trigger key (`prop:<id>` or `trigger:<id>`). */
+  linkCenter(key: string): Point | null
+  /** Human-readable name for a linkable prop or trigger key. */
+  linkName(key: string): string
+  /** Opens the signal wire configurator connecting `from` → `to`. */
+  openWire(from: string, to: string): void
   pickTool(id: string, opts?: object): void
   isActive(toolId: string): boolean
   generate: MapGenerateHost
@@ -67,23 +123,24 @@ export interface MapToolContext extends CellEditHost {
   /** Keeps a layer's chunks (its own `"<column>,<row>"` keys) loaded under `name`, loading those that aren't, until `releaseChunks(name)`. */
   holdChunks(layer: string, keys: readonly string[], name: string): Promise<void>
   releaseChunks(name: string): void
+  /** Cancels and rolls back the active live stroke's undo step. */
+  abortStroke(): void
 }
 
 /** What a studio gives the tools that run map recipes on its map (its template, or a world's instance). */
 export interface MapGenerateHost {
   /** The latest map, for work that finishes between renders. */
   current(): MapData
-  /**
-   * Runs a graph into the stored map a batch of chunks at a time (into the complete map `into` gives), shown with what
-   * goes with the cells it replaces until applied (one undo step) or dropped (taken back).
-   */
+  /** Runs a graph into the stored map a batch of chunks at a time (into the complete map `into` gives), as one undo step. */
   apply(apply: Omit<GraphApply, 'target' | 'into'>): Promise<void>
-  /** Applies what was proposed; nothing when nothing is, or its check of what goes hasn't come back. */
-  applyProposed(): void
   /** The complete map (map layer) a result goes into; undefined, the map's only one. */
   into(): string | undefined
   /** Opens the full generator, on `graph` when given; what it makes comes back to a tool that places it. */
   openGenerator(graph?: MapGraph): void
+  /** Opens the dockable Generate slate (recipes that make a map). */
+  openGenerateSlate(): void
+  /** Active 128×128 chunk keys (`"cx,cy"`) currently belonging to the map layer worked on. */
+  activeChunks(): string[]
 }
 
 /**
@@ -91,6 +148,15 @@ export interface MapGenerateHost {
  * both studios; a studio's own tools take its context. The hooks below are asked of every tool by both studios, each
  * answering for itself (none by default).
  */
+/** Live generated-map stamp state exposed declaratively by any tool that places generated maps. */
+export interface GenerateStampPlacement extends MapTransform {
+  made: GeneratedMap
+  ignoreWater: boolean
+}
+
+/** The size, in tiles, a held stamp takes up as it is turned and scaled. */
+export const stampSize = (stamp: GenerateStampPlacement): { width: number; height: number } => transformedSize(stamp.made.graph.width, stamp.made.graph.height, stamp)
+
 export abstract class MapTool<Opts extends object = Record<string, never>, Ctx extends MapToolContext = MapToolContext> extends CanvasTool<Ctx, Opts> {
   readonly domain: string = SHARED_MAP_TOOLS
   /** How loudly the map's cells (and a world's regions) are drawn while the tool is active. */
@@ -102,6 +168,17 @@ export abstract class MapTool<Opts extends object = Record<string, never>, Ctx e
   readonly linksThings: boolean = false
   /** A plain drag on an empty spot draws a selection box while this tool is on. */
   readonly dragSelects: boolean = false
+  /** Whether activating this tool shows the contiguous 128×128 chunk grid overlay (`+` edge slots & chunk delete). */
+  readonly showsChunkGrid: boolean = false
+  /** The brush the tool paints or places with, whose options it has. */
+  get brush(): MapBrush<Ctx, Opts> | null {
+    return null
+  }
+
+  /** What its brush holds that is gone is left out. */
+  override fitted(ctx: Ctx, opts: Opts): Partial<Opts> | null {
+    return this.brush?.fitted(ctx, opts) ?? null
+  }
 
   /** Options to start the tool with from the right-click menu of a cell, or null if it isn't offered there. */
   atCell(_props: ToolProps<Ctx, Opts>, _cell: string): Partial<Opts> | null {
@@ -119,6 +196,11 @@ export abstract class MapTool<Opts extends object = Record<string, never>, Ctx e
 
   /** Options that take a generator's finished map to place, or null if the tool doesn't place maps. */
   takeGenerated(_map: GeneratedMap): Partial<Opts> | null {
+    return null
+  }
+
+  /** Live generated-map stamp state held by this tool for Overview Editor stamping, or null. */
+  stampPlacement(_opts: Opts): GenerateStampPlacement | null {
     return null
   }
 

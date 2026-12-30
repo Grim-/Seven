@@ -1,5 +1,6 @@
 import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue } from '../../../../../graphTypes'
+import { tell } from '../../parts'
 import { boolOf, strOf } from '../../read'
 
 class ToggleMapLayerNode extends LogicNodeDef {
@@ -9,12 +10,16 @@ class ToggleMapLayerNode extends LogicNodeDef {
   readonly subgroupId = 'maps'
   readonly icon = 'Layers'
   readonly tone = 'ok' as const
-  readonly description = 'Show or hide a named layer (secret door, bridge, fog) on the wired Target Map.'
+  readonly description = 'Shows or hides one layer of a map: a secret door, a bridge, fog.'
   readonly order = 603
+  readonly pieces = ['world.setMapLayer']
   readonly inputs = [
     execIn(),
-    dataIn('targetMap', 'Target Map', 'mapRef'),
-    dataIn('layerId', 'Layer ID', 'string', { default: { kind: 'string', value: 'secret_door' } }),
+    dataIn('targetMap', 'Target Map', 'mapRef', { hint: 'For a layer given by its id alone; one that is picked brings its map' }),
+    dataIn('layerId', 'Layer', 'string', {
+      default: { kind: 'string', value: '' },
+      setting: { kind: 'mapLayer', default: '', description: 'Which layer of a world map.' }
+    }),
     dataIn('visible', 'Visible', 'bool', { default: numberValue('bool', [1]) })
   ]
   readonly outputs = [execOut()]
@@ -23,7 +28,8 @@ class ToggleMapLayerNode extends LogicNodeDef {
     const targetMap = strOf(io.input('targetMap'), io.env.activeMapRef)
     const layerId = strOf(io.input('layerId'))
     const visible = boolOf(io.input('visible'), true)
-    io.note(io.env.services.toggleMapLayer(targetMap, layerId, visible), 'pass')
+    if (layerId) tell(io, io.env.services.toggleMapLayer(targetMap, layerId, visible))
+    else io.issue(`${this.label} has no Layer picked`)
     io.fire('next')
   }
 }

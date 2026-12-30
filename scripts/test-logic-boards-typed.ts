@@ -93,7 +93,7 @@ test('Reusable Spring Trap damages whoever/whatever triggered it (NPC), NOT hard
 
   assert.equal(res.stoppedReason, 'completed')
   assert.equal(res.issues.length, 0, JSON.stringify(res.issues))
-  assert.ok(mock.log.some((l) => l.includes('piercing damage to goblin_raider_07')), `Expected goblin damage, got: ${JSON.stringify(mock.log)}`)
+  assert.ok(mock.log.some((l) => /piercing damage .*goblin_raider_07/.test(l)), `Expected goblin damage, got: ${JSON.stringify(mock.log)}`)
   assert.ok(!mock.log.some((l) => l.includes('player_hero')), 'Trap must NEVER hit player_hero when goblin triggered it!')
   assert.ok(mock.log.some((l) => l.includes('world:w_darkwood:cellar') && l.includes('(14, 9)')))
 })
@@ -115,7 +115,7 @@ test('Cold Front mutates Active Map weather to blizzard and runs Map Graph with 
   })
 
   assert.equal(res.stoppedReason, 'completed')
-  assert.ok(mock.log.some((l) => l.includes('weather="snow"') && l.includes('world:w_north:frost_pass')))
+  assert.ok(mock.log.some((l) => l.includes('weather="snow"')), 'a World has one weather, so no map is named')
   assert.ok(mock.log.some((l) => l.includes('Ran Map Graph') && l.includes('world:w_north:frost_pass') && l.includes('weather=snow')))
 })
 
@@ -123,15 +123,17 @@ test('Cold Front map mutation freezes an existing temperate map to snow/ice with
   const { evaluateGraph, MAP_GRAPH_KIND, parseMapRecipeDsl, seedNumber } = await import('../src/shared/graphTypes')
   const { mapNodeRegistry } = await import('../src/shared/extensions/mapGen/nodes')
   const { mapGraphResult } = await import('../src/shared/mapGen/nodes/result')
-  const { mapGenMaterialRegistry } = await import('../src/shared/extensions/mapGen/materials')
+  const { mapGenMaterialRegistry, registerMapGenBiome, registerMapGenMaterial } = await import('../src/shared/extensions/mapGen/materials')
   const { pathToFileURL } = await import('node:url')
   const MAT_DIR = path.resolve(process.cwd(), 'src/shared/mapGen/materials')
   for (const f of fs.readdirSync(MAT_DIR)) {
-    if (f.endsWith('.ts')) await import(pathToFileURL(path.join(MAT_DIR, f)).href)
+    if (f.endsWith('.json')) registerMapGenMaterial(JSON.parse(fs.readFileSync(path.join(MAT_DIR, f), 'utf8')))
   }
   await import('../src/shared/mapGen/mapPartWriter')
-  await import('../src/shared/mapGen/biomes/temperate')
-  await import('../src/shared/mapGen/biomes/tundra')
+  const BIOME_DIR = path.resolve(process.cwd(), 'src/shared/mapGen/biomes')
+  for (const f of ['temperate.json', 'tundra.json']) {
+    registerMapGenBiome(JSON.parse(fs.readFileSync(path.join(BIOME_DIR, f), 'utf8')))
+  }
   const NODE_DIR = path.resolve(process.cwd(), 'src/shared/mapGen/nodes/defs')
   for (const f of fs.readdirSync(NODE_DIR)) {
     if (f.endsWith('.ts')) await import(pathToFileURL(path.join(NODE_DIR, f)).href)
@@ -210,7 +212,7 @@ test('Cold Front on a given 8x8 island map freezes inner walkable land to snow w
   const { blankMap, evaluateGraph, MAP_GRAPH_KIND, parseMapRecipeDsl, seedNumber } = await import('../src/shared/graphTypes')
   const { mapNodeRegistry } = await import('../src/shared/extensions/mapGen/nodes')
   const { mapGraphResult } = await import('../src/shared/mapGen/nodes/result')
-  const { mapGenMaterialRegistry } = await import('../src/shared/extensions/mapGen/materials')
+  const { mapGenBiomeRegistry, mapGenMaterialRegistry } = await import('../src/shared/extensions/mapGen/materials')
 
   const MAP_RECIPE_DIR = path.resolve(process.cwd(), 'src/shared/mapGen/recipes')
   const coldParsed = parseMapRecipeDsl(
@@ -223,10 +225,20 @@ test('Cold Front on a given 8x8 island map freezes inner walkable land to snow w
   const seaCode = mapGenMaterialRegistry.get('sea_water')?.code ?? 0
   const island = blankMap(8, 8, seedNumber('painted-island'))
   const land = new Float32Array(64)
+  // As painted ground is read off a map: grass belongs to a Biome, open sea is only its tile.
+  const biome = mapGenBiomeRegistry.get('temperate')
+  assert.ok(biome)
+  island.channels.temperature = new Float32Array(64).fill(0.55)
+  island.channels.moisture = new Float32Array(64).fill(0.5)
+  island.channels.elevation = new Float32Array(64).fill(0.25)
   island.tiles.fill(seaCode)
+  island.biome.main.fill(seaCode)
   for (let y = 2; y < 6; y++) {
     for (let x = 2; x < 6; x++) {
       island.tiles[y * 8 + x] = grassCode
+      island.biome.main[y * 8 + x] = grassCode
+      island.biome.id[y * 8 + x] = biome.code
+      island.channels.elevation[y * 8 + x] = 0.55
       land[y * 8 + x] = 1
     }
   }
@@ -362,6 +374,7 @@ test('Random-Count Ambush Spawner rolls 2–5 creatures and For-Each buffs every
     triggererId: 'player_hero',
     position: [20, 12],
     seed: 7,
+    boardInputs: { creature: { kind: 'ref', refType: 'creature', id: 'wolf' } },
     services: mock.services
   })
 
@@ -370,7 +383,7 @@ test('Random-Count Ambush Spawner rolls 2–5 creatures and For-Each buffs every
   assert.ok(spawnLine, 'Should spawn creatures')
   const count = Number(/^Spawned (\d+)x/.exec(spawnLine)?.[1] ?? 0)
   assert.ok(count >= 2 && count <= 5, `Expected 2..5 spawned, got ${count}`)
-  const buffLines = mock.log.filter((l) => l.startsWith('apply buff '))
+  const buffLines = mock.log.filter((l) => l.startsWith('Apply '))
   assert.equal(buffLines.length, count, 'For Each should buff every spawned entity')
 })
 

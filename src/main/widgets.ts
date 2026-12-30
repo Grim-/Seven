@@ -104,12 +104,12 @@ const TEMPLATE_BRIDGE = `<script>
 })()
 </script>`
 
-const pages = new Map<string, string>()
+const pages = new Map<string, { html: string; network: boolean }>()
 
-export function hostPage(html: string): string {
-  const token = crypto.createHash('sha256').update(html).digest('hex').slice(0, 32)
+export function hostPage(html: string, network = false): string {
+  const token = crypto.createHash('sha256').update(network ? `network\n${html}` : html).digest('hex').slice(0, 32)
   pages.delete(token)
-  pages.set(token, html)
+  pages.set(token, { html, network })
   while (pages.size > 200) pages.delete(pages.keys().next().value as string)
   return token
 }
@@ -149,8 +149,8 @@ export function handleWidgets(): void {
         return page(mainSecure.readText(path.join(assets, id, stored)), meta.network === true)
       }
       if (host === 'page') {
-        const html = /^[a-f0-9]{32}$/.test(id) ? pages.get(id) : undefined
-        return html === undefined ? NOT_FOUND() : page(html, false, TEMPLATE_BRIDGE)
+        const hosted = /^[a-f0-9]{32}$/.test(id) ? pages.get(id) : undefined
+        return hosted === undefined ? NOT_FOUND() : page(hosted.html, hosted.network, `${BRIDGE}${TEMPLATE_BRIDGE}`)
       }
       if (!/^[\p{L}\p{N}_]+$/u.test(host) || !/^w\d+$/.test(id)) return NOT_FOUND()
       const dashboard = JSON.parse(mainSecure.readText(path.join(dashboards, `${host}.json`))) as {

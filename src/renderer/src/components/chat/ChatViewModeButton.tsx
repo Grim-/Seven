@@ -3,6 +3,7 @@ import { CHAT_VIEW_MODES, resolveChatViewMode, setChatViewMode, type ChatViewMod
 import { useCinema } from '../../lib/cinema'
 import { useKeybindLabel } from '../../store/keybinds'
 import { cn } from '../../lib/cn'
+import { skinSurface } from '../skins/skinSurface'
 import { Popover } from '../ui'
 import { useTabletopMode } from './tabletopStore'
 
@@ -25,6 +26,7 @@ export function ChatViewModeButton({ className }: { className?: string }) {
       title={`Chat view: ${activeDef.label} (click to switch · ${modeKey})`}
       trigger={
         <span
+          {...skinSurface('button-secondary')}
           className={cn(
             'flex h-6 w-fit shrink-0 cursor-pointer items-center gap-1 border border-line/55 tone-well-55 px-1.5 font-label text-[9.5px] caps-5 text-dim transition-colors hover:border-accent/70 hover:text-ink',
             className

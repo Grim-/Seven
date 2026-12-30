@@ -11,7 +11,7 @@ export function itemInteractionProps(
   item: ShellItem,
   handlers: ShellHandlers,
   isTransition: boolean
-): HTMLAttributes<HTMLElement> & { draggable?: boolean } {
+): HTMLAttributes<HTMLElement> & { draggable?: boolean; 'data-shell-item': string } {
   const dropProps =
     handlers.canDrop && item.target
       ? {
@@ -30,6 +30,7 @@ export function itemInteractionProps(
     : {}
   return {
     ...dragProps,
+    'data-shell-item': item.key,
     style: isTransition ? ({ viewTransitionName: 'active-entry' } as CSSProperties) : undefined,
     onClick: (e: React.MouseEvent) => handlers.onClick(item, e),
     onContextMenu: (e: React.MouseEvent) => handlers.onContextMenu(item, e),

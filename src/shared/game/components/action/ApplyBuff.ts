@@ -11,9 +11,11 @@ export class ApplyBuff extends ActionPiece implements Invertible {
   static readonly DESCRIPTION: string = 'Puts a buff on the target, from its template.'
   static readonly PARAMS = {
     ...ActionPiece.PARAMS_BASE,
-    buff: { kind: 'template' as const, templateKind: 'game_buff', default: '', description: 'Which buff.' }
+    buff: { kind: 'template' as const, templateKind: 'game_buff', default: '', description: 'Which buff.' },
+    stacks: { kind: 'number' as const, default: 1, min: 1, description: 'How many stacks to put on, up to what the buff allows.' },
+    seconds: { kind: 'duration' as const, default: 0, min: 0, description: 'How long it lasts. 0: as long as the buff itself says.' }
   }
-  static readonly SENTENCE: string = 'Apply {buff} to the {who}'
+  static readonly SENTENCE: string = 'Apply[ {stacks}×] {buff} to the {who}[ for {seconds}]'
   static readonly GROUP: EffectGroup | null = CONDITIONS
   static readonly ICON: string = 'Sparkles'
 
@@ -37,7 +39,10 @@ export class ApplyBuff extends ActionPiece implements Invertible {
     if (!def) return this.report(event, {}, 'There is no such buff to apply.')
     const label = entryLink(BUFF_KIND, String(this.params.buff))
     if (!buffs) return this.report(event, { buff: String(this.params.buff) }, `${name} cannot gain ${label}.`)
-    const applied = buffs.apply(def, event.user, null, event.upheld ?? null)
+    const seconds = Number(this.params.seconds)
+    const lasting = seconds > 0 ? { ...def, duration: seconds } : def
+    let applied: ReturnType<Buffs['apply']> = null
+    for (let i = 0; i < Math.max(1, Math.floor(Number(this.params.stacks) || 1)); i++) applied = buffs.apply(lasting, event.user, null, event.upheld ?? null)
     if (!applied) return this.report(event, { buff: String(this.params.buff) }, `${label} did not take on ${name}.`)
     this.report(event, { buff: String(this.params.buff) }, `${name} is now affected by ${label}.`)
     this.next(event)

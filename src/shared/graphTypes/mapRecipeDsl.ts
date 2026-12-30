@@ -222,6 +222,22 @@ class ValueCursor {
   }
 }
 
+/** Where the "(" that `src` starts with is closed, passing over brackets in quoted text; -1 when it never is. */
+function closingParen(src: string): number {
+  let depth = 0
+  let quote: string | null = null
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
+    if (quote) {
+      if (c === '\\') i++
+      else if (c === quote) quote = null
+    } else if (c === '"' || c === "'") quote = c
+    else if (c === '(') depth++
+    else if (c === ')' && --depth === 0) return i
+  }
+  return -1
+}
+
 /** Parses `key=value, key2=value2` inside `(...)`. */
 function parseParenArgs(src: string): [string, unknown][] {
   const cur = new ValueCursor(src)
@@ -451,30 +467,7 @@ export function parseMapRecipeDsl(rawText: string, nodes?: NodeLookup, fallbackI
       let rest = rhs.slice(kind.length).trim()
       let argsStr = ''
       if (rest.startsWith('(')) {
-        // Find matching closing paren
-        let d = 0
-        let q: '"' | "'" | null = null
-        let closeIdx = -1
-        for (let k = 0; k < rest.length; k++) {
-          const c = rest[k]
-          if (q) {
-            if (c === '\\') {
-              k++
-              continue
-            }
-            if (c === q) q = null
-            continue
-          }
-          if (c === '"' || c === "'") q = c
-          else if (c === '(') d++
-          else if (c === ')') {
-            d--
-            if (d === 0) {
-              closeIdx = k
-              break
-            }
-          }
-        }
+        const closeIdx = closingParen(rest)
         if (closeIdx < 0) {
           errors.push({ line: item.line, severity: 'error', nodeId: id, message: `Unclosed "(" on node "${id}".` })
           continue
@@ -628,10 +621,13 @@ function formatValue(val: unknown): string {
  * `<id> = <type>(value=…, span={ min: 0, max: 1 }) name="…" section="…" hint="…" exposed=true`.
  */
 export function parseGraphProperty(line: string): Record<string, unknown> {
-  const m = /^([A-Za-z0-9_-]+)\s*=\s*([A-Za-z0-9_:-]+)\s*(?:\((.*)\))?\s*(.*)$/.exec(line)
+  const m = /^([A-Za-z0-9_-]+)\s*=\s*([A-Za-z0-9_:-]+)\s*(.*)$/.exec(line)
   if (!m) throw new Error('Expected "<id> = <type>(value=…) name="…"" in [properties].')
-  const args = Object.fromEntries(m[3]?.trim() ? parseParenArgs(m[3]) : [])
-  const mods = m[4]?.trim() ? parseModifiers(m[4]) : {}
+  const rest = m[3]
+  const close = rest.startsWith('(') ? closingParen(rest) : 0
+  if (close < 0) throw new Error(`Unclosed "(" on property "${m[1]}".`)
+  const args = Object.fromEntries(close ? parseParenArgs(rest.slice(1, close)) : [])
+  const mods = parseModifiers(close ? rest.slice(close + 1) : rest)
   return { id: m[1], type: m[2], name: typeof mods.name === 'string' ? mods.name : m[1], value: args.value, span: args.span, section: mods.section, hint: mods.hint, exposed: mods.exposed }
 }
 

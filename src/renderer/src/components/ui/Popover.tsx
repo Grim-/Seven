@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import type { NearAlign, NearSide } from '../../lib/fitNear'
+import { skinSurface } from '../skins/skinSurface'
 import { FloatLayer } from './FloatLayer'
 import { Pressable } from './Pressable'
 
@@ -10,6 +11,7 @@ export function Popover({
   className,
   rootClassName,
   triggerClassName,
+  triggerSurface,
   title,
   side = 'bottom',
   align = 'end',
@@ -20,6 +22,7 @@ export function Popover({
   className?: string
   rootClassName?: string
   triggerClassName?: string
+  triggerSurface?: string
   title?: string
   side?: NearSide
   align?: NearAlign
@@ -31,6 +34,7 @@ export function Popover({
   return (
     <div ref={root} className={cn('relative', rootClassName)}>
       <Pressable
+        {...(triggerSurface ? skinSurface(triggerSurface) : {})}
         onClick={() => {
           if (disabled) return
           setOpen(!open)

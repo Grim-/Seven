@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react'
+import { useMemo, useState, type KeyboardEvent, type RefObject } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { SearchBar, type SearchBarScope } from './SearchBar'
@@ -46,7 +46,11 @@ export function TokenFilterInput({
   count,
   total,
   className,
-  inputRef
+  inputRef,
+  large,
+  quiet = false,
+  onKeyDown,
+  onEscapeEmpty
 }: {
   value: string
   onChange: (next: string) => void
@@ -63,6 +67,12 @@ export function TokenFilterInput({
   total?: number
   className?: string
   inputRef?: RefObject<HTMLInputElement | null>
+  large?: boolean
+  /** Offers types and tags only once one is being typed, not on focus (it covers what is below). */
+  quiet?: boolean
+  /** Keys it has no use for itself. */
+  onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void
+  onEscapeEmpty?: () => void
 }) {
   const [focused, setFocused] = useState(false)
   const parsed = useMemo(() => parseTokenFilter(value), [value])
@@ -94,7 +104,7 @@ export function TokenFilterInput({
     return tagOptions.filter((t) => !activeTags.includes(t.id.toLowerCase()) && (!needle || t.id.toLowerCase().includes(needle)))
   }, [tagOptions, activeTags, value])
 
-  const showSuggestions = (focused || /(?:^|\s)(?:type:|#|tag:)/i.test(value)) && (typeSuggestions.length > 0 || tagSuggestions.length > 0)
+  const showSuggestions = ((focused && !quiet) ||/(?:^|\s)(?:type:|#|tag:)/i.test(value)) && (typeSuggestions.length > 0 || tagSuggestions.length > 0)
 
   const clearAll = () => {
     onChange('')
@@ -121,7 +131,10 @@ export function TokenFilterInput({
             if (parsed.tags.length) onTagsChange([...new Set([...tags, ...parsed.tags])])
             onChange(parsed.text)
           }
+          if (!e.defaultPrevented) onKeyDown?.(e)
         }}
+        large={large}
+        onEscapeEmpty={onEscapeEmpty}
         scope={scope}
         count={count}
         total={total}

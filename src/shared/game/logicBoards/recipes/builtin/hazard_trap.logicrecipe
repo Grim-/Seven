@@ -1,22 +1,48 @@
 [meta]
 id = trap
-name = "Reusable Spring Trap"
-tags = trap, damage, piercing
+name = "Spring Trap"
+tags = trap, damage, debuff
 category = hazards
 signals = tripwire_sprung
-description = "Damages whoever or whatever triggers it (NPC, monster, or player) with a 2d6 piercing roll and plays a VFX burst at the exact trigger position."
+description = "Hurts whoever sets it off, player or monster, and may leave them with a Buff such as Poisoned."
 order = 10
+
+[properties]
+damage = dice(value="2d6") name="Damage" section="Damage" hint="Rolled each time it goes off" exposed=true
+damage_type = damageType(value=piercing) name="Damage Type" section="Damage" hint="What resistances it is weighed against" exposed=true
+debuff_chance = float(value=35, span={ min: 0, max: 100, step: 5 }) name="Debuff Chance" section="Debuff" hint="How often, in percent; 0 is never" exposed=true
+debuff = buff(value=poisoned) name="Debuff" section="Debuff" hint="The Buff it may leave them with" exposed=true
+debuff_rounds = int(value=3, span={ min: 0, max: 20, step: 1 }) name="Debuff Rounds" section="Debuff" hint="0: as long as the Buff itself says" exposed=true
+effect = vfxPrefab(value=slash_arc) name="Effect" section="Look" hint="Played where it goes off" exposed=true
+effect_strength = float(value=1.4, span={ min: 0, max: 3, step: 0.1 }) name="Effect Strength" section="Look" hint="How strong the effect is" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-roll: logic_dice_roll "Roll 2d6" in:formula="2d6"
-dmg: logic_deal_damage "Spring Trap" in:type=piercing
-vfx: logic_play_vfx "Spike Burst" in:prefab=slash_arc in:intensity=1.4
+v_damage: logic_dice "Damage" property=damage
+v_type: logic_damage_type "Damage Type" property=damage_type
+v_chance: logic_float "Debuff Chance" property=debuff_chance
+v_debuff: logic_buff_ref "Debuff" property=debuff
+v_rounds: logic_int "Debuff Rounds" property=debuff_rounds
+v_effect: logic_vfx_prefab_ref "Effect" property=effect
+v_strength: logic_float "Effect Strength" property=effect_strength
+dmg: logic_deal_damage "Trap Damage"
+vfx: logic_play_vfx "Trap Effect"
+chance: logic_chance "Debuff?"
+hex: logic_modify_buff "Leave Debuff"
 
 [edges]
 root.exec -> dmg.exec
 root.triggerer -> dmg.target
-roll.total -> dmg.amount
+v_damage.value -> dmg.amount
+v_type.value -> dmg.type
 dmg.next -> vfx.exec
 root.activeMap -> vfx.targetMap
 root.position -> vfx.position
+v_effect.value -> vfx.prefab
+v_strength.value -> vfx.intensity
+vfx.next -> chance.exec
+v_chance.value -> chance.percent
+chance.yes -> hex.exec
+root.triggerer -> hex.target
+v_debuff.value -> hex.buff
+v_rounds.value -> hex.rounds

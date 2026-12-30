@@ -662,7 +662,7 @@ function ScopedGraphEditor({
               ...(tab ? { foldTabs: tabs.map((t) => ({ id: t.id, label: t.label })), foldTab: tab.id } : {})
             }
           : {}),
-        outputs: storyNodeOutputPorts(node).map((p) => ({
+        outputs: storyNodeOutputPorts(node, activeBoard.edges).map((p) => ({
           ...p,
           tone: p.tone && p.tone !== 'default' ? p.tone : 'alert',
           flow: 'event' as const,

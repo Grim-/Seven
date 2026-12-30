@@ -1,5 +1,6 @@
 import type { Storyboard } from '../../game/storyboards/types'
 import { parseLogicRecipe, type LogicRecipeCategory } from '../../graphTypes/logicRecipeDsl'
+import type { GraphProperty } from '../../graphTypes/properties'
 import { unquoteMetaValue } from '../../graphTypes/recipeText'
 import { parseTagList } from '../../tags'
 import { ExtensionRegistry } from '../registry'
@@ -22,6 +23,10 @@ export abstract class LogicRecipeDef {
   readonly tags: readonly string[] = []
   /** Gallery position, low first. */
   readonly order?: number
+  /** The settings its board has, for a gallery to show before it is built. */
+  properties(): readonly GraphProperty[] {
+    return []
+  }
 
   abstract build(worldId: string, id?: string, title?: string): Storyboard
 }
@@ -50,6 +55,13 @@ export class TextLogicRecipeDef extends LogicRecipeDef {
     this.signals = meta.signals
     this.tags = meta.tags ?? []
     this.order = meta.order
+  }
+
+  private parsedProperties: readonly GraphProperty[] | null = null
+
+  /** Read from its text when first asked for; none when the text cannot be read (`build` says why). */
+  override properties(): readonly GraphProperty[] {
+    return (this.parsedProperties ??= parseLogicRecipe(this.source, this.id).recipe?.board.properties ?? [])
   }
 
   build(worldId: string, id?: string, title?: string): Storyboard {

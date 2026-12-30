@@ -11,6 +11,7 @@ class RandomIntNode extends LogicNodeDef {
   readonly tone = 'cyan' as const
   readonly description = 'Generate a random whole integer between Min and Max (inclusive).'
   readonly order = 221
+  readonly rolls = true
   readonly inputs = [
     dataIn('min', 'Min', 'int', { default: numberValue('int', [1]), span: { min: -1000, max: 1000, step: 1 } }),
     dataIn('max', 'Max', 'int', { default: numberValue('int', [6]), span: { min: -1000, max: 1000, step: 1 } })

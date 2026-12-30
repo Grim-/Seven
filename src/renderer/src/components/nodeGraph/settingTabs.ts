@@ -16,6 +16,19 @@ export interface SettingTab<T extends Pick<MapInputSpec, 'section' | 'common'> =
   headed: boolean
 }
 
+/**
+ * Which tabs (by index, in order) show on a line `room` wide, given each one's width; the rest go under a "+N" button
+ * `more` wide. The `active` one (-1 for none) always shows, in place of the last that would.
+ */
+export function tabsThatFit(widths: readonly number[], room: number, gap: number, more: number, active: number): number[] {
+  const all = widths.map((_, i) => i)
+  const across = (shown: readonly number[]) => shown.reduce((sum, i) => sum + widths[i] + gap, 0)
+  if (across(all) - gap <= room) return all
+  let shown = all
+  while (shown.length > 1 && across(shown) + more > room) shown = shown.filter((i) => i !== shown.findLast((at) => at !== active))
+  return shown
+}
+
 /** Inputs gathered by section, in the order the sections first appear. */
 export function bySection<T extends Pick<MapInputSpec, 'section'>>(inputs: readonly T[]): Map<string, T[]> {
   const sections = new Map<string, T[]>()

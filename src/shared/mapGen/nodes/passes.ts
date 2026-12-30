@@ -40,6 +40,16 @@ export async function fieldsIn(read: AreaInputs, port: string, area: GridArea): 
 /** Gathers something per field of input `port` over all of the map, a pass chunk at a time: `add` folds each chunk's field into it. */
 export async function gatherFields<S>(io: GraphNodeIO, read: AreaInputs, port: string, start: () => S, add: (kept: S, values: Float32Array, area: GridArea) => void): Promise<Map<string, S>> {
   const kept = new Map<string, S>()
+  // Fast path: when running unwindowed over the full grid, `io.input(port)` already holds all cells—avoid slicing thousands of 32×32 chunks.
+  if (!io.env.window && io.width === io.extent.width && io.height === io.extent.height) {
+    const whole: GridArea = { column: 0, row: 0, columns: io.width, rows: io.height }
+    for (const [key, values] of fieldsOf(io.input(port), io.width, io.height)) {
+      let one = kept.get(key)
+      if (one === undefined) kept.set(key, (one = start()))
+      add(one, values, whole)
+    }
+    return kept
+  }
   for (const area of passChunks(io.extent.width, io.extent.height)) {
     for (const [key, values] of await fieldsIn(read, port, area)) {
       let one = kept.get(key)

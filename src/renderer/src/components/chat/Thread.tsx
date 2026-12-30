@@ -19,7 +19,7 @@ import { cn } from '../../lib/cn'
 import { LinkTextarea } from '../data/LinkTextarea'
 import { Markdown } from './Markdown'
 import { speak, stopSpeaking, useSpeech } from '../../lib/speech'
-import { firstSpeakerIn, portraitSizeMenuItems, RoleplayText } from './Roleplay'
+import { firstSpeakerIn, portraitSizeMenuItems, RoleplayText, UserRoleplayText } from './Roleplay'
 import { CharacterAvatar } from './CharacterAvatar'
 import { PlayerCharacterDock } from './PlayerCharacterDock'
 import { useEntryPreview } from '../entries/entryPreview'
@@ -35,7 +35,7 @@ import { SummaryCard } from './ContextMeter'
 import { ActiveCommand, CommandOutputCard, ComposerHints, handleComposerCommandTab, InlineCommandComposer, matchActiveCommand, useCommandBar, useComposerHints } from './Commands'
 import { useCommands } from '../../store/commands'
 import { ANY_STATE, useKeyActions, useKeybindLabel } from '../../store/keybinds'
-import { ComposerReferences, UserTextPart, withReferences } from './References'
+import { ComposerReferences, withReferences } from './References'
 import { referencesIn } from '@shared/text'
 import { Pressable } from '../ui/Pressable'
 import { AlertBox, Button, EmptyState, ErrorBoundary, Modal, OptionTile, openMenu, DropOverlay } from '../ui'
@@ -119,6 +119,16 @@ function runFork(conv: Conversation, messageId: string, cacheMode?: 'reuse' | 'c
     .catch(failed('Could not fork'))
 }
 
+function UserMessageTextPart({ text }: TextMessagePartProps) {
+  const agent = useContext(AgentRef)
+  if (agent?.roleplay) return <UserRoleplayText text={text} />
+  return (
+    <div className="whitespace-normal [&_em]:text-secondary-ink/90">
+      <Markdown text={text} />
+    </div>
+  )
+}
+
 function AssistantTextPart({ text, status }: TextMessagePartProps) {
   const agent = useContext(AgentRef)
   return (
@@ -170,7 +180,7 @@ function HiddenTextPart(_props: TextMessagePartProps) {
 }
 
 // Hoisted module-level component maps keep `@assistant-ui` memo boundaries intact across streaming deltas.
-const USER_PART_COMPONENTS = { Text: UserTextPart }
+const USER_PART_COMPONENTS = { Text: UserMessageTextPart }
 const ASSISTANT_PART_COMPONENTS = { Text: AssistantTextPart, Reasoning: ThoughtPart, Empty: EmptyPart, tools: { Fallback: ToolCard } }
 const ASSISTANT_PART_COMPONENTS_HIDDEN_TEXT = { Text: HiddenTextPart, Reasoning: ThoughtPart, Empty: EmptyPart, tools: { Fallback: ToolCard } }
 
@@ -717,6 +727,7 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  <div className="relative flex min-w-0 flex-1">
  <ComposerPrimitive.Input
  ref={composerInputRef}
+ {...skinSurface('chat-field')}
  data-seven-composer={owns ? '' : undefined}
  autoFocus
  rows={1}
@@ -802,11 +813,11 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  <Square className="h-3.5 w-3.5 animate-pulse" /> {!look.round && 'Stopping…'}
  </div>
  ) : running ? (
- <ComposerPrimitive.Cancel title={`Stop (${stopShortcut})`} className={cn('notch-sm flex h-10 items-center justify-center gap-2 border border-alert/60 bg-alert/5 font-label text-[11px] font-semibold caps tracking-wider text-alert hover:bg-alert/15', look.round ? 'w-10' : 'px-3.5')}>
+ <ComposerPrimitive.Cancel {...skinSurface('button-danger')} title={`Stop (${stopShortcut})`} className={cn('notch-sm flex h-10 items-center justify-center gap-2 border border-alert/60 bg-alert/5 font-label text-[11px] font-semibold caps tracking-wider text-alert hover:bg-alert/15', look.round ? 'w-10' : 'px-3.5')}>
               <Square className="h-3.5 w-3.5" /> {!look.round && 'Stop'}
             </ComposerPrimitive.Cancel>
           ) : (
-            <ComposerPrimitive.Send title="Send" className={cn('notch-sm flex h-10 items-center justify-center gap-2 border border-accent bg-gradient-to-b from-accent/20 to-accent/5 font-label text-[11px] font-semibold caps tracking-wider text-accent shadow-[0_0_14px_color-mix(in_srgb,var(--color-accent)_calc(20%*var(--glow)),transparent)] hover:text-ink disabled:opacity-40', look.round ? 'w-10' : 'px-4')}>
+            <ComposerPrimitive.Send {...skinSurface('button-primary')} title="Send" className={cn('notch-sm flex h-10 items-center justify-center gap-2 border border-accent bg-gradient-to-b from-accent/20 to-accent/5 font-label text-[11px] font-semibold caps tracking-wider text-accent shadow-[0_0_14px_color-mix(in_srgb,var(--color-accent)_calc(20%*var(--glow)),transparent)] hover:text-ink disabled:opacity-40', look.round ? 'w-10' : 'px-4')}>
               {!look.round && 'Send'} <CornerDownLeft className="h-3.5 w-3.5" />
             </ComposerPrimitive.Send>
           )}

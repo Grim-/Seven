@@ -1,6 +1,7 @@
 import { registerLaneWriter } from '../partWriters'
 import { registerGraphType, type GraphTypeDef } from '../types'
 import { numberValue, type GraphValue } from '../values'
+import { numberText } from '../valueText'
 
 const LANE_REDUCTIONS = ['length', 'avg'] as const
 const REDUCTION_LABELS = { length: 'Length', avg: 'Average' }
@@ -32,7 +33,9 @@ const register = (def: Omit<GraphTypeDef, 'inline'>) => {
       const nums = list as number[]
       return numberValue(def.domain === 'poly' ? 'float' : def.id, nums.length === 1 ? new Array<number>(lanes).fill(nums[0]) : nums.slice(0, lanes))
     },
-    stored: def.stored ?? lanesStored
+    stored: def.stored ?? lanesStored,
+    describe:
+      def.describe ?? ((value) => (value.kind === 'number' ? value.lanes.map((c) => (typeof c === 'number' ? numberText(c) : 'one per cell')).join(', ') : def.label))
   })
 }
 
@@ -143,7 +146,8 @@ register({
   family: 'True / False',
   order: 16,
   valueNode: { id: 'logic_bool', label: 'True / False', subgroup: 'basic', icon: 'ToggleLeft', default: numberValue('bool', [1]) },
-  stored: (value) => (value.kind === 'number' && typeof value.lanes[0] === 'number' ? value.lanes[0] > 0 : null)
+  stored: (value) => (value.kind === 'number' && typeof value.lanes[0] === 'number' ? value.lanes[0] > 0 : null),
+  describe: (value) => (value.kind === 'number' && typeof value.lanes[0] === 'number' ? (value.lanes[0] > 0 ? 'True' : 'False') : 'One per cell')
 })
 register({ id: 'poly', label: 'Any Number or Map', domain: 'poly', fieldable: true, widget: 'scrub', tone: 'cyan', family: 'Numbers', order: 17 })
 /** Takes anything as it is: for nodes that only look at or pass on a value (Preview). */

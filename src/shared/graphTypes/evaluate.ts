@@ -63,8 +63,11 @@ export interface GraphKind<E extends GraphEnv, IO extends GraphNodeIOBase<E>> {
   within?(value: GraphValue, from: E, area: GridArea): GraphValue | null
   /** What of the env a node's result over all of the grid depends on, whatever part it works out (for what `passes` gather); left out, `envKey`. */
   wholeKey?(env: E): string
-  /** A value one node gave as another takes it, from the env each ran with (a map graph cuts it to the part the other works out); left out, as given. */
-  carry?(value: GraphValue, from: E, to: E): GraphValue
+  /**
+   * A value one node gave as another takes it into input `spec`, from the env each ran with and the grid of its own it is
+   * laid over, if any (a map graph cuts it to the part the other works out); left out, as given.
+   */
+  carry?(value: GraphValue, from: E, to: E, own: OwnGrid | null, spec: MapInputSpec): GraphValue
   /**
    * The env a node runs with, given what is wired into it (in the order of its inputs): a node working on something with
    * a grid of its own (`GraphNodeRun.own`) works over that grid. Left out, as `nodeEnv` gave it.
@@ -190,6 +193,12 @@ function runOrder(doc: GraphDoc, isEntry: (node: GraphNodeDoc) => boolean): { or
 /** Hears how many of a run's nodes have run (`ran`) of how many (`of`). */
 export type GraphProgress = (ran: number, of: number) => void
 
+/** Cooperative cancellation and yielding for main-thread evaluations so the UI can paint progress and stop cleanly. */
+export interface GraphEvalControl {
+  signal?: AbortSignal
+  yieldStep?: () => Promise<void>
+}
+
 const now = () => (typeof performance === 'undefined' ? Date.now() : performance.now())
 
 /**
@@ -207,7 +216,8 @@ export async function evaluateGraph<E extends GraphEnv, IO extends GraphNodeIOBa
   cache?: GraphRunCache,
   gathered: GatheredCache = new Map(),
   stopAt?: string,
-  progress?: GraphProgress
+  progress?: GraphProgress,
+  control?: GraphEvalControl
 ): Promise<GraphRun> {
   const start = now()
   let env = kind.plan?.(doc, nodes, startEnv) ?? startEnv
@@ -250,7 +260,12 @@ export async function evaluateGraph<E extends GraphEnv, IO extends GraphNodeIOBa
   for (const id of looped) runs.set(id, { hash: '', outputs: {}, issues: ['This node is part of a loop of wires'], ms: 0 })
 
   for (const [ran, node] of order.entries()) {
+    if (control?.signal?.aborted) break
     progress?.(ran, order.length)
+    if (control?.yieldStep) {
+      await control.yieldStep()
+      if (control.signal?.aborted) break
+    }
     const def = nodes.get(node.kind)
     if (!def) {
       runs.set(node.id, { hash: '', outputs: {}, issues: [`Unknown node “${node.kind}”`], ms: 0 })
@@ -288,10 +303,12 @@ export async function evaluateGraph<E extends GraphEnv, IO extends GraphNodeIOBa
       const edge = wires.find((e) => (e.toPort ?? specs[0]?.id) === portId)
       if (!edge) return undefined
       const [port, part] = splitPort(edge.fromPort)
-      const given = runs.get(edge.fromNodeId)?.outputs[port]
+      const fromRun = runs.get(edge.fromNodeId)
+      const given = fromRun?.outputs[port]
       if (!given) return null
       const from = ranWith.get(edge.fromNodeId)
-      const whole = from && kind.carry ? kind.carry(given, from, own) : given
+      const spec = specs.find((s) => s.id === splitPort(portId)[0])
+      const whole = from && spec && kind.carry ? kind.carry(given, from, own, fromRun.own ?? null, spec) : given
       return part ? valuePart(whole, part) : whole
     }
 

@@ -1,13 +1,15 @@
 import { mapThingKey, SPAWNER_THING } from '@shared/maps'
-import type { LibraryChoice } from '../../../canvasEditor/PictureGrid'
+import { PictureIcons, type LibraryChoice } from '../../../canvasEditor/PictureGrid'
 import type { ToolProps } from '../../../canvasEditor/toolRegistry'
 import { ScrubNumber } from '../../../ui'
+import { keybindLabel } from '../../../../store/keybinds'
 import { TokenFace } from '../../TokenLayer'
 import { HeldSpawner } from '../HeldSpawner'
 import type { MapToolContext } from '../MapTool'
-import { ScatterBrush, type ScatterBrushOptions, type ScatterPlaced, type ScatterSpot } from './ScatterBrush'
+import { BRUSH_RESIZE_KEY } from './brushKeys'
+import { SCATTER_MAX_SIZE, SCATTER_MODE_CHOICES, ScatterBrush, type ScatterBrushOptions, type ScatterPlaced, type ScatterSpot } from './ScatterBrush'
 
-/** Paints creature spawners: a mix of creatures filling the brush. */
+/** Paints creature spawners in Scatter, Line/Row, or Box mode. */
 export class SpawnerBrush extends ScatterBrush<ScatterBrushOptions> {
   readonly id = 'spawners'
 
@@ -19,6 +21,10 @@ export class SpawnerBrush extends ScatterBrush<ScatterBrushOptions> {
       hint: m.facts?.cr !== undefined ? `CR ${String(m.facts.cr)}` : undefined,
       picture: <TokenFace name={m.name} px={40} ring="border-alert" />
     }))
+  }
+
+  has(ctx: MapToolContext, value: string): boolean {
+    return ctx.monsters.some((m) => m.id === value)
   }
 
   placed(ctx: MapToolContext): ScatterPlaced[] {
@@ -40,8 +46,37 @@ export class SpawnerBrush extends ScatterBrush<ScatterBrushOptions> {
   }
 
   settings({ opts, setOpts }: ToolProps<MapToolContext, ScatterBrushOptions>) {
+    const placeMode = opts.placeMode ?? 'scatter'
     return (
-      <ScrubNumber className="w-24" label="Spacing" unit="t" value={opts.spacing} min={0.5} max={16} step={0.5} defaultValue={3} title="The least distance between two spawners of one stroke" onChange={(spacing) => setOpts({ spacing })} />
+      <>
+        <PictureIcons title="Place mode" choices={SCATTER_MODE_CHOICES} value={placeMode} onPick={(nextMode) => setOpts({ placeMode: nextMode })} />
+        {placeMode === 'scatter' && (
+          <ScrubNumber
+            className="w-20"
+            label="Size"
+            unit="t"
+            value={opts.size}
+            min={1}
+            max={SCATTER_MAX_SIZE}
+            step={1}
+            defaultValue={4}
+            title={`Hold ${keybindLabel(BRUSH_RESIZE_KEY)} and wheel on the canvas to resize`}
+            onChange={(size) => setOpts({ size })}
+          />
+        )}
+        <ScrubNumber
+          className="w-24"
+          label="Spacing"
+          unit="t"
+          value={opts.spacing}
+          min={0.5}
+          max={16}
+          step={0.5}
+          defaultValue={3}
+          title="Distance between spawners in one stroke, row, or box"
+          onChange={(spacing) => setOpts({ spacing })}
+        />
+      </>
     )
   }
 }

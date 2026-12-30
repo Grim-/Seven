@@ -44,6 +44,9 @@ const EVENTS: EventName[] = [
   'storyboards.changed'
 ]
 
+/** Every entry of a kind: from the library, or from the kind's own `entries` when it isn't kept there (a world's factions). */
+export const entriesOfKind = (kind: string): Promise<LibraryHit[]> => kindUi(kind).entries?.() ?? engine('library.find', { query: '', kind })
+
 export function onLibraryChange(fn: (events: ReadonlySet<EventName>) => void): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
   const pending = new Set<EventName>()

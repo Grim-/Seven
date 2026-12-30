@@ -1,0 +1,62 @@
+[meta]
+id = builtin:block:road-strip
+name = Road Strip
+tags = block, stamp, road, path
+category = Building Blocks
+order = 208
+size = 32
+seed = block-road-strip
+description = A stretch of road with worn verges, straight or winding, to stamp onto a map. Use a water tile for a stream.
+
+[properties]
+road_tile = tile(value=gravel) name="Road" section="Tiles" exposed=true
+verge_tile = tile(value=dirt) name="Verges" section="Tiles" exposed=true
+road_width = float(value=0.12, span={ min: 0.03, max: 0.6, step: 0.01 }) name="Road Width" section="Shape" hint="Its share of the piece" exposed=true
+verge_width = int(value=1, span={ min: 1, max: 8, step: 1 }) name="Verge Width" section="Shape" hint="In tiles" exposed=true
+direction = int(value=0, span={ min: 0, max: 180, step: 5 }) name="Direction" section="Shape" hint="In degrees: 0 runs across, 90 up and down" exposed=true
+winding = float(value=3, span={ min: 0.5, max: 12, step: 0.5 }) name="Winding" section="Shape" hint="How far it strays, in tiles" exposed=true
+
+[nodes]
+p_road = value_tile property=road_tile at=-260,180
+p_verge = value_tile property=verge_tile at=-260,280
+p_width = value_unit property=road_width at=-260,380
+p_vergeWidth = value_int property=verge_width at=-260,480
+p_direction = value_int property=direction at=-260,580
+p_winding = value_float property=winding at=-260,680
+n_root = root(size=[32, 32]) at=60,180
+n_quarter = value_float(value=90) at=60,640
+n_turn = math_add at=340,420
+n_across = gradient_linear at=620,420
+n_half = value_float(value=0.5) at=340,700
+n_off = math_difference at=900,420
+n_twice = math_add at=1180,420
+n_wound = domain_warp at=1460,420
+n_beside = math_step at=1740,420
+n_strip = math_invert at=2020,420
+n_wide = shape_grow at=2020,700
+n_verge = fill_map at=2020,180
+n_road = fill_map at=2300,180
+n_out = map_output(layerName=Road, goBetween=true) at=2580,180
+
+[wires]
+p_direction.value -> n_turn.a
+n_quarter.value -> n_turn.b
+n_turn.out -> n_across.angle
+n_across.out -> n_off.a
+n_half.value -> n_off.b
+n_off.out -> n_twice.a
+n_off.out -> n_twice.b
+n_twice.out -> n_wound.in
+p_winding.value -> n_wound.strength
+n_wound.out -> n_beside.in
+p_width.value -> n_beside.edge
+n_beside.out -> n_strip.in
+n_strip.out -> n_wide.in
+p_vergeWidth.value -> n_wide.radius
+n_root.out -> n_verge.in
+n_wide.out -> n_verge.mask
+p_verge.value -> n_verge.fill
+n_verge.out -> n_road.in
+n_strip.out -> n_road.mask
+p_road.value -> n_road.fill
+n_road.out -> n_out.map

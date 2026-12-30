@@ -1,0 +1,54 @@
+[meta]
+id = puzzle_in_order
+name = "Puzzle in Order"
+tags = puzzle, levers, sequence
+category = mechanics
+dmCallable = true
+signals = puzzle_step
+description = "Levers, runes or bells that must be used in the right order. Each one sends the Signal puzzle_step with its own name as Payload; a wrong one hurts and starts it over."
+order = 31
+
+[properties]
+solution = string(value="red, blue, green") name="Right Order" section="Puzzle" hint="The Payloads in order, with commas between" exposed=true
+memory = string(value="") name="Remembered As" section="Puzzle" hint="Give each puzzle its own name when several share this board; empty: the board's own" exposed=true
+right = string(value="Something clicks into place.") name="Message When Right" section="Messages" hint="Shown after each right step" exposed=true
+wrong = string(value="A dull thud. Everything resets.") name="Message When Wrong" section="Messages" hint="Shown when it starts over" exposed=true
+damage = dice(value="1d6") name="Damage When Wrong" section="When Wrong" hint="Rolled for whoever got it wrong" exposed=true
+damage_type = damageType(value=lightning) name="Damage Type" section="When Wrong" hint="What resistances it is weighed against" exposed=true
+solved = string(value="The last piece turns, and a way opens.") name="Message When Solved" section="When Solved" hint="Shown once it is done" exposed=true
+solved_signal = signal(value=puzzle_solved) name="Signal When Solved" section="When Solved" hint="Heard by every board listening for it, such as Secret Door" exposed=true
+
+[nodes]
+root: logic_root "On Step"
+v_solution: logic_string "Right Order" property=solution
+v_memory: logic_string "Remembered As" property=memory
+v_right: logic_string "Message When Right" property=right
+v_wrong: logic_string "Message When Wrong" property=wrong
+v_damage: logic_dice "Damage When Wrong" property=damage
+v_type: logic_damage_type "Damage Type" property=damage_type
+v_solved: logic_string "Message When Solved" property=solved
+v_signal: logic_signal_ref "Signal When Solved" property=solved_signal
+puzzle: logic_in_order "The Next One?"
+click: piece:world.cue "Say It Fits"
+cheer: piece:world.cue "Say It Is Solved"
+tell: logic_emit_signal "Tell Other Boards"
+thud: piece:world.cue "Say It Is Wrong"
+hurt: logic_deal_damage "Hurt Them"
+
+[edges]
+root.exec -> puzzle.exec
+v_solution.value -> puzzle.order
+root.payload -> puzzle.step
+v_memory.value -> puzzle.key
+puzzle.right -> click.exec
+v_right.value -> click.message
+puzzle.finished -> cheer.exec
+v_solved.value -> cheer.message
+cheer.next -> tell.exec
+v_signal.value -> tell.signal
+puzzle.wrong -> thud.exec
+v_wrong.value -> thud.message
+thud.next -> hurt.exec
+root.triggerer -> hurt.target
+v_damage.value -> hurt.amount
+v_type.value -> hurt.type

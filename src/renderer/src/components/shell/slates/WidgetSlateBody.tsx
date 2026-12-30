@@ -1,21 +1,31 @@
 import { LayoutDashboard } from 'lucide-react'
-import { useDashboards } from '../../../store/dashboards'
 import { WidgetBody } from '../../dashboards/WidgetBody'
+import { WidgetEditor } from '../../dashboards/WidgetEditor'
+import { WidgetPicture } from '../../dashboards/WidgetPicture'
 import { EmptyState } from '../../ui'
-import { registerSlateBody, type SlateBodyProps } from './registry'
+import { registerSlateBody, type SlateBodyProps, type SlateSettingsProps } from './registry'
+import { useSlateWidget } from './slateWidget'
 
 function Widget({ slate }: SlateBodyProps) {
-  const boardId = typeof slate.body.dashboardId === 'string' ? slate.body.dashboardId : ''
-  const widgetId = typeof slate.body.widgetId === 'string' ? slate.body.widgetId : ''
-  const dashboard = useDashboards((s) => s.list.find((d) => d.id === boardId))
-  const widget = dashboard?.widgets.find((w) => w.id === widgetId)
-  if (!dashboard || !widget) return <EmptyState title="Gone">That widget is no longer on its board.</EmptyState>
+  const shown = useSlateWidget(slate)
+  if (!shown) return <EmptyState title="Gone">That widget is no longer on its board.</EmptyState>
+  const { widget, dashboard, save } = shown
   const isSpeakingHead = widget.source.kind === 'tool' && widget.source.tool === 'speaking_head'
   return (
     <div className={isSpeakingHead ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-transparent' : 'h-full overflow-y-auto'}>
-      <WidgetBody dashboard={dashboard} widget={widget} compact />
+      {dashboard ? <WidgetBody dashboard={dashboard} widget={widget} compact /> : <WidgetBody dashboard={null} save={save} widget={widget} compact />}
     </div>
   )
 }
 
-registerSlateBody('widget', { tag: 'WIDGET', icon: <LayoutDashboard />, Body: Widget })
+function WidgetSettings({ slate, onClose }: SlateSettingsProps) {
+  const shown = useSlateWidget(slate)
+  return shown ? <WidgetEditor widget={shown.widget} save={shown.save} onClose={onClose} /> : null
+}
+
+function Picture({ slate }: SlateBodyProps) {
+  const shown = useSlateWidget(slate)
+  return shown ? <WidgetPicture widget={shown.widget} /> : null
+}
+
+registerSlateBody('widget', { tag: 'WIDGET', icon: <LayoutDashboard />, Body: Widget, Picture, Settings: WidgetSettings })

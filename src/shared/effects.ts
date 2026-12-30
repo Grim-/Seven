@@ -32,7 +32,27 @@ export interface EffectTargetRef {
   placed?: PlacedRef
 }
 
-export const placedKey = (at: PlacedRef): string => `placed:${at.map}:${at.id}`
+const PLACED = 'placed:'
+
+export const placedKey = (at: PlacedRef): string => `${PLACED}${at.map}:${at.id}`
+
+/** The placed thing a `placedKey` names, else null. */
+export function placedRefOf(key: string): PlacedRef | null {
+  const rest = key.startsWith(PLACED) ? key.slice(PLACED.length) : ''
+  const at = rest.indexOf(':')
+  return at > 0 ? { map: rest.slice(0, at), id: rest.slice(at + 1) } : null
+}
+
+/** Anything in play by one id, as a Logic Board holds it: a character's sheet, NPC or creature id, or a placed thing's `placedKey`. */
+export function thingRefOf(id: string): EffectTargetRef {
+  const placed = placedRefOf(id)
+  return placed ? { placed } : { sheet: id }
+}
+
+/** The one id of anything in play, which `thingRefOf` reads back. */
+export function thingIdOf(ref: EffectTargetRef): string {
+  return ref.placed ? placedKey(ref.placed) : (ref.sheet ?? ref.creature ?? '')
+}
 
 export function effectTargetKey(ref: EffectTargetRef | null): string | null {
   if (!ref) return null
@@ -50,6 +70,10 @@ export interface EffectRun {
   defs?: ComponentDef[]
   dry?: boolean
   event?: string
+  /** Events the pieces may send whose sending the caller wants to know of (`EffectOutcome.heard`). */
+  hears?: readonly string[]
+  /** Runs given the same seed roll the same dice, whoever they are done to. Left out, every run rolls its own. */
+  diceSeed?: string
   user: EffectTargetRef | null
   target: EffectTargetRef | null
   world: string | null
@@ -59,4 +83,6 @@ export interface EffectOutcome {
   results: EffectResult[]
   lines: string[]
   view: ViewEvent[]
+  /** Which of the events asked after (`EffectRun.hears`) were sent, each once. */
+  heard?: string[]
 }

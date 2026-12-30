@@ -1,6 +1,56 @@
 import type { Bounds, Point, Size } from '@shared/shapes'
 import type { View, ZoomLimits } from './ViewCamera'
 
+/** How quickly an eased zoom closes in on its goal, per second (as Play's camera does). */
+const ZOOM_SMOOTH = 14
+/** An eased zoom this close to its goal is there. */
+const ZOOM_THERE = 0.001
+/** How far a zoom may go, in or out, before what is drawn for a zoom is drawn again for the new one. */
+const ZOOM_REDRAW = 1.25
+
+/** `view` a frame of `dt` milliseconds nearer to the scale `goal`, the point at `about` (frame pixels) kept where it is; exactly at `goal` once it is close. */
+export function easedZoom(view: View, goal: number, about: Point, dt: number): View {
+  const left = Math.log(goal / view.scale)
+  const scale = Math.abs(left) < ZOOM_THERE ? goal : view.scale * Math.exp(left * (1 - Math.exp((-dt / 1000) * ZOOM_SMOOTH)))
+  const k = scale / view.scale
+  return { scale, x: about.x - (about.x - view.x) * k, y: about.y - (about.y - view.y) * k }
+}
+
+/** How long an eased zoom's first frame counts for: a frame's own time can be before the wheel turned that started it. */
+const FIRST_FRAME_MS = 1000 / 60
+
+/** A zoom easing to where the hand has turned it so far, a display frame at a time (`step`); turned further, it goes on from where it is (`to`). */
+export class ZoomMotion {
+  private last: number | null = null
+
+  constructor(
+    private goal: number,
+    private about: Point
+  ) {}
+
+  /** The scale it is going to. */
+  get scale(): number {
+    return this.goal
+  }
+
+  to(scale: number, about: Point): void {
+    this.goal = scale
+    this.about = about
+  }
+
+  /** `view` at the display frame `now`, kept where `hold` lets it be; `done` once it is there, or held back from it. */
+  step(now: number, view: View, hold: (next: View, about: Point) => View): { view: View; done: boolean } {
+    const dt = this.last === null ? FIRST_FRAME_MS : now - this.last
+    if (dt <= 0) return { view, done: false }
+    this.last = now
+    const next = hold(easedZoom(view, this.goal, this.about, dt), this.about)
+    return { view: next, done: next.scale === this.goal || next.scale === view.scale }
+  }
+}
+
+/** Whether a scale has moved far enough from the one things were `drawn` for that they need drawing again mid-zoom. */
+export const zoomOutgrown = (drawn: number, scale: number): boolean => Math.max(scale / drawn, drawn / scale) >= ZOOM_REDRAW
+
 /** How much of the frame the whole takes when fitted. */
 const FIT_ROOM = 0.96
 /** How far a drag past the edge still moves, per pixel pulled. */

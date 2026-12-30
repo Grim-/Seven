@@ -5,7 +5,7 @@ import {
   Layers,
   Trash2
 } from 'lucide-react'
-import { STORY_NODE_BY_KIND, type Storyboard, type StoryNode } from '@shared/game/storyboards'
+import { resolveStoryNodeMeta, type Storyboard, type StoryNode } from '@shared/game/storyboards'
 import { toast } from '../../../store/toasts'
 import { Button } from '../../ui'
 import { nodeIcon } from './icons'
@@ -150,7 +150,7 @@ export function SelectionTab({
               <span className="text-accent">{nodeIcon(n.kind)}</span>
               <span className="truncate text-[11.5px] font-semibold text-ink">{n.title}</span>
             </span>
-            <span className="shrink-0 font-data text-[9.5px] text-faint">{STORY_NODE_BY_KIND[n.kind].badge}</span>
+            <span className="shrink-0 font-data text-[9.5px] text-faint">{resolveStoryNodeMeta(n.kind)?.badge ?? 'MISSING'}</span>
           </button>
         ))}
       </div>

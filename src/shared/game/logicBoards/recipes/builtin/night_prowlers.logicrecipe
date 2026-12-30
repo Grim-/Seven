@@ -1,0 +1,51 @@
+[meta]
+id = night_prowlers
+name = "Night Prowlers"
+tags = night, spawn, time
+category = hazards
+dmCallable = true
+description = "Safe by day. After dark there is a chance that something comes, but not again until a while has passed."
+order = 21
+
+[properties]
+from_hour = float(value=20, span={ min: 0, max: 23, step: 1 }) name="From" section="When" hint="Hour of the day it becomes dangerous" exposed=true
+to_hour = float(value=6, span={ min: 0, max: 23, step: 1 }) name="Until" section="When" hint="Hour of the day it is safe again" exposed=true
+chance = float(value=40, span={ min: 0, max: 100, step: 5 }) name="Chance" section="When" hint="How often something comes, in percent" exposed=true
+wait = int(value=120, span={ min: 1, max: 1440, step: 5 }) name="Quiet After" section="When" hint="Minutes before anything can come again" exposed=true
+creature = creature name="Creature" section="Who" hint="Pick what prowls here" exposed=true
+how_many = dice(value="1d3") name="How Many" section="Who" hint="Rolled each time" exposed=true
+faction = faction(value=monsters) name="Faction" section="Who" hint="Whose side they are on" exposed=true
+warning = string(value="Something moves in the dark.") name="Message" section="Who" hint="Shown as they come" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_from: logic_float "From" property=from_hour
+v_to: logic_float "Until" property=to_hour
+v_chance: logic_float "Chance" property=chance
+v_wait: logic_int "Quiet After" property=wait
+v_creature: logic_creature_ref "Creature" property=creature
+v_count: logic_dice "How Many" property=how_many
+v_faction: logic_faction_ref "Faction" property=faction
+v_warning: logic_string "Message" property=warning
+dark: condition:clock "Is It Dark?"
+roll: logic_chance "Does Something Come?"
+quiet: logic_cooldown "Quiet Long Enough?"
+warn: piece:world.cue "Warn Them"
+spawn: logic_spawn_entity "They Come"
+
+[edges]
+root.exec -> dark.exec
+v_from.value -> dark.fromHour
+v_to.value -> dark.toHour
+dark.yes -> roll.exec
+v_chance.value -> roll.percent
+roll.yes -> quiet.exec
+v_wait.value -> quiet.minutes
+quiet.ready -> warn.exec
+v_warning.value -> warn.message
+warn.next -> spawn.exec
+root.activeMap -> spawn.targetMap
+root.position -> spawn.position
+v_creature.value -> spawn.creature
+v_count.value -> spawn.count
+v_faction.value -> spawn.faction

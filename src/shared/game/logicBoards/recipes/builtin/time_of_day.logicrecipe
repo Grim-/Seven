@@ -1,0 +1,39 @@
+[meta]
+id = time_of_day
+name = "Time of Day"
+tags = time, switch, signal
+category = automation
+dmCallable = true
+description = "Sends a different Signal at dawn, by day, at dusk and by night, so one trigger can do four things depending on the hour."
+order = 70
+
+[properties]
+dawn = signal(value=at_dawn) name="At Dawn" section="Signals" hint="Heard by every board listening for it" exposed=true
+day = signal(value=by_day) name="By Day" section="Signals" hint="Heard by every board listening for it" exposed=true
+dusk = signal(value=at_dusk) name="At Dusk" section="Signals" hint="Heard by every board listening for it" exposed=true
+night = signal(value=by_night) name="By Night" section="Signals" hint="Heard by every board listening for it" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_dawn: logic_signal_ref "At Dawn" property=dawn
+v_day: logic_signal_ref "By Day" property=day
+v_dusk: logic_signal_ref "At Dusk" property=dusk
+v_night: logic_signal_ref "By Night" property=night
+now: logic_get_world_time "What Time Is It?"
+part: logic_switch "Part of the Day" in:a=dawn in:b=day in:c=dusk in:d=night $inputs="[\"c\",\"d\"]"
+at_dawn: logic_emit_signal "Dawn"
+by_day: logic_emit_signal "Day"
+at_dusk: logic_emit_signal "Dusk"
+by_night: logic_emit_signal "Night"
+
+[edges]
+root.exec -> part.exec
+now.dayPhase -> part.value
+part.path:a -> at_dawn.exec
+part.path:b -> by_day.exec
+part.path:c -> at_dusk.exec
+part.path:d -> by_night.exec
+v_dawn.value -> at_dawn.signal
+v_day.value -> by_day.signal
+v_dusk.value -> at_dusk.signal
+v_night.value -> by_night.signal

@@ -13,6 +13,7 @@ import { ToolFolders } from '../components/tools/ToolFolders'
 import { ModuleAdds } from '../components/tools/ModuleAdds'
 import { ToolApiList } from '../components/tools/ToolApiList'
 import { ModuleCustomEditor, ModuleGuideView } from '../components/tools/ModuleGuideAndEditor'
+import { useLeaveWindow } from '../lib/useUnsaved'
 import { useViewPlace } from '../lib/viewPlace'
 import { installZip } from '../components/tools/installZip'
 import { pickFolder } from '../components/ui/FileField'
@@ -89,6 +90,7 @@ function SettingsForm({ module }: { module: ModuleInfo }) {
 function Detail({ module }: { module: ModuleInfo }) {
   const state = STATE[module.state]
   const [tab, setTab] = useState<DetailTab>('overview')
+  const leave = useLeaveWindow()
   const enable = () => void run('Could not switch on', engine('tools.enable', { id: module.id }))
 
   useEffect(() => {
@@ -166,7 +168,7 @@ function Detail({ module }: { module: ModuleInfo }) {
 
       <ShellTabs
         value={tab}
-        onChange={setTab}
+        onChange={(next) => next !== tab && leave(() => setTab(next))}
         options={[
           { value: 'overview', label: 'API & Capabilities', icon: <Wrench />, count: module.tools.length },
           { value: 'guide', label: 'Documentation', icon: <BookOpen /> },
@@ -350,6 +352,7 @@ function ModuleQuickToggle({ module }: { module: ModuleInfo }) {
 export function ToolsView() {
   const list = useTools((s) => s.list)
   const [selected, setSelected] = useViewPlace<string | null>('tools.selected', null)
+  const leave = useLeaveWindow()
   const [dialog, setDialog] = useState<'new' | 'import' | null>(null)
   const [enablingAll, setEnablingAll] = useState(false)
   const sets = useToolsets((s) => s.list)
@@ -421,7 +424,7 @@ export function ToolsView() {
                 {enablingAll ? 'Enabling…' : `Enable all (${enableable.length})`}
               </Button>
             )}
-            <Button variant="secondary" icon={<FileArchive />} onClick={() => void installZip(setSelected)}>
+            <Button variant="secondary" icon={<FileArchive />} onClick={() => void installZip((id) => leave(() => setSelected(id)))}>
               Install from zip
             </Button>
             <Button variant="secondary" icon={<Puzzle />} onClick={() => pickFolder((folder) => void addExtension(folder))}>
@@ -446,7 +449,7 @@ export function ToolsView() {
         </div>
       ) : current ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <BackBar onBack={() => setSelected(null)} kind="Tools" />
+          <BackBar onBack={() => leave(() => setSelected(null))} kind="Tools" />
           <Detail key={current.id} module={current} />
         </div>
       ) : (

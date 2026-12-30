@@ -4,6 +4,7 @@ import type { ModuleInfo } from '@shared/types'
 import { Markdown } from '../chat/Markdown'
 import { Button, Field, Input, Textarea } from '../ui'
 import { copyText } from '../../lib/notify'
+import { useUnsaved } from '../../lib/useUnsaved'
 import { noteFailure } from '../../store/problems'
 import { errorText } from '../../lib/format'
 import { engine } from '../../lib/ipc'
@@ -119,7 +120,8 @@ export function ModuleCustomEditor({ module }: { module: ModuleInfo }) {
     remind !== module.remind ||
     module.tools.some((t) => (toolDescs[t.name] ?? t.description) !== t.description)
 
-  const saveAll = async () => {
+  /** Saves every field; false when it could not. */
+  const saveAll = async (): Promise<boolean> => {
     setSaving(true)
     try {
       const next = await engine('tools.customize', {
@@ -135,8 +137,10 @@ export function ModuleCustomEditor({ module }: { module: ModuleInfo }) {
       })
       useTools.getState().setList(next)
       toast.success('Module customization saved', `${name.trim() || module.defaultName} updated live.`)
+      return true
     } catch (err) {
       toast.error('Could not save customization', errorText(err))
+      return false
     } finally {
       setSaving(false)
     }
@@ -173,6 +177,7 @@ export function ModuleCustomEditor({ module }: { module: ModuleInfo }) {
     setRemind(module.remind)
     setToolDescs(Object.fromEntries(module.tools.map((t) => [t.name, t.description])))
   }
+  useUnsaved({ name: module.name, unsaved: hasUnsaved, save: saveAll, discard: discardDraft })
 
   return (
     <div className="flex flex-col gap-4">

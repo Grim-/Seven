@@ -267,6 +267,22 @@ function cleanSnapshot(raw: unknown): BattleSnapshot | null {
   }
 }
 
+/** The battle once someone is gone from it: whoever was acting still is, or the next in line starts a fresh turn. Null once nobody is left. */
+export function leaveBattle(battle: BattleRecord, actor: string): BattleRecord | null {
+  const at = battle.queue.findIndex((p) => p.id === actor)
+  if (at < 0) return battle
+  const queue = battle.queue.filter((p) => p.id !== actor)
+  if (!queue.length) return null
+  const { [actor]: _gone, ...reactionUsedBy } = battle.economy.reactionUsedBy
+  const acting = at === battle.activeIndex
+  return {
+    ...battle,
+    queue,
+    activeIndex: (at < battle.activeIndex ? battle.activeIndex - 1 : battle.activeIndex) % queue.length,
+    economy: acting ? { actionUsed: false, bonusActionUsed: false, reactionUsedBy } : { ...battle.economy, reactionUsedBy }
+  }
+}
+
 /** Validates and normalizes persisted battle state on a save file. */
 export function cleanBattleRecord(raw: unknown): BattleRecord | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null

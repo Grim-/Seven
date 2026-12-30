@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { RegisteredExtension } from '@shared/extensions/registry'
-import type { PaintBrushOptions, PaintTarget } from './PaintTarget'
+import type { PaintBrushOptions, PaintModeHost, PaintTarget } from './PaintTarget'
 
 /** Where a paint mode works: what it paints onto, the brush, and the brush's footprint along a line. */
 export interface PaintSpot {
@@ -34,15 +34,21 @@ export abstract class PaintMode implements RegisteredExtension {
   readonly keybind?: { id: string; key: string; overridesAny?: boolean }
   /** It paints the brush's footprint, so the brush's shape, size, falloff and density apply (and are shown) in it. */
   readonly shaped: boolean = false
+  /** It uses `brush.size` (e.g. wall thickness on hollow shapes) even when `shaped` is false. */
+  readonly sized: boolean = false
+  /** Label shown on the `Size` scrub control when `shaped` or `sized` is true. */
+  readonly sizeLabel: string = 'Size'
   /** It paints as the drag goes, one undo step for the stroke; otherwise it paints its span when let go. */
   readonly live: boolean = false
+  /** It accumulates a freehand dragged polygon trail (`trailSpan`) instead of a 2-corner `(start, to)` span. */
+  readonly freehand: boolean = false
   /** While dragged it outlines the span's bounds. */
   readonly outlines: boolean = false
   /** Its cursor's look (theme classes); the brush's own when left out. */
   readonly cursorClass?: string
 
   /** Whether it can paint onto this target at all (Stamp needs one that takes stamps). */
-  suits(_target: PaintTarget): boolean {
+  suits(_target: PaintModeHost): boolean {
     return true
   }
 
@@ -51,8 +57,45 @@ export abstract class PaintMode implements RegisteredExtension {
     return target.holding()
   }
 
+  /** Optional per-stroke tile filter captured at `pointerdown` before any live tile mutation (used by Replace mode). */
+  strokeFilter(_target: PaintTarget, _origin: PaintTile): ((tile: number) => boolean) | null {
+    return null
+  }
+
   /** What one click at a tile would paint, shown under the pointer before clicking. */
   abstract hover(spot: PaintSpot, at: PaintTile): number[]
+
+  /** How many rows of tiles its `sample` needs to show the brush as it is set. */
+  sampleRows(brush: PaintBrushOptions): number {
+    return Math.max(9, this.shaped ? brush.size + 6 : this.sized ? brush.size * 3 + 4 : 0)
+  }
+
+  /** What it paints on a small patch (the target's `area`), for the picture of the brush in its tool's panel: one click, a curving stroke when it paints as dragged, or a drag across it. */
+  sample(spot: PaintSpot): number[] {
+    const { area } = spot.target
+    if (this.live) {
+      const edge = Math.ceil(this.cursorSize(spot.brush) / 2) + 1
+      const swing = Math.max(0, area.rows / 2 - edge)
+      const at = (step: number): PaintTile => ({
+        col: Math.round(area.column + edge + (step / 12) * (area.columns - 1 - edge * 2)),
+        row: Math.round(area.row + (area.rows - 1) / 2 - Math.sin((step / 12) * Math.PI * 2) * swing)
+      })
+      const tiles = new Set<number>()
+      for (let step = 0; step < 12; step++) {
+        const from = at(step)
+        const to = at(step + 1)
+        for (const tile of spot.footprint(from.col, from.row, to.col, to.row)) tiles.add(tile)
+      }
+      return [...tiles]
+    }
+    if (this.click) return this.hover(spot, { col: area.column + Math.floor(area.columns / 2), row: area.row + Math.floor(area.rows / 2) })
+    const gap = Math.ceil(this.cursorSize(spot.brush) / 2) + 1
+    return this.span(
+      spot,
+      { col: area.column + gap, row: area.row + area.rows - 1 - gap },
+      { col: area.column + area.columns - 1 - gap, row: area.row + gap }
+    )
+  }
 
   /** The badge beside the pointer while hovering, given how many tiles would change. */
   hoverBadge(_target: PaintTarget, _changes: number): string | undefined {
@@ -77,21 +120,31 @@ export abstract class PaintMode implements RegisteredExtension {
     return spot.footprint(from.col, from.row, to.col, to.row)
   }
 
+  /** The tiles a `freehand` mode covers from its dragged polygon trail. */
+  trailSpan(_spot: PaintSpot, _trail: readonly PaintTile[]): number[] {
+    return []
+  }
+
+  /** The badge beside the pointer while dragging a `freehand` loop. */
+  trailBadge(_trail: readonly PaintTile[], _tileCount: number): string | undefined {
+    return undefined
+  }
+
   /** The badge beside the pointer while dragging from `start` to `to`, `touched` tiles so far in a live stroke. */
   spanBadge(_start: PaintTile, _to: PaintTile, _touched: number): string | undefined {
     return undefined
   }
 
   /** What picking it in the mode picker does besides selecting it (Stamp opens the generator when it holds no stamp). */
-  picked(_target: PaintTarget): void {}
+  picked(_target: PaintModeHost): void {}
 
   /** Its own settings, shown after the brush's; none by default. */
-  controls(_target: PaintTarget): ReactNode {
+  controls(_target: PaintModeHost): ReactNode {
     return null
   }
 
   /** A short mark beside its settings about what it holds (Stamp's stamp); none by default. */
-  note(_target: PaintTarget): string | null {
+  note(_target: PaintModeHost): string | null {
     return null
   }
 }

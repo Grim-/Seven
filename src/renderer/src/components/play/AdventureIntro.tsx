@@ -85,7 +85,7 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
   }, [sheets, world.player, playerId])
   const [companions, setCompanions] = useState<string[]>([])
   const [startingPlace, setStartingPlace] = useState<string | null>(launch.startingPlace)
-  const [startingMap, setStartingMap] = useState<string | null>(launch.startingMap ?? mapUses[0]?.map ?? null)
+  const [startingMap, setStartingMap] = useState<string | null>(launch.startingMap ?? world.mainMap ?? null)
   const [startingAt, setStartingAt] = useState<MapSpot | null>(null)
   const [startingTime, setStartingTime] = useState<number>(launch.startingTime)
 

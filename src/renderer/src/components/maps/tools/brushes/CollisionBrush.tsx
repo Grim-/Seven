@@ -2,13 +2,14 @@ import type { LibraryChoice } from '../../../canvasEditor/PictureGrid'
 import type { ToolProps } from '../../../canvasEditor/toolRegistry'
 import type { MapStudioToolContext } from '../MapStudioTool'
 import { BRUSH_MAX_SIZE } from '../terrainBrush'
-import { COLLISION_TOOL_ID, type CollisionBrushOptions } from '../collisionBrush'
-import { useCollisionTarget } from '../layers/useCollisionTarget'
+import { COLLISION_TOOL_ID, collisionLayerOf, type CollisionBrushOptions } from '../collisionBrush'
+import type { PaintModeHost } from '../paintModes/PaintTarget'
 import { PaintBrushSettings } from './PaintBrushSettings'
 import { MapBrush, sizeAdjust, type BrushAdjust, type BrushMixEntry } from './MapBrush'
 import { CollisionSwatch } from './CollisionSwatch'
 
 type Props = ToolProps<MapStudioToolContext, CollisionBrushOptions>
+const COLLISION_MODE_HOST: PaintModeHost = {}
 
 /** Paints collision types over the tiles' own: one type at a time, with the brush's mode and shape. */
 export class CollisionBrush extends MapBrush<MapStudioToolContext, CollisionBrushOptions> {
@@ -32,19 +33,18 @@ export class CollisionBrush extends MapBrush<MapStudioToolContext, CollisionBrus
     return { type: mix[0]?.value ?? null }
   }
 
+  has(ctx: MapStudioToolContext, value: string): boolean {
+    return ctx.collisionTypes.some((t) => t.id === value)
+  }
+
   adjusts(): readonly BrushAdjust<CollisionBrushOptions>[] {
     return [sizeAdjust<CollisionBrushOptions>(BRUSH_MAX_SIZE)]
   }
 
   settings(props: Props) {
-    return <CollisionBrushSettings {...props} />
+    const hasLayer = Boolean(collisionLayerOf(props.ctx.map, props.ctx.activeTileLayer))
+    return <PaintBrushSettings toolId={COLLISION_TOOL_ID} target={hasLayer ? COLLISION_MODE_HOST : null} opts={props.opts} setOpts={props.setOpts} />
   }
-}
-
-/** How the Collision tool paints (its target decides which paint modes suit it). */
-function CollisionBrushSettings(props: Props) {
-  const { target } = useCollisionTarget(props)
-  return <PaintBrushSettings toolId={COLLISION_TOOL_ID} target={target} opts={props.opts} setOpts={props.setOpts} />
 }
 
 export const COLLISION_BRUSH = new CollisionBrush()

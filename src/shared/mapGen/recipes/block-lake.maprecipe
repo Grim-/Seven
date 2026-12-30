@@ -1,0 +1,68 @@
+[meta]
+id = builtin:block:lake
+name = Lake
+tags = block, stamp, lake, water
+category = Building Blocks
+order = 200
+size = 32
+seed = block-lake
+description = A lake with a shore and a deep middle, to stamp onto a map. Nothing around it is touched.
+
+[properties]
+water_tile = tile(value=fresh_water) name="Water" section="Tiles" exposed=true
+deep_tile = tile(value=deep_water) name="Deep Water" section="Tiles" exposed=true
+shore_tile = tile(value=sand) name="Shore" section="Tiles" exposed=true
+shore_width = int(value=1, span={ min: 1, max: 8, step: 1 }) name="Shore Width" section="Shape" hint="In tiles" exposed=true
+shallow_width = int(value=4, span={ min: 1, max: 12, step: 1 }) name="Shallow Width" section="Shape" hint="Tiles of water before it turns deep" exposed=true
+fills = float(value=0.95, span={ min: 0.2, max: 1, step: 0.05 }) name="Lake Size" section="Shape" hint="Its share of the piece" exposed=true
+roughness = float(value=0.4, span={ min: 0, max: 0.8, step: 0.05 }) name="Rough Edges" section="Shape" hint="0 is a clean oval" exposed=true
+detail = vec2(value=[0.08, 0.15], span={ min: 0.01, max: 0.4, step: 0.01 }) name="Edge Detail" section="Shape" hint="Low and high: higher makes smaller bumps" exposed=true
+
+[nodes]
+p_water = value_tile property=water_tile at=-260,180
+p_deep = value_tile property=deep_tile at=-260,280
+p_shore = value_tile property=shore_tile at=-260,380
+p_shoreWidth = value_int property=shore_width at=-260,480
+p_shallow = value_int property=shallow_width at=-260,580
+p_fills = value_unit property=fills at=-260,680
+p_rough = value_unit property=roughness at=-260,780
+p_detail = value_vec2 property=detail at=-260,880
+n_root = root(size=[32, 32]) at=60,180
+n_half = value_float(value=0.5) at=60,420
+n_radius = math_multiply at=340,420
+n_round = gradient_radial at=620,420
+n_noise = noise_mask at=340,700
+n_bumps = math_multiply at=620,700
+n_uneven = math_subtract at=900,420
+n_shape = math_step(edge=0.1) at=1180,420
+n_pool = shape_shrink at=1180,700
+n_middle = shape_shrink at=1460,700
+n_shore = fill_map at=1460,180
+n_water = fill_map at=1740,180
+n_deep = fill_map at=2020,180
+n_out = map_output(layerName=Lake, goBetween=true) at=2300,180
+
+[wires]
+p_fills.value -> n_radius.a
+n_half.value -> n_radius.b
+n_radius.out -> n_round.radius
+p_detail.value -> n_noise.scale
+n_noise.noise -> n_bumps.a
+p_rough.value -> n_bumps.b
+n_round.out -> n_uneven.a
+n_bumps.out -> n_uneven.b
+n_uneven.out -> n_shape.in
+n_shape.out -> n_pool.in
+p_shoreWidth.value -> n_pool.radius
+n_pool.out -> n_middle.in
+p_shallow.value -> n_middle.radius
+n_root.out -> n_shore.in
+n_shape.out -> n_shore.mask
+p_shore.value -> n_shore.fill
+n_shore.out -> n_water.in
+n_pool.out -> n_water.mask
+p_water.value -> n_water.fill
+n_water.out -> n_deep.in
+n_middle.out -> n_deep.mask
+p_deep.value -> n_deep.fill
+n_deep.out -> n_out.map

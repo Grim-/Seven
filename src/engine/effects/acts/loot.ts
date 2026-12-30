@@ -4,11 +4,12 @@ import { ITEM_KIND, ITEM_TEMPLATES } from '@shared/game/templateKinds'
 import { lootTablesStore } from '../../lootTables/store'
 import { registerWorldAct } from '../acts'
 
-registerWorldAct('roll_loot', (data, { target, catalog }) => {
+registerWorldAct('roll_loot', (data, { target, catalog, random }) => {
   const table = String(data.table ?? '')
   const bag = target.comp(Inventory)
-  if (!table || !bag) return null
-  const drop = lootTablesStore.roll(table)
+  if (!table) return null
+  if (!bag) return `${target.named} has nothing to put loot in.`
+  const drop = lootTablesStore.roll(table, random)
   const got: string[] = []
   for (const item of drop.items) {
     const def = catalog.template(ITEM_TEMPLATES, item.itemId)
@@ -19,5 +20,5 @@ registerWorldAct('roll_loot', (data, { target, catalog }) => {
     bag.changeGold(drop.gold)
     got.push(`${drop.gold} gold`)
   }
-  return got.length ? `${target.named} received ${got.join(' and ')}.` : null
+  return got.length ? `${target.named} received ${got.join(' and ')}.` : `${target.named} found nothing.`
 })

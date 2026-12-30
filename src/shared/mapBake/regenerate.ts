@@ -7,17 +7,18 @@ import type { TerrainSource } from '../game/mapTerrain'
 import type { MapSpace } from '../maps'
 import { collisionLayersIn } from '../mapLayers/collision'
 import type { MapSubdivision } from '../game/geography'
-import { sameValue } from '../mapLayers/storedChunks'
+import { sameValue } from '../sameValue'
 import { bakeCells } from './bake'
 
 /**
  * Remaking a space's cells from its terrain as it is now: the chunks that `area` (the space's pixels) reaches into, or
  * all of its cells with no area. A space with no cells yet gets all of its own.
- * Remaking all of them, a chunk whose cells come out as they were keeps its own. Whatever was on the replaced cells goes
- * with them. The map is untouched until the edit is applied.
+ * Remaking all of them, a chunk whose cells come out as they were keeps its own. A new cell takes over
+ * what was on the cell that covered its spot. The map is untouched until the edit is applied.
  */
 export async function regenerateMapCells(map: MapSpace, terrain: TerrainSource, area: CellArea | null): Promise<MapCellEdit> {
-  const edit: MapCellEdit = { cells: {}, removed: [], made: [], changed: [], keepsOwners: false }
+  const parentOf: Record<string, string> = {}
+  const edit: MapCellEdit = { cells: {}, removed: [], made: [], changed: [], keepsOwners: true, parentOf }
   for (const layer of collisionLayersIn(map.layers)) {
     const old = layer.cells
     const within = area && areaShared(layer.area, areaUnder(area, map.tile))
@@ -30,6 +31,7 @@ export async function regenerateMapCells(map: MapSpace, terrain: TerrainSource, 
     edit.cells[layer.id] = one.subdivision
     edit.removed.push(...one.removed)
     edit.made.push(...one.made)
+    Object.assign(parentOf, one.parentOf)
   }
   if (!Object.keys(edit.cells).length) throw new Error('There is no map there to remake the cells of.')
   return edit

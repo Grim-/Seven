@@ -100,6 +100,14 @@ export class CommandHistory {
 
   getSnapshot = (): CommandHistorySnapshot => this.cachedSnapshot
 
+  get canUndo(): boolean {
+    return this.cachedSnapshot.canUndo
+  }
+
+  get canRedo(): boolean {
+    return this.cachedSnapshot.canRedo
+  }
+
   execute(command: EditorCommand): void {
     this.settle(command.execute())
     this.record(command)
@@ -152,6 +160,18 @@ export class CommandHistory {
     return true
   }
 
+  /** Cancels an in-progress command on top of the undo stack: rolls it back and discards it without adding to redo. */
+  abort(command: EditorCommand): boolean {
+    if (this.settling) return false
+    const top = this.undoStack[this.undoStack.length - 1]
+    if (!top || top.command !== command) return false
+    this.undoStack.pop()
+    this.settle(top.command.undo())
+    top.command.dispose?.()
+    this.notify()
+    return true
+  }
+
   redo(): boolean {
     if (this.settling) return false
     const entry = this.redoStack.pop()
@@ -187,13 +207,10 @@ export function isEditableKeyboardTarget(el: EventTarget | null): boolean {
 }
 
 /**
- * React hook managing a scoped `CommandHistory` instance (automatically reset when `scopeKey` changes)
- * and exposing both command execution and a `CanvasHistory` adapter for `CanvasEditorShell` / `NodeGraphEditor`.
+ * A scoped `CommandHistory` (reset when `scopeKey` changes, let go when the editor closes). Its owner is not drawn again
+ * for each step: what shows the steps reads them itself (`useHistorySteps`).
  */
-export function useCommandHistory(
-  scopeKey: string,
-  options?: { maxDepth?: number; mergeWindowMs?: number }
-) {
+export function useOwnHistory(scopeKey: string, options?: { maxDepth?: number; mergeWindowMs?: number }): CommandHistory {
   const historyRef = useRef<CommandHistory | null>(null)
   const scopeRef = useRef<string>(scopeKey)
 
@@ -211,8 +228,23 @@ export function useCommandHistory(
     }
   }, [scopeKey])
 
-  const history = historyRef.current
-  const snap = useSyncExternalStore(history.subscribe, history.getSnapshot, history.getSnapshot)
+  return historyRef.current
+}
+
+/** What a history can undo and redo now, drawing what calls this again as that changes. */
+export const useHistorySteps = (history: CommandHistory): CommandHistorySnapshot =>
+  useSyncExternalStore(history.subscribe, history.getSnapshot, history.getSnapshot)
+
+/**
+ * A scoped history (`useOwnHistory`) with its steps, exposing both command execution and a `CanvasHistory` adapter for
+ * `CanvasEditorShell` / `NodeGraphEditor`; its owner is drawn again with each step.
+ */
+export function useCommandHistory(
+  scopeKey: string,
+  options?: { maxDepth?: number; mergeWindowMs?: number }
+) {
+  const history = useOwnHistory(scopeKey, options)
+  const snap = useHistorySteps(history)
 
   const execute = useCallback((cmd: EditorCommand) => history.execute(cmd), [history])
   const record = useCallback((cmd: EditorCommand) => history.record(cmd), [history])

@@ -171,22 +171,43 @@ registerMutationEditor({
   createDefault: () => ({ kind: 'set_atmosphere', weather: 'storm', moodPreset: 'storm', moodStrength: 0.4 }),
   Component: ({ mut, onChange }) => (
     <div className="flex flex-col gap-1.5">
-      <MutField label="Weather">
-        <VisualChipPicker
-          value={mut.weather}
-          options={WEATHER_OPTS}
-          clearable={false}
-          onChange={(v) => v && onChange({ ...mut, weather: v })}
+      <MutField label="Map">
+        <WorldMapPick
+          value={mut.mapId}
+          placeholder="Whole World"
+          onChange={(mapId) => onChange({ ...mut, mapId: mapId || undefined, mapLayer: undefined, ...(mapId ? {} : { followWorld: undefined }) })}
         />
       </MutField>
-      <MutField label="Mood">
-        <VisualChipPicker
-          value={mut.moodPreset ?? 'none'}
-          options={MOOD_OPTS}
-          clearable={false}
-          onChange={(v) => v && onChange({ ...mut, moodPreset: v as ZoneMoodPreset })}
+      {mut.mapId && (
+        <Segmented
+          value={mut.followWorld ? 'world' : 'own'}
+          options={[
+            { value: 'own', label: 'Its own weather' },
+            { value: 'world', label: "The World's again" }
+          ]}
+          onChange={(v) => onChange({ ...mut, followWorld: v === 'world' || undefined })}
         />
-      </MutField>
+      )}
+      {!mut.followWorld && (
+        <>
+          <MutField label="Weather">
+            <VisualChipPicker
+              value={mut.weather}
+              options={WEATHER_OPTS}
+              clearable={false}
+              onChange={(v) => v && onChange({ ...mut, weather: v })}
+            />
+          </MutField>
+          <MutField label="Mood">
+            <VisualChipPicker
+              value={mut.moodPreset ?? 'none'}
+              options={MOOD_OPTS}
+              clearable={false}
+              onChange={(v) => v && onChange({ ...mut, moodPreset: v as ZoneMoodPreset })}
+            />
+          </MutField>
+        </>
+      )}
     </div>
   )
 })

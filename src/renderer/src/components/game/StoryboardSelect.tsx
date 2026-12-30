@@ -7,13 +7,14 @@ import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
 import '@shared/game/logicBoards/recipes'
 import { useExtensions } from '../../lib/useExtensions'
 import { BoardIcon } from '../boards/BoardBadge'
-import { toId } from '@shared/ids'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { Button } from '../ui'
 import { BrowsePick, type BrowseOption } from '../ui/BrowsePick'
+import { useUnsaved } from '../../lib/useUnsaved'
+import { newBoardId } from '../worlds/boardCopy'
 import { StoryboardFloatingWindow } from '../worlds/StoryboardFloatingWindow'
 import { PRESENTATION_LABEL } from '../worlds/storyboardEditor/starterMeta'
 import { useWorldScope } from './worldScope'
@@ -29,8 +30,28 @@ export interface StoryboardSelectProps {
   hideInlineButton?: boolean
 }
 
-export const LOGIC_RECIPE_OPTION_PREFIX = '__logic_recipe__:'
+const LOGIC_RECIPE_OPTION_PREFIX = '__logic_recipe__:'
 
+/** Every Logic Board recipe as an option. Its value is not a board's id: picking one opens it unsaved. */
+function useLogicRecipeOptions(): BrowseOption[] {
+  const recipes = useExtensions(logicRecipeRegistry)
+  return useMemo(
+    () =>
+      recipes
+        .filter((r) => r.id !== 'blank_logic')
+        .sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
+        .map((r) => ({
+          value: `${LOGIC_RECIPE_OPTION_PREFIX}${r.id}`,
+          label: r.name,
+          group: 'Logic Board Recipes (open unsaved)',
+          note: `Logic Board Recipe${r.description ? ` — ${r.description}` : ''}`,
+          leading: <BoardIcon kind="logic" className="h-3.5 w-3.5" />
+        })),
+    [recipes]
+  )
+}
+
+/** The saved boards of a world and the global ones, and an option for each. */
 export function useStoryboardOptions(explicitWorldId?: string | null): {
   boards: Storyboard[]
   options: BrowseOption[]
@@ -38,7 +59,6 @@ export function useStoryboardOptions(explicitWorldId?: string | null): {
 } {
   const scopedWorld = useWorldScope()
   const worldId = (explicitWorldId !== undefined ? explicitWorldId : scopedWorld)?.trim() || ''
-  const logicRecipes = useExtensions(logicRecipeRegistry)
 
   const worldBoards =
     useLive<Storyboard[]>(
@@ -76,21 +96,8 @@ export function useStoryboardOptions(explicitWorldId?: string | null): {
     for (const b of worldBoards) pushBoard(b, 'World')
     for (const b of globalBoards) pushBoard(b, 'Global')
 
-    // Also surface built-in & module Logic Board recipes directly so users can link any preset without opening it first
-    const sortedRecipes = [...logicRecipes].sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
-    for (const rec of sortedRecipes) {
-      if (rec.id === 'blank_logic') continue
-      options.push({
-        value: `${LOGIC_RECIPE_OPTION_PREFIX}${rec.id}`,
-        label: rec.name,
-        group: 'Logic Board Presets (create & link)',
-        note: `Logic Board Preset${rec.description ? ` — ${rec.description}` : ''}`,
-        leading: <BoardIcon kind="logic" className="h-3.5 w-3.5" />
-      })
-    }
-
     return { boards, options, worldId }
-  }, [worldBoards, globalBoards, logicRecipes, worldId])
+  }, [worldBoards, globalBoards, worldId])
 }
 
 export function StoryboardSelect({
@@ -107,70 +114,70 @@ export function StoryboardSelect({
   const [editingBoard, setEditingBoard] = useState<Storyboard | null>(null)
   const [editingWorld, setEditingWorld] = useState<string>('')
   const [isNew, setIsNew] = useState(true)
+  const [edited, setEdited] = useState(false)
+  const recipeOptions = useLogicRecipeOptions()
+  const pickable = useMemo(() => [...options, ...recipeOptions], [options, recipeOptions])
 
-  const handleOpenCreate = () => {
-    const base = logicRecipeRegistry.get('blank_logic')!.build(worldId, '', 'New Logic Board')
-    setEditingBoard(base)
+  /** Opens a recipe as a new board that is saved, and picked, only by Save & Select. */
+  const openRecipe = (recipeId: string, title?: string) => {
+    const recipe = logicRecipeRegistry.get(recipeId)
+    if (!recipe) return failed('Could not open that recipe')(new Error(`No Logic Board recipe "${recipeId}".`))
+    setEditingBoard({
+      ...recipe.build(worldId, newBoardId(), title),
+      boardKind: 'logic',
+      presentation: 'inline',
+      targetWorldMode: worldId ? 'specific' : 'running',
+      ...(worldId ? { targetWorldId: worldId } : {})
+    })
     setEditingWorld(worldId)
     setIsNew(true)
+    setEdited(false)
     setModalOpen(true)
   }
 
   const handleOpenEdit = async () => {
     if (!value) return
-    const existing = boards.find((b) => b.id === value)
-    if (existing) {
-      setEditingBoard({ ...existing })
-      setEditingWorld(existing.worldId || '')
-      setIsNew(false)
-      setModalOpen(true)
-      return
-    }
-    const fetched =
+    const existing =
+      boards.find((b) => b.id === value) ??
       (worldId ? await engine('storyboards.get', { world: worldId, id: value }) : null) ??
       (await engine('storyboards.get', { world: '', id: value }))
-    if (fetched) {
-      setEditingBoard({ ...fetched })
-      setEditingWorld(fetched.worldId || '')
-      setIsNew(false)
-      setModalOpen(true)
-    }
+    if (!existing) return
+    setEditingBoard({ ...existing })
+    setEditingWorld(existing.worldId || '')
+    setIsNew(false)
+    setEdited(false)
+    setModalOpen(true)
   }
 
-  const handleSaveAndSelect = async () => {
-    if (!editingBoard) return
+  /** Saves the board and picks it; false when it could not. */
+  const handleSaveAndSelect = async (): Promise<boolean> => {
+    if (!editingBoard) return false
     const title = editingBoard.title.trim() || 'New Storyboard'
-    const id = isNew ? toId(title) || `storyboard_${Date.now().toString(36)}` : editingBoard.id
     const toSave: Storyboard = {
       ...editingBoard,
-      id,
       worldId: editingWorld,
       title
     }
     const saved = await engine('storyboards.save', { world: editingWorld, storyboard: toSave }).catch(
       failed('Could not save storyboard')
     )
-    if (!saved) return
+    if (!saved) return false
     onChange(saved.id)
     setModalOpen(false)
+    return true
   }
 
+  const { leave } = useUnsaved({
+    name: editingBoard?.title || 'New Storyboard',
+    unsaved: modalOpen && edited,
+    save: handleSaveAndSelect,
+    discard: () => setModalOpen(false)
+  })
+  const close = () => leave(() => setModalOpen(false))
+
   const handlePick = (picked: string | null) => {
-    if (picked && picked.startsWith(LOGIC_RECIPE_OPTION_PREFIX)) {
-      const recipeId = picked.slice(LOGIC_RECIPE_OPTION_PREFIX.length)
-      void engine('storyboards.createStarter', {
-        world: worldId,
-        boardKind: 'logic',
-        starter: recipeId,
-        presentation: 'inline',
-        targetWorldMode: worldId ? 'specific' : 'running',
-        ...(worldId ? { targetWorldId: worldId } : {})
-      })
-        .then((created) => onChange(created.id))
-        .catch(failed('Could not create Logic Board from preset'))
-      return
-    }
-    onChange(picked)
+    if (picked?.startsWith(LOGIC_RECIPE_OPTION_PREFIX)) openRecipe(picked.slice(LOGIC_RECIPE_OPTION_PREFIX.length))
+    else onChange(picked)
   }
 
   return (
@@ -182,7 +189,7 @@ export function StoryboardSelect({
         >
           <BrowsePick
             value={value ?? null}
-            options={options}
+            options={pickable}
             placeholder={placeholder}
             onChange={handlePick}
             className="h-full w-full"
@@ -206,7 +213,7 @@ export function StoryboardSelect({
               type="button"
               size="sm"
               variant="secondary"
-              onClick={handleOpenCreate}
+              onClick={() => openRecipe('blank_logic', 'New Logic Board')}
               title="Create a new storyboard"
               className="h-full px-2 text-[11px] font-bold text-tint-cyan border border-tint-cyan/40 hover:bg-tint-cyan/10 shrink-0"
               icon={<Plus className="h-3 w-3 text-tint-cyan" />}
@@ -220,26 +227,29 @@ export function StoryboardSelect({
       {editingBoard && (
         <StoryboardFloatingWindow
           open={modalOpen}
-          title={isNew ? 'Create Storyboard' : `Edit Storyboard — ${editingBoard.title || editingBoard.id}`}
+          title={isNew ? `${editingBoard.title} — Not Saved` :`Edit Storyboard — ${editingBoard.title || editingBoard.id}`}
           tag={editingWorld ? 'WORLD STORYBOARD' : 'GLOBAL STORYBOARD'}
           worldId={editingWorld}
           board={editingBoard}
-          onChangeBoard={setEditingBoard}
-          onClose={() => setModalOpen(false)}
+          onChangeBoard={(next) => {
+            setEditingBoard(next)
+            setEdited(true)
+          }}
+          onClose={close}
           editableTitle
           footer={
             <>
               <span className="font-ui text-[11px] text-dim">
-                Saved to {editingWorld ? 'this world' : 'global'} Storyboards and selected immediately.
+                Save &amp; Select keeps it with {editingWorld ? "this world's" : 'the global'} boards and picks it here.
               </span>
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="ghost" onClick={() => setModalOpen(false)}>
+                <Button size="sm" variant="ghost" onClick={close}>
                   Cancel
                 </Button>
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={handleSaveAndSelect}
+                  onClick={() => void handleSaveAndSelect()}
                   disabled={!editingBoard.title.trim()}
                   icon={<Check className="h-3.5 w-3.5" />}
                 >

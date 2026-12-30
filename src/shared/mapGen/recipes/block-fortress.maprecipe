@@ -1,0 +1,70 @@
+[meta]
+id = builtin:block:fortress
+name = Fortress
+tags = block, stamp, fortress, building
+category = Building Blocks
+order = 205
+size = 64
+seed = block-fortress
+description = A star fortress with walls, a yard, gates and a moat, to stamp onto a map. Turn up Ruined for an old one.
+
+[properties]
+wall_tile = tile(value=cave_wall) name="Walls" section="Tiles" exposed=true
+yard_tile = tile(value=stone_floor) name="Yard" section="Tiles" exposed=true
+moat_tile = tile(value=fresh_water) name="Moat" section="Tiles" exposed=true
+gate_tile = tile(value=dirt) name="Gates" section="Tiles" exposed=true
+sides = int(value=6, span={ min: 3, max: 12, step: 1 }) name="Sides" section="Walls" exposed=true
+radius = float(value=0.32, span={ min: 0.1, max: 0.4, step: 0.01 }) name="Fortress Size" section="Walls" hint="Its share of the piece" exposed=true
+star = float(value=0.24, span={ min: 0, max: 0.7, step: 0.01 }) name="Pointed Corners" section="Walls" hint="0 has flat sides" exposed=true
+wall_width = float(value=0.045, span={ min: 0.02, max: 0.2, step: 0.005 }) name="Wall Width" section="Walls" hint="Its share of the piece" exposed=true
+moat_width = float(value=0.075, span={ min: 0, max: 0.2, step: 0.005 }) name="Moat Width" section="Walls" hint="Its share of the piece: 0 has none" exposed=true
+ruined = float(value=0, span={ min: 0, max: 1, step: 0.05 }) name="Ruined" section="Walls" exposed=true
+gates = int(value=4, span={ min: 0, max: 8, step: 1 }) name="Gate Count" section="Gates" exposed=true
+gate_width = float(value=0.055, span={ min: 0.01, max: 0.2, step: 0.005 }) name="Gate Width" section="Gates" hint="Its share of the piece" exposed=true
+turn = int(value=0, span={ min: 0, max: 120, step: 5 }) name="Turn" section="Gates" hint="In degrees" exposed=true
+
+[nodes]
+p_wall = value_tile property=wall_tile at=-260,180
+p_yard = value_tile property=yard_tile at=-260,280
+p_moat = value_tile property=moat_tile at=-260,380
+p_gate = value_tile property=gate_tile at=-260,480
+p_sides = value_int property=sides at=-260,580
+p_radius = value_unit property=radius at=-260,680
+p_star = value_unit property=star at=-260,780
+p_wallWidth = value_unit property=wall_width at=-260,880
+p_moatWidth = value_unit property=moat_width at=-260,980
+p_ruined = value_unit property=ruined at=-260,1080
+p_gates = value_int property=gates at=-260,1180
+p_gateWidth = value_unit property=gate_width at=-260,1280
+p_turn = value_int property=turn at=-260,1380
+n_root = root(size=[64, 64]) at=60,180
+n_fort = gen_star_citadel at=60,520
+n_moat = fill_map at=400,180
+n_yard = fill_map at=700,180
+n_walls = fill_map at=1000,180
+n_gates = fill_map at=1300,180
+n_out = map_output(layerName=Fortress, goBetween=false) at=1600,180
+
+[wires]
+p_sides.value -> n_fort.points
+p_radius.value -> n_fort.radius
+p_star.value -> n_fort.bastionDepth
+p_wallWidth.value -> n_fort.wallWidth
+p_moatWidth.value -> n_fort.moatWidth
+p_ruined.value -> n_fort.warp
+p_gates.value -> n_fort.gates
+p_gateWidth.value -> n_fort.gateWidth
+p_turn.value -> n_fort.rotation
+n_root.out -> n_moat.in
+n_fort.moat -> n_moat.mask
+p_moat.value -> n_moat.fill
+n_moat.out -> n_yard.in
+n_fort.interior -> n_yard.mask
+p_yard.value -> n_yard.fill
+n_yard.out -> n_walls.in
+n_fort.walls -> n_walls.mask
+p_wall.value -> n_walls.fill
+n_walls.out -> n_gates.in
+n_fort.gates -> n_gates.mask
+p_gate.value -> n_gates.fill
+n_gates.out -> n_out.map

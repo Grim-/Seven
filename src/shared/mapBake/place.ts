@@ -6,6 +6,7 @@ import type { MapGraphResult } from '../mapGen/nodes/result'
 import { groundTilesIn } from '../mapGen/writeMap'
 import { cropMap, pasteMap, type GridArea, type MapValue } from '../graphTypes'
 import { madeHeldOver, readMadeWindow, writeMadeWindow, type MadeWindow, type StoredMap } from '../mapGen/storedMap'
+import { readOrSynthesizeMapWindow } from '../mapGen/mapFromTiles'
 import { changeLayer, type MapData, type MapLayerData, type Tileset } from '../maps'
 import { COLLISION_GRID } from '../mapLayers/storedChunks'
 import { mapLayerType } from '../mapLayers/registry'
@@ -13,7 +14,7 @@ import { areaHolds } from '../mapLayers/area'
 import { chunkKeysOver } from '../mapLayers/chunk'
 import { completeMapOf, grownLayer, mapSpace, withMapCells } from '../mapLayers/completeMap'
 import { tileLayersIn } from '../mapLayers/tileLayers'
-import { TileWriter } from '../mapLayers/tileGrid'
+import { tileAt, TileWriter } from '../mapLayers/tileGrid'
 import { ChunksNotHeld, layerAreas } from '../mapLayers/heldMap'
 import { bakeCells } from './bake'
 import { bakeTarget } from './registry'
@@ -69,18 +70,37 @@ export async function placeGenerated(input: PlaceInput): Promise<MapData> {
   const ground = tileLayersIn(target.layers)[0]
   if (!ground) throw new Error(`${target.name} has no ground tiles to place into.`)
   const codes = cropMap(generated.map, drawn.column, drawn.row, width, height)
-  const kept = target.made ? madeUnder(map, target, target.made, column, row, width, height) : null
-  if (input.changing && !kept) throw new Error(`${target.name} has no made Map to change.`)
-  const keptCode = (i: number) => (kept ? kept.made.map.tiles[(row - kept.row + Math.floor(i / width)) * kept.made.map.width + column - kept.column + (i % width)] : 0)
+  const kept = target.made ? madeUnder(map, target, target.made, column, row, width, height, input.held) : null
   const isLiquid = (code: number) => Boolean(code > 0 && materialOfCode(code)?.tags.includes('liquid'))
   const stampWhere = (i: number) => codes.tiles[i] !== 0 && (!input.ignoreWater || !isLiquid(codes.tiles[i]))
   const valuesWhere = input.changing ? () => true : stampWhere
   const atlas = tileset ? terrain.atlas(tileset.image) : undefined
 
+  // For mutators (`changing`), synthesize any cells outside `target.made` from real ground tiles so every chunk
+  // (stamped, expanded, negative-chunk, or painted) compares and blends cleanly without overflowing `kept`.
+  const beforeMap = input.changing
+    ? readOrSynthesizeMapWindow(
+        { column, row, columns: width, rows: height },
+        kept,
+        (c, r) => tileAt(ground, c, r),
+        map.tilesets,
+        (img) => terrain.atlas(img),
+        generated.terrains
+      )
+    : null
+  const keptCode = (i: number) => (beforeMap ? beforeMap.tiles[i] : 0)
+
   // When stamping with `ignoreWater` onto an existing made map, composite the non-liquid stamp cells onto the existing
   // made map first so Wangset transitions blend seamlessly into the existing water/land with zero rectangular seams.
+  const keptCoversDrawn = Boolean(
+    kept &&
+      column >= kept.column &&
+      row >= kept.row &&
+      column + width <= kept.column + kept.made.map.width &&
+      row + height <= kept.row + kept.made.map.height
+  )
   const blended =
-    input.ignoreWater && !input.changing && kept
+    input.ignoreWater && !input.changing && keptCoversDrawn && kept
       ? pasteMap(kept.made.map, codes, column - kept.column, row - kept.row, stampWhere)
       : null
   const gids = blended
@@ -91,14 +111,21 @@ export async function placeGenerated(input: PlaceInput): Promise<MapData> {
       )({ column: column - kept!.column, row: row - kept!.row, columns: width, rows: height }).groundTiles
     : groundTilesIn(generated, atlas, input.origin)(drawn).groundTiles
   const oldGids =
-    (input.changing || blended) && kept
-      ? groundTilesIn({ map: kept.made.map, terrains: kept.made.terrains, goBetween: generated.goBetween }, atlas, { column: kept.column, row: kept.row })({
-          column: column - kept.column,
-          row: row - kept.row,
-          columns: width,
-          rows: height
-        }).groundTiles
-      : null
+    input.changing && beforeMap
+      ? groundTilesIn(
+          { map: beforeMap, terrains: { ...(kept?.made.terrains ?? {}), ...generated.terrains }, goBetween: generated.goBetween },
+          atlas,
+          // Counted from the result's corner as the new tiles are, so a cell that didn't change picks the same tile in both.
+          { column: (input.origin?.column ?? 0) + drawn.column, row: (input.origin?.row ?? 0) + drawn.row }
+        )({ column: 0, row: 0, columns: width, rows: height }).groundTiles
+      : blended && kept
+        ? groundTilesIn({ map: kept.made.map, terrains: kept.made.terrains, goBetween: generated.goBetween }, atlas, { column: kept.column, row: kept.row })({
+            column: column - kept.column,
+            row: row - kept.row,
+            columns: width,
+            rows: height
+          }).groundTiles
+        : null
   const tilesWhere = input.changing
     ? (i: number) => codes.tiles[i] !== keptCode(i) || (oldGids !== null && gids[i] !== oldGids[i])
     : blended
@@ -161,10 +188,10 @@ export async function withCellsRemade(map: MapData, layerId: string, terrain: Te
  * The complete map's made Map under an area, read in the chunks the area covers alone; null when every one of them
  * is held but none holds it. Throws `ChunksNotHeld` when one of those isn't held.
  */
-function madeUnder(map: MapData, target: MapLayerData, made: StoredMap, column: number, row: number, width: number, height: number): MadeWindow | null {
+function madeUnder(map: MapData, target: MapLayerData, made: StoredMap, column: number, row: number, width: number, height: number, held?: readonly string[]): MadeWindow | null {
   const window = readMadeWindow(made, column, row, width, height)
   if (window) return window
-  if (madeHeldOver(made, column, row, width, height)) return null
+  if (held || madeHeldOver(made, column, row, width, height)) return null
   throw new ChunksNotHeld(layerAreas(map, target.id, { column, row, columns: width, rows: height }))
 }
 

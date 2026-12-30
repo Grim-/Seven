@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { ArrowDownAZ, Clock, GalleryVertical, LayoutGrid, LayoutPanelTop, List, SquareStack } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { ANY_STATE, useKeyActions } from '../../store/keybinds'
@@ -12,6 +13,8 @@ import { ShellCards } from './ShellCards'
 import { ShellRows } from './ShellRows'
 import { ShellTiles } from './ShellTiles'
 import { ShellGallery } from './ShellGallery'
+import { usePicker } from './pickerContext'
+import { usePickerList } from './usePickerList'
 import { ShellDeck } from './ShellDeck'
 import { SliderNumber } from './SliderNumber'
 import { Popover } from './Popover'
@@ -98,6 +101,8 @@ export const DEFAULT_SORTS: ShellSort[] = [
   { id: 'recent', title: 'Newest first', icon: <Clock className="h-3.5 w-3.5" />, compare: (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) }
 ]
 
+const NONE: string[] = []
+
 const LAYOUTS: Record<ShellLayout, { title: string; icon: ReactNode; View: ComponentType<ShellViewProps> }> = {
   tiles: { title: 'Tiles', icon: <LayoutGrid className="h-3.5 w-3.5" />, View: ShellTiles },
   cards: { title: 'Cards', icon: <LayoutPanelTop className="h-3.5 w-3.5" />, View: ShellCards },
@@ -172,10 +177,13 @@ export function KindShell({
   filter = true,
   groups,
   asideLabel = 'Changed',
-  frameless = false
+  settled = true,
+  current = null
 }: {
-  /** No border or panel of its own: it sits flush in a surface that already frames it (a dialog). */
-  frameless?: boolean
+  /** The one in use now, shown lit. */
+  current?: string | null
+  /** False while `items` still belong to an earlier search, so a picker's Enter can't pick a stale one. */
+  settled?: boolean
   id: string
   inherit?: string
   items: ShellItem[]
@@ -199,10 +207,19 @@ export function KindShell({
 }) {
   const ids = inherit ? [id, inherit] : [id]
   const [saved, setSaved] = useState<Saved>(() => load(ids, layouts, sorts))
-  const [query, setQuery] = useState('')
-  const [searchScope, setSearchScope] = useState<'all' | 'local'>('all')
-  const [typeFilters, setTypeFilters] = useState<string[]>([])
-  const [tagFilters, setTagFilters] = useState<string[]>([])
+  const picker = usePicker()
+  const [ownQuery, setOwnQuery] = useState('')
+  const [ownScope, setSearchScope] = useState<'all' | 'local'>('all')
+  const [ownTypes, setOwnTypes] = useState<string[]>([])
+  const [ownTags, setOwnTags] = useState<string[]>([])
+  const shared = filter ? picker : null
+  const query = shared ? shared.query : ownQuery
+  const setQuery = shared ? shared.setQuery : setOwnQuery
+  const typeFilters = shared ? shared.types : ownTypes
+  const setTypeFilters = shared ? shared.setTypes : setOwnTypes
+  const tagFilters = shared ? shared.tags : ownTags
+  const setTagFilters = shared ? shared.setTags : setOwnTags
+  const searchScope = shared ? (shared.hereOnly ? 'local' : 'all') : ownScope
   const [dragging, setDragging] = useState<string[]>([])
   const [picking, setPicking] = useState<Picking>({ picked: [], anchor: null })
   const [over, setOver] = useState<string | null>(null)
@@ -312,7 +329,7 @@ export function KindShell({
     count: shown.length,
     total: items.length,
     priority: 2,
-    enabled: filter
+    enabled: filter && !picker
   })
 
   const layout = layouts.includes(saved.layout) ? saved.layout : layouts[0]
@@ -324,6 +341,13 @@ export function KindShell({
   const shownKeySet = useMemo(() => new Set(shownKeys), [shownKeys])
   const picked = useMemo(() => picking.picked.filter((k) => shownKeySet.has(k)), [picking.picked, shownKeySet])
   const pickedSet = useMemo(() => new Set(picked), [picked])
+  const openKey = (key: string) => {
+    const item = shown.find((i) => i.key === key)
+    if (item) onOpen?.(item, shown)
+  }
+  const cursor = usePickerList(picker, scrollerRef, settled ? shownKeys : NONE, { typeOptions, tagOptions, count: shown.length, total: filterSource.length }, openKey)
+  const lit = cursor ?? (picked.length ? null : current)
+  const litSet = useMemo(() => (lit ? new Set([...picked, lit]) : pickedSet), [lit, picked, pickedSet])
   const draggingSet = useMemo(() => new Set(dragging), [dragging])
   const shouldEnter = useEnterOnce(shownKeys)
   const tid = getTransitionId()
@@ -428,106 +452,116 @@ export function KindShell({
   )
   useEscapeLayer(pickable && picked.length > 0, clearSelection)
 
+  const selecting = Boolean(pickable && picked.length > 0 && selectionBar)
+  const tools = (
+    <>
+      {sorts.map((s) => (
+        <ToolButton key={s.id} title={s.title} active={!saved.colSort && saved.sort === s.id} onClick={() => handleToolbarSort(s.id)}>
+          {s.icon}
+        </ToolButton>
+      ))}
+      <Popover
+        trigger={LAYOUTS[layout].icon}
+        title={`View: ${LAYOUTS[layout].title}, size ${saved.size}%`}
+        align="end"
+        triggerClassName="flex h-6 w-6 items-center justify-center text-dim hover:text-ink"
+        className="flex w-64 flex-col gap-2 p-2.5"
+      >
+        {layouts.length > 1 && (
+          <div className="flex flex-col">
+            {layouts.map((l) => (
+              <button
+                key={l}
+                type="button"
+                onClick={() => update({ layout: l })}
+                className={cn(
+                  'flex items-center gap-2 px-1.5 py-1 text-left font-ui text-[12px] cursor-pointer',
+                  layout === l ? 'bg-accent/12 text-accent' : 'text-dim hover:text-ink'
+                )}
+              >
+                {LAYOUTS[l].icon}
+                {LAYOUTS[l].title}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2 border-t border-line/40 pt-2">
+          <span className="text-[11.5px] text-faint">Size</span>
+          <SliderNumber value={saved.size} min={25} max={400} step={5} onChange={(size) => size > 0 && update({ size })} className="min-w-0 flex-1" />
+        </div>
+      </Popover>
+    </>
+  )
+
   return (
     <div
       ref={shellRef}
       tabIndex={pickable ? -1 : undefined}
-      className={cn('flex min-h-0 flex-1 flex-col outline-none', !frameless && 'border border-line/60 tone-panel-70')}
+      className={cn('flex min-h-0 flex-1 flex-col outline-none', !picker && 'border border-line/60 tone-panel-70')}
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-line/40 px-2.5 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {pickable && picked.length > 0 && selectionBar ? (
-            selectionBar(picked, { selectAll, clear: clearSelection })
-          ) : (
-            <>
-              {header}
-              {pickable && selectionBar && shown.length > 0 && (
-                <button
-                  type="button"
-                  onClick={selectAll}
-                  title="Select all items (Ctrl+A · Ctrl+click · Shift+click)"
-                  className="border border-line/50 px-2 py-0.5 font-ui text-[10.5px] text-dim hover:border-accent/50 hover:text-accent"
-                >
-                  Select all
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        {filter && (
-          <TokenFilterInput
-            compact
-            value={query}
-            onChange={setQuery}
-            types={typeFilters}
-            onTypesChange={setTypeFilters}
-            tags={tagFilters}
-            onTagsChange={setTagFilters}
-            typeOptions={typeOptions}
-            tagOptions={tagOptions}
-            scope={
-              searchItems
-                ? {
-                    label: searchScope === 'all' ? 'All' : 'Folder',
-                    active: searchScope === 'local',
-                    title:
-                      searchScope === 'all'
-                        ? 'Searching all folders — click or press Tab for current folder only'
-                        : 'Filtering current folder — click or press Tab to search all folders',
-                    onToggle: () => setSearchScope((s) => (s === 'all' ? 'local' : 'all'))
-                  }
-                : undefined
-            }
-            count={shown.length}
-            total={filterSource.length}
-            placeholder={
-              searchItems && searchScope === 'all'
-                ? typeOptions.length || tagOptions.length
-                  ? 'Search all, type: or #tag'
-                  : 'Search all…'
-                : typeOptions.length || tagOptions.length
-                  ? 'Filter, type: or #tag'
-                  : 'Filter…'
-            }
-            className="min-w-[12rem] max-w-[22rem]"
-          />
-        )}
-        {sorts.map((s) => (
-          <ToolButton key={s.id} title={s.title} active={!saved.colSort && saved.sort === s.id} onClick={() => handleToolbarSort(s.id)}>
-            {s.icon}
-          </ToolButton>
-        ))}
-        <Popover
-          trigger={LAYOUTS[layout].icon}
-          title={`View: ${LAYOUTS[layout].title}, size ${saved.size}%`}
-          align="end"
-          triggerClassName="flex h-6 w-6 items-center justify-center text-dim hover:text-ink"
-          className="flex w-64 flex-col gap-2 p-2.5"
-        >
-          {layouts.length > 1 && (
-            <div className="flex flex-col">
-              {layouts.map((l) => (
-                <button
-                  key={l}
-                  type="button"
-                  onClick={() => update({ layout: l })}
-                  className={cn(
-                    'flex items-center gap-2 px-1.5 py-1 text-left font-ui text-[12px] cursor-pointer',
-                    layout === l ? 'bg-accent/12 text-accent' : 'text-dim hover:text-ink'
-                  )}
-                >
-                  {LAYOUTS[l].icon}
-                  {LAYOUTS[l].title}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="flex items-center gap-2 border-t border-line/40 pt-2">
-            <span className="text-[11.5px] text-faint">Size</span>
-            <SliderNumber value={saved.size} min={25} max={400} step={5} onChange={(size) => size > 0 && update({ size })} className="min-w-0 flex-1" />
+      {picker?.tools && createPortal(tools, picker.tools)}
+      {(!picker || header || selecting) && (
+        <div className={cn('flex shrink-0 items-center gap-2 px-2.5 py-1.5', !picker && 'border-b border-line/40')}>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {selecting && selectionBar ? (
+              selectionBar(picked, { selectAll, clear: clearSelection })
+            ) : (
+              <>
+                {header}
+                {pickable && selectionBar && !picker && shown.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={selectAll}
+                    title="Select all items (Ctrl+A · Ctrl+click · Shift+click)"
+                    className="border border-line/50 px-2 py-0.5 font-ui text-[10.5px] text-dim hover:border-accent/50 hover:text-accent"
+                  >
+                    Select all
+                  </button>
+                )}
+              </>
+            )}
           </div>
-        </Popover>
-      </div>
+          {filter && !picker && (
+            <TokenFilterInput
+              compact
+              value={query}
+              onChange={setQuery}
+              types={typeFilters}
+              onTypesChange={setTypeFilters}
+              tags={tagFilters}
+              onTagsChange={setTagFilters}
+              typeOptions={typeOptions}
+              tagOptions={tagOptions}
+              scope={
+                searchItems
+                  ? {
+                      label: searchScope === 'all' ? 'All' : 'Folder',
+                      active: searchScope === 'local',
+                      title:
+                        searchScope === 'all'
+                          ? 'Searching all folders — click or press Tab for current folder only'
+                          : 'Filtering current folder — click or press Tab to search all folders',
+                      onToggle: () => setSearchScope((s) => (s === 'all' ? 'local' : 'all'))
+                    }
+                  : undefined
+              }
+              count={shown.length}
+              total={filterSource.length}
+              placeholder={
+                searchItems && searchScope === 'all'
+                  ? typeOptions.length || tagOptions.length
+                    ? 'Search all, type: or #tag'
+                    : 'Search all…'
+                  : typeOptions.length || tagOptions.length
+                    ? 'Filter, type: or #tag'
+                    : 'Filter…'
+              }
+              className="min-w-[12rem] max-w-[22rem]"
+            />
+          )}
+          {!picker && tools}
+        </div>
+      )}
       <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto p-2.5" onContextMenu={(e) => addMenu(e, [...adds, ...(groups ?? []).flatMap((g) => g.adds ?? [])])}>
         {groups && groupedItems ? (
           groups.map((g, i) => {
@@ -546,7 +580,7 @@ export function KindShell({
                     adds={query ? [] : (g.adds ?? [])}
                     scroller={scrollerRef}
                     handlers={handlers}
-                    pickedSet={pickedSet}
+                    pickedSet={litSet}
                     draggingSet={draggingSet}
                     overKey={over}
                     transitionKey={tid}
@@ -570,7 +604,7 @@ export function KindShell({
             adds={query ? [] : adds}
             scroller={scrollerRef}
             handlers={handlers}
-            pickedSet={pickedSet}
+            pickedSet={litSet}
             draggingSet={draggingSet}
             overKey={over}
             transitionKey={tid}

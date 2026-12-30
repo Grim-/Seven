@@ -1,5 +1,5 @@
 import { StudioWork } from '../work/StudioWork'
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -27,7 +27,9 @@ import { NPC_SEGMENT, type WorldNpc } from '@shared/worldNpcs'
 import { EVENT_SEGMENT } from '@shared/game/worldEvents'
 import { engine } from '../../lib/ipc'
 import { openEntry } from '../../lib/library'
+import { GraphSaveBar } from '../nodeGraph/GraphSaveBar'
 import { toast } from '../../store/toasts'
+import { forgetUnsaved, leaveKey } from '../../store/unsaved'
 import { errorText } from '../../lib/format'
 import {
   AddressTools,
@@ -54,6 +56,7 @@ import { WorldOpening } from './WorldOpening'
 import { WorldPlacesTab } from './WorldPlacesTab'
 import { WorldLayers } from './WorldLayers'
 import { WorldScopeProvider } from '../game/worldScope'
+import { mainMapItem, mainMapMark } from './mainMap'
 import { MapChip } from './MapChip'
 import { askRemoveWorldMap } from './removeMap'
 import { useMapRename } from './useMapRename'
@@ -243,10 +246,21 @@ function WorldWorkspace({
   const mapNameOf = (id: string) => mapUses.find((u) => u.map === id)?.instance.name ?? id
   const placeCount = Object.keys(places).length
 
-  const showAdded = (map: string) => {
-    setShownMapId(map)
-    setBoardsOpen(false)
+  // The map open here is edited until it is saved: showing anything else in its place asks about that first.
+  const mapWork = useId()
+  const leaveMap = (then: () => void) => leaveKey(mapWork, then)
+  const showMap = (map: string) => {
+    if (map === activeMapId && !route) return
+    leaveMap(() => {
+      setRoute(null)
+      setShownMapId(map)
+    })
   }
+  const showAdded = (map: string) =>
+    leaveMap(() => {
+      setShownMapId(map)
+      setBoardsOpen(false)
+    })
   const rename = useMapRename(world.id)
 
   const onStart = (place: string) => {
@@ -297,6 +311,7 @@ function WorldWorkspace({
   const mapTabMenu = (e: MouseEvent, mapId: string) =>
     openMenu(e, mapNameOf(mapId), [
       rename.item(mapId),
+      mainMapItem(world, mapId),
       ...[false, true].map((reset) => {
         const label = reset ? 'Reset map to template' : 'Update map from template'
         return {
@@ -306,10 +321,12 @@ function WorldWorkspace({
             confirmDelete(
               label + '?',
               reset
-                ? 'Replace this world’s map layers, terrain, triggers and spawners. Conflicting Place and Region links prevent reset.'
+                ? 'Replace this world’s map layers, terrain, triggers and spawners. Regions stay in place. Conflicting Place links prevent reset.'
                 : 'Brings in the template’s new land and changes. Whatever this world painted, placed or edited stays.',
               async () => {
                 try {
+                  // It works on the stored map, so what is not saved yet goes in first.
+                  await mapFlushRef.current?.()
                   await engine('worlds.refreshMap', { id: world.id, map: mapId, reset })
                 } catch (err) {
                   toast.error(label + ' failed', world.name + ' · ' + mapNameOf(mapId) + ' · ' + errorText(err))
@@ -336,12 +353,10 @@ function WorldWorkspace({
           key={u.map}
           name={mapNameOf(u.map)}
           current={u.map === activeMapId}
-          title={`${mapNameOf(u.map)} · Double-click to rename · Right-click for map actions`}
+          icon={mainMapMark(world, u.map)}
+          title={`${mapNameOf(u.map)}${u.map === world.mainMap ? ' · Main map' : ''} · Double-click to rename · Right-click for map actions`}
           rename={rename.chip(u.map)}
-          onClick={() => {
-            setRoute(null)
-            setShownMapId(u.map)
-          }}
+          onClick={() => showMap(u.map)}
           onMenu={(e) => mapTabMenu(e, u.map)}
         />
       ))}
@@ -364,7 +379,7 @@ function WorldWorkspace({
       onContextMenu={(e) => entryMenuAt(e, 'world', world.id, world.name, [])}
       className="flex flex-wrap items-center gap-2 font-ui"
     >
-      <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={onBackToHome} title="Back to World Studio">
+      <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={() => leaveMap(onBackToHome)} title="Back to World Studio">
         Worlds
       </Button>
 
@@ -379,12 +394,12 @@ function WorldWorkspace({
           placeholder="Select world"
           clearable={false}
           onChange={(next) => {
-            if (next) onSelectWorld(next)
+            if (next && next !== world.id) leaveMap(() => onSelectWorld(next))
           }}
         />
       </div>
 
-      <Button size="sm" variant="ghost" icon={<Plus />} onClick={onCreateWorld} title="Create new world">
+      <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => leaveMap(onCreateWorld)} title="Create new world">
         World
       </Button>
 
@@ -455,6 +470,33 @@ function WorldWorkspace({
     </div>
   )
 
+  const mapFlushRef = useRef<(() => Promise<void>) | null>(null)
+  const [savingWorld, setSavingWorld] = useState(false)
+
+  const saveWorldNow = async () => {
+    setSavingWorld(true)
+    try {
+      await mapFlushRef.current?.()
+    } catch (err) {
+      failed('Could not save world')(err)
+    } finally {
+      setSavingWorld(false)
+    }
+  }
+
+  const saveWorldCopy = async (name: string) => {
+    setSavingWorld(true)
+    try {
+      await mapFlushRef.current?.()
+      const copy = await engine('worlds.duplicate', { id: world.id, name })
+      leaveMap(() => onSelectWorld(copy.id))
+    } catch (err) {
+      failed('Could not save world copy')(err)
+    } finally {
+      setSavingWorld(false)
+    }
+  }
+
   const headerRightActions = (
     <div className="flex flex-wrap items-center gap-1.5">
       <StudioWork subjects={mapUses.map((u) => u.map)} />
@@ -462,7 +504,7 @@ function WorldWorkspace({
         size="sm"
         variant={boardsOpen ? 'primary' : 'secondary'}
         icon={<Workflow className="h-3.5 w-3.5" />}
-        onClick={() => setBoardsOpen((v) => !v)}
+        onClick={() => leaveMap(() => setBoardsOpen((v) => !v))}
         title="Open this world's Storyboards & Logic Boards"
       >
         Boards
@@ -489,6 +531,15 @@ function WorldWorkspace({
           Play
         </Button>
       )}
+
+      <GraphSaveBar
+        current={world.name}
+        noun="world"
+        canUpdate
+        busy={savingWorld}
+        onUpdate={() => void saveWorldNow()}
+        onSaveCopy={(name) => void saveWorldCopy(name)}
+      />
 
       <Button
         size="sm"
@@ -555,23 +606,27 @@ function WorldWorkspace({
           <WorldLayers
             key={world.id}
             world={world.id}
+            mainMap={world.mainMap ?? null}
             uses={mapUses}
             places={places}
             activeMap={activeMapId}
-            onShowMap={(map) => {
-              setRoute(null)
-              setShownMapId(map)
-            }}
+            onShowMap={showMap}
           />
         )
       },
 
-      // Group: world (Living World Entities)
+      // Group: world (Events, Factions & Lore grouped into one dropdown)
       {
         id: 'events',
         label: 'Events',
         tag: 'WORLD',
         group: 'world',
+        menuGroup: {
+          id: 'world-lore',
+          label: 'Events · Factions · Lore',
+          icon: <Compass />,
+          title: 'Grouped panels: Events, Factions, Lore'
+        },
         icon: <Calendar />,
         badge: events.length || undefined,
         defaultDock: 'right',
@@ -590,6 +645,12 @@ function WorldWorkspace({
         label: 'Factions',
         tag: 'WORLD',
         group: 'world',
+        menuGroup: {
+          id: 'world-lore',
+          label: 'Events · Factions · Lore',
+          icon: <Compass />,
+          title: 'Grouped panels: Events, Factions, Lore'
+        },
         icon: <Shield />,
         badge: worldFactions.length || undefined,
         defaultDock: 'right',
@@ -602,17 +663,31 @@ function WorldWorkspace({
         label: 'Lore',
         tag: 'WORLD',
         group: 'world',
+        menuGroup: {
+          id: 'world-lore',
+          label: 'Events · Factions · Lore',
+          icon: <Compass />,
+          title: 'Grouped panels: Events, Factions, Lore'
+        },
         icon: <Compass />,
         defaultDock: 'right',
         defaultWidth: 500,
         defaultHeight: 600,
         render: () => <WorldKnowledgeList key={`${world.id}:editor`} world={world} mode="editor" />
       },
+
+      // Group: setup (Board, Opening, Flags & Triggers grouped into one dropdown)
       {
         id: 'board',
         label: 'Board',
-        tag: 'WORLD',
-        group: 'world',
+        tag: 'SETUP',
+        group: 'setup',
+        menuGroup: {
+          id: 'world-rules',
+          label: 'Board · Rules · Setup',
+          icon: <Sparkles />,
+          title: 'Grouped panels: Board, Opening, Flags, Triggers'
+        },
         icon: <MessageSquare />,
         badge: world.posts || undefined,
         defaultDock: 'right',
@@ -620,13 +695,17 @@ function WorldWorkspace({
         defaultHeight: 580,
         render: () => <WorldBoard key={world.id} worldId={world.id} mode="editor" />
       },
-
-      // Group: setup (Opening, Flags, Triggers, Schema)
       {
         id: 'opening',
         label: 'Opening',
         tag: 'SETUP',
         group: 'setup',
+        menuGroup: {
+          id: 'world-rules',
+          label: 'Board · Rules · Setup',
+          icon: <Sparkles />,
+          title: 'Grouped panels: Board, Opening, Flags, Triggers'
+        },
         icon: <Sparkles />,
         defaultDock: 'right',
         defaultWidth: 540,
@@ -638,6 +717,12 @@ function WorldWorkspace({
         label: 'Flags',
         tag: 'SETUP',
         group: 'setup',
+        menuGroup: {
+          id: 'world-rules',
+          label: 'Board · Rules · Setup',
+          icon: <Sparkles />,
+          title: 'Grouped panels: Board, Opening, Flags, Triggers'
+        },
         icon: <Flag />,
         defaultDock: 'right',
         defaultWidth: 440,
@@ -653,6 +738,12 @@ function WorldWorkspace({
         label: 'Triggers',
         tag: 'SETUP',
         group: 'setup',
+        menuGroup: {
+          id: 'world-rules',
+          label: 'Board · Rules · Setup',
+          icon: <Sparkles />,
+          title: 'Grouped panels: Board, Opening, Flags, Triggers'
+        },
         icon: <Zap />,
         defaultDock: 'right',
         defaultWidth: 480,
@@ -717,7 +808,8 @@ function WorldWorkspace({
       worldLayers.length,
       mapUses,
       places,
-      activeMapId
+      activeMapId,
+      route
     ]
   )
 
@@ -753,6 +845,8 @@ function WorldWorkspace({
         initialStampNpc={pendingStampNpc}
         onConsumeStamp={() => setPendingStampNpc(null)}
         onStart={onStart}
+        flushRef={mapFlushRef}
+        workKey={mapWork}
       />
     ) : (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
@@ -836,6 +930,7 @@ export function WorldsPanel({ initial = null }: { initial?: string | null }) {
           `Delete ${w.name}?`,
           `Every record goes with it${n ? `, and its ${n === 1 ? 'save' : `${n} saves`}: their characters leave first, taking their state onto their sheets` : ''}. Any linked Almanac keeps its frozen Chronicle and Codex snapshot.`,
           () => {
+            forgetUnsaved('world', w.id)
             if (selected === w.id) setSelected(null)
             return engine('worlds.delete', { id: w.id })
           }

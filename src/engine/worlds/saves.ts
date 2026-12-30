@@ -59,6 +59,11 @@ class SaveStore extends EventEmitter {
     return save
   }
 
+  /** Whether an earlier Seven wrote this save and it is not converted yet, so it can only be looked at. */
+  isEarlier(id: string): boolean {
+    return this.unconverted.has(id)
+  }
+
   get(id: string): GameSave {
     const save = this.read(id)
     if (!save) throw notFound(new WorldError(`There is no save "${id}"`))

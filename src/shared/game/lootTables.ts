@@ -50,7 +50,7 @@ export interface ResolvedLootDrop {
   subTablesRolled: string[]
 }
 
-export function evaluateDice(formula: string | number | undefined, fallback = 1): number {
+export function evaluateDice(formula: string | number | undefined, fallback = 1, random: () => number = Math.random): number {
   if (typeof formula === 'number') return formula
   if (!formula || !String(formula).trim()) return fallback
   const str = String(formula).trim().toLowerCase().replace(/\s+/g, '')
@@ -62,7 +62,7 @@ export function evaluateDice(formula: string | number | undefined, fallback = 1)
     const mod = match[4] ? parseInt(match[4], 10) * sign : 0
     let total = mod
     for (let i = 0; i < count; i++) {
-      total += Math.floor(Math.random() * sides) + 1
+      total += Math.floor(random() * sides) + 1
     }
     return Math.max(0, total)
   }

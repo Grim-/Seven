@@ -1,5 +1,6 @@
 import { LogicNodeDef, dataIn, execIn, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue } from '../../../../../graphTypes'
+import { tell } from '../../parts'
 import { numOf, strOf } from '../../read'
 
 class OpenShopNode extends LogicNodeDef {
@@ -11,6 +12,7 @@ class OpenShopNode extends LogicNodeDef {
   readonly tone = 'ok' as const
   readonly description = 'Opens an interactive Merchant Shop overlay in Play View to buy and sell items.'
   readonly order = 630
+  readonly pieces = ['world.openShop']
   readonly inputs = [
     execIn(),
     dataIn('title', 'Shop Title', 'string', { common: true, section: 'Common', default: { kind: 'string', value: 'Merchant Shop' } }),
@@ -27,7 +29,7 @@ class OpenShopNode extends LogicNodeDef {
     const tableId = strOf(io.input('tableId'))
     const buyRate = Math.max(0.1, numOf(io.input('buyRate'), 1))
     const sellRate = Math.max(0.1, numOf(io.input('sellRate'), 0.6))
-    io.note(io.env.services.openShop({ title, shopKey, tableId, buyRate, sellRate }), 'pass')
+    tell(io, io.env.services.openShop({ title, shopKey, tableId, buyRate, sellRate }))
     io.fire('next')
   }
 }

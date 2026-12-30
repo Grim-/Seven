@@ -9,6 +9,7 @@ import { enterLabel, exteriorPlace, parentOf, type PlaceDoor } from '@shared/gam
 import { placeInsides, type InsideSpot } from '@shared/game/placeInsides'
 import { beingTalk } from '../play/beingTokens'
 import { mapStateKey } from '@shared/game/interior'
+import { atmosphereAt } from '@shared/game/mapWeather'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { DoorOpen, Eye, Footprints, MessageSquarePlus, Swords, UserPlus } from 'lucide-react'
 import { readPlaceStage } from '@shared/stageSet'
@@ -52,6 +53,7 @@ import { ANY_STATE, useKeyActions } from '../../store/keybinds'
 import { useGameplaySettings } from '../play/settings/gameplaySettingsStore'
 import { PLAY_CANCEL_KEY } from '../play/playKeybinds'
 import { gameScreenKey } from '../play/screens/registry'
+import { showPlayRun } from '../play/storyboard/runPlayStoryboard'
 import { playViewEvents, useWorldViewHost } from '../play/viewActs'
 import { CharacterRow } from '../maps/CharacterRow'
 import { useGameCatalog } from '../game/useGameCatalog'
@@ -662,15 +664,17 @@ function PlayMap({ world, map, held, use, uses, outlines, data, player, at, onGo
     engine('saves.findRegion', { id: save.id, sheets: findingSheets, region: foundRegion }).catch(noteFailure('play', 'Could not record a found region'))
   }, [save?.id, foundRegion, findingSheetsKey])
   const exploreStageRef = useRef<HTMLDivElement>(null)
-  const activeWeatherId = save?.atmosphere?.weather || zoneStack.atmosphere?.weather || null
-  const activeMoodPreset = save?.atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
-  const activeMoodStrength = save?.atmosphere?.moodStrength ?? zoneStack.atmosphere?.moodStrength
+  /** The weather set for the map (or the map inside it) on screen. */
+  const mapAtmosphere = atmosphereAt(save, { map: map.id, layer: spaceId })
+  const activeWeatherId = mapAtmosphere?.weather || zoneStack.atmosphere?.weather || null
+  const activeMoodPreset = mapAtmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
+  const activeMoodStrength = mapAtmosphere?.moodStrength ?? zoneStack.atmosphere?.moodStrength
   const activeZoneEffects = useMemo(
     () => [
       ...(zoneStack.atmosphere?.effects ?? []),
-      ...(save?.atmosphere?.effects ?? [])
+      ...(mapAtmosphere?.effects ?? [])
     ],
-    [zoneStack.atmosphere?.effects, save?.atmosphere?.effects]
+    [zoneStack.atmosphere?.effects, mapAtmosphere?.effects]
   )
   const playAtmosphere = useMemo(
     () => ({
@@ -683,7 +687,7 @@ function PlayMap({ world, map, held, use, uses, outlines, data, player, at, onGo
   )
   const zoneMusicTrack =
     zoneStack.atmosphere?.musicTrack ||
-    save?.atmosphere?.ambientTrack ||
+    mapAtmosphere?.ambientTrack ||
     zoneStack.atmosphere?.ambientTrack ||
     null
   const zoneAmbienceTrack = zoneStack.atmosphere?.ambienceTrack || null
@@ -696,13 +700,18 @@ function PlayMap({ world, map, held, use, uses, outlines, data, player, at, onGo
   // Live VFX bursts & Storyboard launches fired by Logic Boards
   useEffect(() => {
     const offVfx = on('play.vfx', (ev) => {
-      if (ev.worldId && ev.worldId !== world) return
+      if (ev.worldId !== world || ev.map !== map.id) return
       const id = ev.prefabId.startsWith('vfx:') ? ev.prefabId : sourcedEffectId('vfx', ev.prefabId)
       triggerStageEffect({ id, intensity: ev.intensity }, 'play')
     })
+    const offView = on('play.view', (ev) => {
+      if (ev.worldId === world) playViewEvents(ev.view, ev.title, world).catch(failed(`Could not show ${ev.title}`))
+    })
     const offStory = on('play.storyboard', (ev) => {
       if (ev.worldId && ev.worldId !== world) return
-      enterStoryboard(ev.storyboardId)
+      if (!ev.run) return enterStoryboard(ev.storyboardId)
+      const title = ev.run.root.title
+      showPlayRun(ev.run, { world, title, binding: { storyboardId: ev.storyboardId } }).catch(failed(`Could not show ${title}`))
     })
     const offShop = on('play.shop', (ev) => {
       if (ev.worldId && ev.worldId !== world) return
@@ -732,6 +741,7 @@ function PlayMap({ world, map, held, use, uses, outlines, data, player, at, onGo
     })
     return () => {
       offVfx()
+      offView()
       offStory()
       offShop()
       offRest()
@@ -1170,6 +1180,7 @@ function PlayMap({ world, map, held, use, uses, outlines, data, player, at, onGo
         <PlaceSceneView
           world={world}
           save={save}
+          atmosphere={mapAtmosphere}
           mapUse={live}
           placeKey={playMode.placeKey}
           places={data.places}
@@ -1247,6 +1258,7 @@ function PlayMap({ world, map, held, use, uses, outlines, data, player, at, onGo
         <ShopView
           world={world}
           save={save}
+          atmosphere={mapAtmosphere}
           shop={playMode.shop}
           partyIds={hud.partyIds}
           tokens={allTokens}

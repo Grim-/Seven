@@ -1,0 +1,63 @@
+[meta]
+id = shop_with_hours
+name = "Shop With Opening Hours"
+tags = shop, trade, time, haggle
+category = people
+dmCallable = true
+description = "Open part of the day. Whoever comes in haggles first: a good roll gets them a better price."
+order = 63
+
+[properties]
+title = string(value="The Copper Kettle") name="Name" section="Shop" hint="Shown at the top of the shop" exposed=true
+stock = lootTable name="Stock" section="Shop" hint="The Loot Table it is filled from; empty: everyday goods" exposed=true
+memory = string(value=copper_kettle) name="Remembered As" section="Shop" hint="What its stock is kept under; give each shop its own" exposed=true
+opens = float(value=8, span={ min: 0, max: 23, step: 1 }) name="Opens At" section="Hours" hint="Hour of the day" exposed=true
+closes = float(value=18, span={ min: 0, max: 23, step: 1 }) name="Closes At" section="Hours" hint="Hour of the day" exposed=true
+closed = string(value="The shutters are down. Come back in the morning.") name="Message When Closed" section="Hours" hint="Shown outside its hours" exposed=true
+check = check(value=persuasion) name="Check to Haggle" section="Prices" hint="What whoever comes in rolls" exposed=true
+difficulty = int(value=13, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Prices" hint="What the roll has to reach" exposed=true
+price = float(value=1.2, span={ min: 0.1, max: 5, step: 0.1 }) name="Buying Price" section="Prices" hint="1 is an Item's own price, 2 is double" exposed=true
+better_price = float(value=0.9, span={ min: 0.1, max: 5, step: 0.1 }) name="Price After Haggling" section="Prices" hint="For whoever passes the check" exposed=true
+sell_rate = float(value=0.5, span={ min: 0.1, max: 2, step: 0.1 }) name="Selling Price" section="Prices" hint="What it pays for yours: 0.5 is half the Item's price" exposed=true
+
+[nodes]
+root: logic_root "On Visit"
+v_title: logic_string "Name" property=title
+v_stock: logic_loot_table_ref "Stock" property=stock
+v_memory: logic_string "Remembered As" property=memory
+v_opens: logic_float "Opens At" property=opens
+v_closes: logic_float "Closes At" property=closes
+v_closed: logic_string "Message When Closed" property=closed
+v_check: logic_check_ref "Check to Haggle" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_price: logic_float "Buying Price" property=price
+v_better: logic_float "Price After Haggling" property=better_price
+v_sell: logic_float "Selling Price" property=sell_rate
+hours: condition:clock "Open Now?"
+shut: piece:world.cue "Closed"
+haggle: logic_skill_check "Haggle"
+deal: logic_open_shop "Open at the Better Price"
+usual: logic_open_shop "Open at the Usual Price"
+
+[edges]
+root.exec -> hours.exec
+v_opens.value -> hours.fromHour
+v_closes.value -> hours.toHour
+hours.no -> shut.exec
+v_closed.value -> shut.message
+hours.yes -> haggle.exec
+root.triggerer -> haggle.target
+v_check.value -> haggle.checkId
+v_dc.value -> haggle.dc
+haggle.pass -> deal.exec
+v_title.value -> deal.title
+v_stock.value -> deal.tableId
+v_memory.value -> deal.shopKey
+v_better.value -> deal.buyRate
+v_sell.value -> deal.sellRate
+haggle.fail -> usual.exec
+v_title.value -> usual.title
+v_stock.value -> usual.tableId
+v_memory.value -> usual.shopKey
+v_price.value -> usual.buyRate
+v_sell.value -> usual.sellRate

@@ -1,0 +1,20 @@
+{
+  "id": "volcanic",
+  "label": "Volcanic",
+  "description": "Basalt ridges, dark volcanic slopes, cinder ash plains, and molten lava flows.",
+  "edge": "sea_water",
+  "code": 5,
+  "order": 40,
+  "rules": [
+    { "id": "sea", "label": "Sea", "material": "sea_water", "when": [{ "band": "sea" }] },
+    { "id": "shallows", "label": "Shallows", "material": "deep_water", "when": [{ "band": "shallows" }] },
+    { "id": "beach", "label": "Ash shore", "material": "loam", "when": [{ "band": "beach" }] },
+    { "id": "lava_flow", "label": "Lava flow", "material": "lava", "when": [{ "field": "water", "gte": 65 }] },
+    { "id": "flow_edge", "label": "Basalt flow", "material": "basalt", "when": [{ "field": "water", "gt": 0 }] },
+    { "id": "lava_pools", "label": "Lava pools", "material": "lava", "when": [{ "field": "temperature", "gte": 0.88 }] },
+    { "id": "peaks", "label": "Basalt peaks", "material": "basalt", "when": [{ "field": "height", "gt": 12 }] },
+    { "id": "slopes", "label": "Dark slopes", "material": "dark_rock", "when": [{ "field": "height", "gt": 7 }] },
+    { "id": "path", "label": "Scorched trail", "material": "loam", "when": [{ "field": "road", "gte": 0.5 }] },
+    { "id": "ground", "label": "Cinder ash", "material": "gravel", "when": [] }
+  ]
+}

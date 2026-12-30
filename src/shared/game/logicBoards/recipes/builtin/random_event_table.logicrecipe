@@ -1,0 +1,45 @@
+[meta]
+id = random_event_table
+name = "Random Event Table"
+tags = random, encounter, table, boards
+category = automation
+dmCallable = true
+signals = random_event
+description = "A road that is never the same twice: runs one of three other Logic Boards, some likelier than others, or nothing at all."
+order = 72
+
+[properties]
+first = logicBoard name="First Board" section="Boards" hint="Pick a board to run, such as Ambush" exposed=true
+first_weight = float(value=2, span={ min: 0, max: 20, step: 1 }) name="First: How Often" section="Boards" hint="Against the others; 0 is never" exposed=true
+second = logicBoard name="Second Board" section="Boards" hint="Pick a board to run, such as Rumours" exposed=true
+second_weight = float(value=2, span={ min: 0, max: 20, step: 1 }) name="Second: How Often" section="Boards" hint="Against the others; 0 is never" exposed=true
+third = logicBoard name="Third Board" section="Boards" hint="Pick a board to run, such as Treasure Chest" exposed=true
+third_weight = float(value=1, span={ min: 0, max: 20, step: 1 }) name="Third: How Often" section="Boards" hint="Against the others; 0 is never" exposed=true
+nothing_weight = float(value=5, span={ min: 0, max: 20, step: 1 }) name="Nothing: How Often" section="Boards" hint="Against the others; 0 is never" exposed=true
+
+[nodes]
+root: logic_root "On Trigger"
+v_first: logic_board_ref "First Board" property=first
+v_first_w: logic_float "First: How Often" property=first_weight
+v_second: logic_board_ref "Second Board" property=second
+v_second_w: logic_float "Second: How Often" property=second_weight
+v_third: logic_board_ref "Third Board" property=third
+v_third_w: logic_float "Third: How Often" property=third_weight
+v_nothing: logic_float "Nothing: How Often" property=nothing_weight
+roll: logic_random_path "What Happens?" $inputs="[\"c\",\"d\"]"
+run_a: logic_call_board "Run the First"
+run_b: logic_call_board "Run the Second"
+run_c: logic_call_board "Run the Third"
+
+[edges]
+root.exec -> roll.exec
+v_first_w.value -> roll.a
+v_second_w.value -> roll.b
+v_third_w.value -> roll.c
+v_nothing.value -> roll.d
+roll.path:a -> run_a.exec
+roll.path:b -> run_b.exec
+roll.path:c -> run_c.exec
+v_first.value -> run_a.board
+v_second.value -> run_b.board
+v_third.value -> run_c.board

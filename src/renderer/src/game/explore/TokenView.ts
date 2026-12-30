@@ -26,6 +26,26 @@ export interface TokenLook {
 
 const BAR_HEIGHT = 4.5
 const STEP_HEIGHT = 3.5
+const CREST_HEIGHT = 15
+/** How far a medallion is scaled from the size it was drawn at before it is drawn again while still zooming. */
+const MOST_STRETCH = 1.25
+
+/** The time a frame gives to drawing tokens again at a new size. */
+const REDRAW_MS = 2
+
+/**
+ * Draws tokens again at the size a zoom left them, as many as a frame has time for (one at least). True once all are
+ * drawn at the size they have; until then it is to be called again next frame.
+ */
+export function redrawTokens(views: readonly Pick<TokenView, 'stale' | 'redraw'>[], zooming: boolean): boolean {
+  const end = performance.now() + REDRAW_MS
+  for (const view of views) {
+    if (!view.stale(zooming)) continue
+    view.redraw()
+    if (performance.now() >= end) break
+  }
+  return !views.some((view) => view.stale(false))
+}
 
 /**
  * Virtual Tabletop (VTT) sculpted medallion token for Play View:
@@ -37,6 +57,8 @@ const STEP_HEIGHT = 3.5
 export class TokenView {
   readonly root = new Container()
   private body = new Container()
+  /** The portrait with its rings: everything that grows with the token. */
+  private medal = new Container()
   private shadow = new Graphics()
   private halo = new Graphics()
   private crestBack = new Container()
@@ -60,6 +82,13 @@ export class TokenView {
   private companionGen = 0
   private side = 0
   private zoom = 0
+  /** What it shows changed, so it is drawn again before the next frame. */
+  private dirty = true
+  /** The size its medallion was last drawn at; in between it is only scaled. */
+  private drawnSide = 1
+  private drawnFar = false
+  private crestWidth = 0
+  private barCount = 0
   private dragging = false
   private walking = false
   private hovered = false
@@ -89,19 +118,8 @@ export class TokenView {
     this.crestText.anchor.set(0.5)
     this.crestText.visible = false
     this.crestBadge.visible = false
-    this.body.addChild(
-      this.shadow,
-      this.halo,
-      this.crestBack,
-      this.discBg,
-      this.portrait,
-      this.deck,
-      this.frame,
-      this.glyphLayer,
-      this.crestBadge,
-      this.crestText,
-      this.bar
-    )
+    this.medal.addChild(this.shadow, this.halo, this.crestBack, this.discBg, this.portrait, this.deck, this.frame)
+    this.body.addChild(this.medal, this.glyphLayer, this.crestBadge, this.crestText, this.bar)
     if (this.label) this.body.addChild(this.label.root)
     this.root.addChild(this.body)
     this.root.position.set(token.at.x, token.at.y)
@@ -125,14 +143,14 @@ export class TokenView {
   update(token: MapToken): void {
     const oldHp = this.token.visitor.hp ?? this.token.visitor.dnd?.hp
     const nextHp = token.visitor.hp ?? token.visitor.dnd?.hp
-    if (oldHp?.cur !== nextHp?.cur || oldHp?.max !== nextHp?.max) this.zoom = 0
+    if (oldHp?.cur !== nextHp?.cur || oldHp?.max !== nextHp?.max) this.dirty = true
     const moved = token.at.x !== this.token.at.x || token.at.y !== this.token.at.y
     this.token = token
     const v = token.visitor
     this.refreshArt()
     const labelChanged = this.label?.set(showName(v.name))
     if (moved && !this.dragging && !this.walking) this.engine.tweens.to(this.root.position, { x: token.at.x, y: token.at.y }, 0.35, EASE.inOut)
-    if (labelChanged || !this.zoom) this.zoom = 0
+    if (labelChanged) this.dirty = true
   }
 
   setGlyphs(glyphs: TokenGlyph[]): void {
@@ -153,7 +171,7 @@ export class TokenView {
       }
       this.glyphLayer.addChild(badge)
     }
-    this.zoom = 0
+    this.dirty = true
   }
 
   private refreshArt(): void {
@@ -165,27 +183,27 @@ export class TokenView {
     const same = bars && this.bars && bars.length === this.bars.length && bars.every((b, i) => b.value === this.bars![i].value && b.colour === this.bars![i].colour)
     if (same || (!bars && !this.bars)) return
     this.bars = bars
-    this.zoom = 0
+    this.dirty = true
   }
 
   setBorder(color: string, role?: TokenRole): void {
     if (this.look.border === color && (role === undefined || this.look.role === role)) return
     this.look = { ...this.look, border: color, ...(role ? { role } : {}) }
     this.label?.setAccent(color)
-    this.zoom = 0
+    this.dirty = true
   }
 
   setHovered(hovered: boolean): void {
     if (this.hovered === hovered) return
     this.hovered = hovered
-    this.zoom = 0
+    this.dirty = true
     this.engine.invalidate()
   }
 
   setSelected(selected: boolean): void {
     if (this.selected === selected) return
     this.selected = selected
-    this.zoom = 0
+    this.dirty = true
     this.engine.invalidate()
   }
 
@@ -197,7 +215,7 @@ export class TokenView {
     if (this.partySize === clean && sameImgs) return
     this.partySize = clean
     if (!sameImgs) void this.loadCompanionPortraits(nextImgs)
-    this.zoom = 0
+    this.dirty = true
   }
 
   private releaseCompanionPortraits(): void {
@@ -220,7 +238,7 @@ export class TokenView {
       loaded.push(raw ? circularPortraitTexture(raw, 80) : null)
     }
     this.companionTextures = loaded
-    this.zoom = 0
+    this.dirty = true
     this.engine.invalidate()
   }
 
@@ -229,7 +247,7 @@ export class TokenView {
     // Always detach before destroying so PixiJS never renders a destroyed texture (prevents top-left stretch).
     this.portrait.visible = false
     this.portrait.texture = Texture.EMPTY
-    this.zoom = 0
+    this.dirty = true
     if (this.image) this.engine.assets.release(this.image)
     this.crop?.destroy(true)
     this.crop = null
@@ -242,7 +260,7 @@ export class TokenView {
         : new Texture({ source: texture.source, frame: texture.frame.clone() })
       this.portrait.texture = this.crop
     }
-    this.zoom = 0
+    this.dirty = true
     this.engine.invalidate()
   }
 
@@ -277,15 +295,87 @@ export class TokenView {
     this.engine.tweens.to(this.root.position, { x: this.token.at.x, y: this.token.at.y }, 0.3, EASE.out)
   }
 
+  /** Its size on screen before it is held to the smallest it may be. */
+  private get raw(): number {
+    return this.look.base * this.zoom
+  }
+
+  private get far(): boolean {
+    return this.look.label && this.raw < this.look.smallest * 0.9
+  }
+
+  private get near(): boolean {
+    return !this.look.label || this.raw >= this.look.smallest * 1.15
+  }
+
+  /** Fits it to the zoom: scaled as it was last drawn, and drawn again only when what it shows changed. */
   layout(zoom: number): void {
-    if (zoom === this.zoom) return
+    if (zoom === this.zoom && !this.dirty) return
     this.zoom = zoom
-    const side = Math.max(this.look.smallest, this.look.base * zoom)
-    this.side = side
+    this.side = Math.max(this.look.smallest, this.raw)
     this.root.scale.set(1 / zoom)
-    const raw = this.look.base * zoom
-    const far = this.look.label && raw < this.look.smallest * 0.9
-    const near = !this.look.label || raw >= this.look.smallest * 1.15
+    if (this.dirty) this.draw()
+    this.place()
+  }
+
+  /** Whether it was drawn for another size than it has now; while `zooming`, only once that shows. */
+  stale(zooming: boolean): boolean {
+    if (this.drawnFar !== this.far) return true
+    const stretch = this.side / this.drawnSide
+    return zooming ? stretch > MOST_STRETCH || stretch < 1 / MOST_STRETCH : stretch !== 1
+  }
+
+  /** Draws it again at the size it has now. */
+  redraw(): void {
+    this.draw()
+    this.place()
+  }
+
+  /** Puts everything around the medallion where its size now has it; nothing is drawn. */
+  private place(): void {
+    const { side, near } = this
+    const far = this.drawnFar
+    const radius = side / 2
+    this.medal.scale.set(side / this.drawnSide)
+
+    // Status/component glyphs along the upper arc
+    this.glyphLayer.visible = near
+    const badges = this.glyphLayer.children
+    const perRow = Math.max(3, Math.floor((Math.PI * radius) / 21))
+    badges.forEach((badge, i) => {
+      const row = Math.floor(i / perRow)
+      const count = Math.min(perRow, badges.length - row * perRow)
+      const angle = Math.PI * (((i % perRow) + 0.5) / count - 0.5)
+      const distance = radius + 6 + row * 18
+      badge.position.set(Math.sin(angle) * distance, -Math.cos(angle) * distance)
+    })
+
+    // Party group shield badge
+    const bx = far ? radius - this.crestWidth + 6 : -this.crestWidth / 2
+    const by = radius - CREST_HEIGHT * 0.55
+    this.crestBadge.position.set(bx, by)
+    this.crestText.position.set(bx + this.crestWidth / 2, by + CREST_HEIGHT / 2)
+
+    // HP / resource bar + nameplate
+    const hp = this.token.visitor.hp ?? this.token.visitor.dnd?.hp
+    const showBars = this.barCount > 0 && (near || Boolean(hp && hp.cur < hp.max))
+    const barW = Math.max(34, side * 0.92)
+    const partyDrop = this.partySize > 1 && !far ? 8 : 3
+    this.bar.visible = showBars
+    this.bar.scale.x = barW
+    this.bar.position.set(-barW / 2, radius + partyDrop)
+    const under = showBars ? partyDrop + this.barCount * (BAR_HEIGHT + 1.5) + 3 : partyDrop + 2
+    if (this.label) {
+      this.label.root.visible = near || this.look.role === 'party'
+      this.label.root.position.set(-this.label.width / 2, radius + under)
+    }
+  }
+
+  private draw(): void {
+    const { side, far } = this
+    this.dirty = false
+    this.drawnSide = side
+    this.drawnFar = far
     const radius = side / 2
     const theme = this.engine.theme
     const role = this.look.role ?? 'neutral'
@@ -438,54 +528,29 @@ export class TokenView {
       this.silhouette(0, 0, radius * 0.72, this.look.border)
     }
 
-    // 7. Status/component glyphs along the upper arc
-    this.glyphLayer.visible = near
-    const badges = this.glyphLayer.children
-    const perRow = Math.max(3, Math.floor((Math.PI * radius) / 21))
-    badges.forEach((badge, i) => {
-      const row = Math.floor(i / perRow)
-      const count = Math.min(perRow, badges.length - row * perRow)
-      const angle = Math.PI * (((i % perRow) + 0.5) / count - 0.5)
-      const distance = radius + 6 + row * 18
-      badge.position.set(Math.sin(angle) * distance, -Math.cos(angle) * distance)
-    })
-
-    // 8. Party group shield badge (clearly marks a multi-character party at every zoom level!)
+    // 7. Party group shield badge (clearly marks a multi-character party at every zoom level!)
     this.crestBadge.clear()
     if (this.partySize > 1) {
       const tag = `PARTY ${this.partySize}`
       this.crestText.text = far ? `×${this.partySize}` : tag
-      const bw = Math.max(22, this.crestText.width + 10)
-      const bh = 15
-      const bx = far ? radius - bw + 6 : -bw / 2
-      const by = radius - bh * 0.55
+      this.crestWidth = Math.max(22, this.crestText.width + 10)
       this.crestBadge
-        .roundRect(bx, by, bw, bh, 3)
+        .roundRect(0, 0, this.crestWidth, CREST_HEIGHT, 3)
         .fill({ color: theme.accent, alpha: 0.98 })
         .stroke({ width: 1.5, color: theme.bg, alpha: 0.95 })
       this.crestBadge.visible = true
-      this.crestText.position.set(bx + bw / 2, by + bh / 2)
       this.crestText.visible = true
     } else {
       this.crestBadge.visible = false
       this.crestText.visible = false
     }
 
-    // 9. VTT HP / resource bar + nameplate
+    // 8. VTT HP / resource bars, one pixel wide: `place` scales them to the token
     const hp = this.token.visitor.hp ?? this.token.visitor.dnd?.hp
     const bars = this.bars ?? (hp ? [{ value: hp.max ? hp.cur / hp.max : 0, colour: hp.max && hp.cur / hp.max < 0.4 ? theme.alert : theme.cyan }] : [])
     this.bar.clear()
-    const barW = Math.max(34, side * 0.92)
-    bars.forEach((b, i) => drawBar(this.bar, barW, BAR_HEIGHT, b.value, b.colour, theme.bg, i * (BAR_HEIGHT + 1.5)))
-    const showBars = bars.length > 0 && (near || (hp && hp.cur < hp.max))
-    this.bar.visible = Boolean(showBars)
-    const partyDrop = this.partySize > 1 && !far ? 8 : 3
-    this.bar.position.set(-barW / 2, radius + partyDrop)
-    const under = showBars ? partyDrop + bars.length * (BAR_HEIGHT + 1.5) + 3 : partyDrop + 2
-    if (this.label) {
-      this.label.root.visible = near || role === 'party'
-      this.label.root.position.set(-this.label.width / 2, radius + under)
-    }
+    this.barCount = bars.length
+    bars.forEach((b, i) => drawBar(this.bar, 1, BAR_HEIGHT, b.value, b.colour, theme.bg, i * (BAR_HEIGHT + 1.5)))
   }
 
   private silhouette(x: number, y: number, size: number, colour: string): void {

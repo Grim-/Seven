@@ -1,4 +1,5 @@
 import { cleanComponents } from '../core/params'
+import { boardNodeRegistry } from '../../extensions/nodes/registry'
 import { toId } from '../../ids'
 import { MOTION_SETTING } from '../../avatars/lookSettings'
 import { cleanSfxCues, cleanStageAudioPatch } from '../../audio'
@@ -166,10 +167,15 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const v = raw as Record<string, unknown>
   const kindRaw = str(v.kind)
-  const logicDef = logicNodeRegistry.get(kindRaw)
-  if (logicDef) {
+  const exposedFields = Array.isArray(v.exposedFields)
+    ? [...new Set(v.exposedFields.map((x) => String(x).trim()).filter(Boolean))]
+    : undefined
+  const wasNarration = kindRaw === 'narration'
+  // Only Seven's own Storyboard nodes are read field by field below. Any other (a Logic Board's, a Module's, or one
+  // nothing registers now) keeps its type and settings as they were saved.
+  if (logicNodeRegistry.has(kindRaw) || (kindRaw && !wasNarration && !VALID_KINDS.has(kindRaw))) {
     const id = str(v.id).trim() || `node_${idx + 1}`
-    const title = str(v.title).trim() || logicDef.label
+    const title = str(v.title).trim() || (logicNodeRegistry.get(kindRaw)?.label ?? boardNodeRegistry.get(kindRaw)?.label ?? kindRaw)
     const rawData = v.data && typeof v.data === 'object' && !Array.isArray(v.data) ? (v.data as Record<string, unknown>) : {}
     const safeData: Record<string, unknown> = {}
     for (const [k, val] of Object.entries(rawData)) {
@@ -182,10 +188,10 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
       title,
       x: num(v.x, 80 + idx * 240),
       y: num(v.y, 140),
+      ...(exposedFields?.length ? { exposedFields } : {}),
       data: safeData as StoryNodeData
     }
   }
-  const wasNarration = kindRaw === 'narration'
   const kind: StoryNodeKind = VALID_KINDS.has(kindRaw) ? (kindRaw as StoryNodeKind) : 'scene_line'
   const id = str(v.id).trim() || `node_${idx + 1}`
   const title = str(v.title).trim() || STORY_NODE_BY_KIND[kind].label
@@ -743,10 +749,6 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
       dataRec[k] = val
     }
   }
-
-  const exposedFields = Array.isArray(v.exposedFields)
-    ? [...new Set(v.exposedFields.map((x) => String(x).trim()).filter(Boolean))]
-    : undefined
 
   return {
     id,

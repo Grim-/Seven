@@ -96,7 +96,7 @@ export function changeThingsHolding<K extends keyof SpaceLists>(map: MapData, ke
 
 /** One map layer of a map as a map of its own (`MapSpace`); refused when the map has none by that id. */
 export function mapSpace(map: MapData, layerId: string): MapSpace {
-  const { shapes, triggers, spawners, spawnPoints, farPicture, ...bare } = completeMapOf(map, layerId)
+  const { shapes, triggers, spawners, spawnPoints, links, farPicture, ...bare } = completeMapOf(map, layerId)
   return {
     ...map,
     space: bare.id,
@@ -105,6 +105,7 @@ export function mapSpace(map: MapData, layerId: string): MapSpace {
     ...(triggers ? { triggers } : {}),
     ...(spawners ? { spawners } : {}),
     ...(spawnPoints ? { spawnPoints } : {}),
+    ...(links ? { links } : {}),
     ...(farPicture ? { farPicture } : {})
   }
 }
@@ -115,10 +116,10 @@ export const findMapSpace = (map: MapData, layerId: string): MapSpace | null =>
 
 /** The map with one space as `space` has it: its map layer, what is placed in it, and the map's own fields. */
 export function withMapSpace(map: MapData, space: MapSpace): MapData {
-  const { space: id, shapes, triggers, spawners, spawnPoints, farPicture, layers, ...whole } = space
+  const { space: id, shapes, triggers, spawners, spawnPoints, links, farPicture, layers, ...whole } = space
   const edited = collisionLayersIn(layers).find((l) => l.id === id)
   if (!edited) throw new Error(`${space.name}'s space "${id}" lost its map layer.`)
-  const { shapes: _s, triggers: _t, spawners: _p, spawnPoints: _o, farPicture: _f, ...bare } = edited
+  const { shapes: _s, triggers: _t, spawners: _p, spawnPoints: _o, links: _l, farPicture: _f, ...bare } = edited
   return {
     ...whole,
     layers: changeLayer(map.layers, id, (old) => ({
@@ -128,6 +129,7 @@ export function withMapSpace(map: MapData, space: MapSpace): MapData {
       ...(triggers ? { triggers } : {}),
       ...(spawners ? { spawners } : {}),
       ...(spawnPoints ? { spawnPoints } : {}),
+      ...(links ? { links } : {}),
       ...(farPicture ? { farPicture } : {})
     }))
   }
@@ -216,7 +218,7 @@ export function withMapCells<M extends MapData>(map: M, layerId: string, cells: 
 export function withSpaceCleared(map: MapData, layerId: string): MapData {
   const layer = completeMapOf(map, layerId)
   const ground = tileLayersIn(layer.layers)[0]
-  const { shapes: _s, triggers: _t, spawners: _p, spawnPoints: _o, farPicture: _f, ...bare } = layer
+  const { shapes: _s, triggers: _t, spawners: _p, spawnPoints: _o, links: _l, farPicture: _f, ...bare } = layer
   return { ...map, layers: changeLayer(map.layers, layerId, () => ({ ...bare, layers: ground ? [ground] : [] })) }
 }
 

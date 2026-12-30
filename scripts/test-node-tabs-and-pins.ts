@@ -2,8 +2,8 @@ import './support/viteGlob'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { settingTabs } from '../src/renderer/src/components/nodeGraph/settingTabs'
-import { inputPortPoint, inputRows, measureNodeHeight, NODE_HEADER_HEIGHT, NODE_PORT_ROW_HEIGHT, outputEdgePoint, outputRows } from '../src/renderer/src/components/nodeGraph/layout'
+import { settingTabs, tabsThatFit } from '../src/renderer/src/components/nodeGraph/settingTabs'
+import { foldRowPoint, inputPortPoint, inputRows, measureNodeHeight, NODE_HEADER_HEIGHT, NODE_PORT_ROW_HEIGHT, outputEdgePoint, outputRows } from '../src/renderer/src/components/nodeGraph/layout'
 import type { GraphEdgeItem, GraphNodeItem } from '../src/renderer/src/components/nodeGraph/types'
 
 test('settingTabs keeps compact single-section nodes flat and tabs multi-section or >5-setting nodes with Common first', () => {
@@ -46,6 +46,56 @@ test('settingTabs merges overflow sections beyond 5 tabs into More with section 
   assert.equal(tabs[0].label, 'Common')
   assert.equal(tabs[4].label, 'More')
   assert.equal(tabs[4].headed, true)
+})
+
+test('tabs have a line to themselves below every output row, and sockets, wires and height follow', () => {
+  const node: GraphNodeItem = {
+    id: 'n1',
+    title: 'Particle System',
+    x: 0,
+    y: 0,
+    bodyHeight: 28,
+    foldLabel: 'Settings (9)',
+    foldAt: 2,
+    foldOpen: true,
+    foldTabs: [
+      { id: 'Common', label: 'Common' },
+      { id: 'Look', label: 'Look' }
+    ],
+    foldTab: 'Look',
+    inputs: [{ id: 'start', label: 'Start' }, { id: 'stop', label: 'Stop' }, { id: 'color', label: 'Color' }],
+    outputs: [
+      { id: 'onStart', label: 'On Start', ordered: true },
+      { id: 'onEnd', label: 'On End' },
+      { id: 'onDeath', label: 'On Particle Death' }
+    ],
+    data: {}
+  }
+  const rowY = (row: number) => NODE_HEADER_HEIGHT + 28 + 5 + row * NODE_PORT_ROW_HEIGHT + Math.round(NODE_PORT_ROW_HEIGHT / 2)
+  const at = { x: 0, y: 0 }
+  assert.deepEqual(inputRows(node).map((r) => r.kind), ['port', 'port', 'blank', 'fold', 'port'])
+  assert.equal(foldRowPoint(node).y, rowY(3))
+  assert.equal(inputPortPoint(node, at, 'color').y, rowY(4))
+
+  // Step rows under an ordered output push the tabs further down.
+  const edges: GraphEdgeItem[] = ['a', 'b'].map((to) => ({ id: to, fromNodeId: 'n1', fromPort: 'onStart', toNodeId: to }))
+  assert.equal(foldRowPoint(node, at, edges).y, rowY(5))
+  assert.equal(inputPortPoint(node, at, 'color', edges).y, rowY(6))
+  assert.equal(measureNodeHeight(node, edges) - measureNodeHeight(node), 2 * NODE_PORT_ROW_HEIGHT)
+
+  // A plain fold row, without tabs, stays beside the outputs.
+  assert.deepEqual(inputRows({ ...node, foldTabs: undefined }).map((r) => r.kind), ['port', 'port', 'fold', 'port'])
+})
+
+test('tabs that do not fit their line go under the +N button, never the active one', () => {
+  const widths = [40, 40, 40, 40, 40]
+  assert.deepEqual(tabsThatFit(widths, 232, 8, 20, 0), [0, 1, 2, 3, 4], 'exactly fitting, no button is needed')
+  assert.deepEqual(tabsThatFit(widths, 231, 8, 20, 0), [0, 1, 2, 3])
+  assert.deepEqual(tabsThatFit(widths, 120, 8, 20, 0), [0, 1])
+  assert.deepEqual(tabsThatFit(widths, 120, 8, 20, 4), [0, 4], 'the active tab shows in place of the last')
+  assert.deepEqual(tabsThatFit(widths, 120, 8, 20, -1), [0, 1])
+  assert.deepEqual(tabsThatFit(widths, 10, 8, 20, 3), [3])
+  assert.deepEqual(tabsThatFit([], 10, 8, 20, -1), [])
 })
 
 test('layout accounts for pinned wired inputs above tabs, non-wireable param rows, and ordered step rows', () => {

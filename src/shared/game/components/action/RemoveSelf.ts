@@ -12,6 +12,7 @@ export class RemoveSelf extends ActionPiece {
   static readonly GROUP: EffectGroup | null = CONDITIONS
   static readonly ICON: string = 'Flame'
   static readonly AIMS: boolean = false
+  static readonly HOLDER_ONLY: boolean = true
 
   handle(event: ActionEvent): void {
     const hostAction = event.action

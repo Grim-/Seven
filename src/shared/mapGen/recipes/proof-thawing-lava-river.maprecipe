@@ -6,23 +6,41 @@ category = Proof
 order = 113
 size = 64
 seed = thawing-lava-river-7
-description = Temperature is dropped to freeze the island, then Carve Path cuts a Lava river through it. The riverâ€™s Path is grown and added back to Temperature, thawing a corridor of grass through the snow.
+description = Temperature is dropped to freeze the island, then Carve Path cuts a Lava river through it. The river’s Path is grown and added back to Temperature, thawing a corridor of grass through the snow.
+
+[properties]
+biome = biome(value=temperate) name="Biome" section="World" exposed=true
+cold = float(value=0.85, span={ min: 0, max: 1.5, step: 0.01 }) name="Cold" section="World" exposed=true
+river_tile = tile(value=lava) name="River" section="River" exposed=true
+river_width = vec2(value=[0.5, 1], span={ min: 0.5, max: 8, step: 0.5 }) name="River Width" section="River" hint="Low and high, from the middle, in tiles" exposed=true
+river_wander = float(value=0.1, span={ min: 0, max: 1, step: 0.05 }) name="River Bends" section="River" exposed=true
+thaw_width = int(value=4, span={ min: 1, max: 12, step: 1 }) name="Thaw Width" section="River" hint="How far the river melts the snow, in tiles" exposed=true
 
 [nodes]
+p_biome = value_biome property=biome at=-260,180
+p_river = value_tile property=river_tile at=-260,280
+p_riverWidth = value_vec2 property=river_width at=-260,380
+p_wander = value_unit property=river_wander at=-260,480
+p_thaw = value_int property=thaw_width at=-260,580
 n_root = root(size=[64, 64]) at=60,180
-n_land = shaper_stamped(biome=temperate) at=340,180
+n_land = shaper_stamped at=340,180
 n_elev = elevation_pass at=640,180
 n_climate = climate at=940,180
-n_cold = value_float(value=0.85) at=940,460
+n_cold = value_float property=cold at=940,460
 n_freeze = math_subtract at=1240,360
 n_from = gradient_radial(center=[0.5, 0.2], radius=0.06) at=1240,620
 n_zero = value_float(value=0) at=1240,840
-n_carve = carve_path(fill=lava, count=[1, 1], uphill=0, costWeight=8, wander=0.1) at=1840,180
-n_glow = shape_grow(radius=[4, 4]) at=1840,520
+n_carve = carve_path(count=[1, 1], uphill=0, costWeight=8) at=1840,180
+n_glow = shape_grow at=1840,520
 n_thaw = math_add at=2140,420
 n_out = map_output(layerName="Thawing Lava River") at=2440,180
 
 [wires]
+p_biome.value -> n_land.biome
+p_river.value -> n_carve.fill
+p_riverWidth.value -> n_carve.channel
+p_wander.value -> n_carve.wander
+p_thaw.value -> n_glow.radius
 n_root.out -> n_land.in
 n_land.terrain -> n_elev.terrain
 n_elev.terrain -> n_climate.in

@@ -124,12 +124,14 @@ test('a world carried elsewhere keeps its copies apart and brings each map it wa
   await addMap(world, house.id)
   editCopy(world, 'small_house_2', withPoint('mine'))
   worlds.setLaunch(world, { startingMap: 'small_house_2' })
+  worlds.setMainMap(world, 'small_house_2')
   const packing = worldPacking()
   assert.deepEqual(packing.uses!(world).filter((r) => r.kind === 'map'), [{ kind: 'map', id: house.id }])
   const files = packing.files!(world)!
   const landed = packing.unpack(JSON.parse(JSON.stringify(packing.pack(world))), { replace: null, parent: null, entry: (id, kind) => (kind === 'map' && id === house.id ? 'small_house_9' : id), files: (name) => files.read(name) })
   assert.deepEqual(worlds.outlineUses(landed).map((u) => [u.map, u.template, points(u.instance).includes('mine')]), [['small_house', 'small_house_9', false], ['small_house_2', 'small_house_9', true]])
   assert.equal(worlds.meta(landed).launch?.startingMap, 'small_house_2')
+  assert.equal(worlds.meta(landed).mainMap, 'small_house_2')
 })
 
 test('a world from before its maps had their own ids is asked for, then remembers what they were made from', async () => {

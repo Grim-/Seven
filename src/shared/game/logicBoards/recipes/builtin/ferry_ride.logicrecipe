@@ -1,0 +1,48 @@
+[meta]
+id = ferry_ride
+name = "Ferry Ride"
+tags = travel, ferry, fare, party
+category = travel
+dmCallable = true
+description = "A ferry, coach or airship: takes a fare in gold or tickets, passes the time and sets the whole party down at the other end."
+order = 46
+
+[properties]
+destination = destination name="Goes To" section="Journey" hint="A map, place or door at the other end; empty: they stay here" exposed=true
+minutes = int(value=180, span={ min: 1, max: 10080, step: 5 }) name="Time It Takes" section="Journey" hint="Minutes on the World's clock" exposed=true
+leaving = string(value="The ropes come free, and the shore slides away.") name="Message When Leaving" section="Journey" hint="Shown as it sets off" exposed=true
+gold = int(value=5, span={ min: 0, max: 500, step: 1 }) name="Fare in Gold" section="Fare" hint="Paid by whoever boards, for everyone; 0 is free" exposed=true
+ticket = item name="Ticket" section="Fare" hint="An Item it takes as well, such as a boarding token; empty: gold alone" exposed=true
+no_fare = string(value="No fare, no crossing.") name="Message Without It" section="Fare" hint="Shown to whoever can't pay" exposed=true
+
+[nodes]
+root: logic_root "On Board"
+v_to: logic_destination_ref "Goes To" property=destination
+v_minutes: logic_int "Time It Takes" property=minutes
+v_leaving: logic_string "Message When Leaving" property=leaving
+v_gold: logic_int "Fare in Gold" property=gold
+v_ticket: logic_item_ref "Ticket" property=ticket
+v_no_fare: logic_string "Message Without It" property=no_fare
+fare: logic_pay "Pay the Fare"
+refuse: piece:world.cue "Can't Pay"
+leave: piece:world.cue "Setting Off"
+time: logic_advance_clock "The Journey"
+party: logic_get_party "The Party"
+land: logic_move_entity "Set Them Down"
+
+[edges]
+root.exec -> fare.exec
+root.triggerer -> fare.target
+v_gold.value -> fare.gold
+v_ticket.value -> fare.item
+fare.short -> refuse.exec
+v_no_fare.value -> refuse.message
+fare.paid -> leave.exec
+v_leaving.value -> leave.message
+leave.next -> time.exec
+v_minutes.value -> time.minutes
+time.next -> land.exec
+party.entities -> land.target
+v_to.value -> land.destination
+root.activeMap -> land.map
+root.position -> land.position

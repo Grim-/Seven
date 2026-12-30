@@ -1,4 +1,6 @@
 import { GameEntity, test as testCondition } from '@shared/game/core'
+import { whereIs } from '@shared/game/crossing'
+import { weatherAt } from '@shared/game/mapWeather'
 import { conditionLeafMetas, makeConditionContext } from '@shared/game/rules/conditions'
 import {
   evaluateStoryCompare,
@@ -126,7 +128,8 @@ registerStoryNode({
   kind: 'time_weather_check',
   execute(node, ctx, step) {
     const phaseOk = !node.data.dayPhase || node.data.dayPhase === ctx.host.dayPhase
-    const currentWeather = ctx.host.save?.atmosphere?.weather ?? 'clear'
+    const { save, playerSheet } = ctx.host
+    const currentWeather = weatherAt(save, save && playerSheet ? whereIs(save, playerSheet) : null)
     const weatherOk =
       !node.data.weather?.trim() || currentWeather.toLowerCase() === node.data.weather.trim().toLowerCase()
     advanceBool(step, phaseOk && weatherOk)

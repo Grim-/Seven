@@ -1,0 +1,127 @@
+[meta]
+id = builtin:block:volcano
+name = Volcano
+tags = block, stamp, volcano, lava, mountain
+category = Building Blocks
+order = 210
+size = 48
+seed = block-volcano
+description = A volcano with a lake of lava at the top and streams running down its sides, to stamp onto a map. Nothing around it is touched.
+
+[properties]
+foot_tile = tile(value=basalt) name="Foot" section="Tiles" exposed=true
+slope_tile = tile(value=dark_rock) name="Slopes" section="Tiles" exposed=true
+lava_tile = tile(value=lava) name="Lava" section="Tiles" exposed=true
+slope_start = float(value=0.3, span={ min: 0.1, max: 1, step: 0.01 }) name="Slopes Start" section="Shape" hint="How high up: 0.1 is the foot, 1 the top" exposed=true
+lava_start = float(value=0.58, span={ min: 0.1, max: 1, step: 0.01 }) name="Lava Lake Starts" section="Shape" hint="How high up: 0.1 is the foot, 1 the top" exposed=true
+fills = float(value=0.95, span={ min: 0.2, max: 1, step: 0.05 }) name="Volcano Size" section="Shape" hint="Its share of the piece" exposed=true
+roughness = float(value=0.4, span={ min: 0, max: 0.8, step: 0.05 }) name="Ruggedness" section="Shape" hint="0 is a clean cone" exposed=true
+streams = int(value=3, span={ min: 0, max: 8, step: 1 }) name="Lava Streams" section="Streams" exposed=true
+stream_width = float(value=0.06, span={ min: 0.02, max: 0.3, step: 0.01 }) name="Stream Width" section="Streams" hint="Its share of the piece" exposed=true
+winding = float(value=4, span={ min: 0.5, max: 12, step: 0.5 }) name="Winding" section="Streams" hint="How far they stray, in tiles" exposed=true
+
+[nodes]
+p_foot = value_tile property=foot_tile at=-260,180
+p_slope = value_tile property=slope_tile at=-260,280
+p_lava = value_tile property=lava_tile at=-260,380
+p_slopeStart = value_unit property=slope_start at=-260,480
+p_lavaStart = value_unit property=lava_start at=-260,580
+p_fills = value_unit property=fills at=-260,680
+p_rough = value_unit property=roughness at=-260,780
+p_streams = value_int property=streams at=-260,880
+p_streamWidth = value_unit property=stream_width at=-260,980
+p_winding = value_float property=winding at=-260,1080
+n_root = root(size=[48, 48]) at=60,180
+n_half = value_float(value=0.5) at=60,420
+n_radius = math_multiply at=340,420
+n_round = gradient_radial at=620,420
+n_noise = noise_mask(scale=[0.08, 0.15]) at=340,700
+n_bumps = math_multiply at=620,700
+n_uneven = math_subtract at=900,420
+n_top = value_float(value=32) at=900,700
+n_height = math_multiply at=1180,700
+n_shape = math_step(edge=0.1) at=1180,420
+n_slopes = math_step at=1460,420
+n_lake = math_step at=1740,420
+n_one = value_int(value=1) at=60,980
+n_ways = math_max at=340,980
+n_halfTurn = value_float(value=180) at=60,1200
+n_quarter = value_float(value=90) at=60,1420
+n_first = math_divide at=620,980
+n_side = math_add at=620,1240
+n_ahead = gradient_linear at=900,980
+n_across = gradient_linear at=900,1240
+n_front = math_step(edge=0.5) at=1180,980
+n_off = math_difference at=1180,1240
+n_twice = math_add at=1460,1240
+n_beside = math_step at=1740,1240
+n_strip = math_invert at=2020,1240
+n_ray = math_multiply at=1460,980
+n_rays = transform_symmetry(kaleidoscope=false) at=1740,980
+n_wound = domain_warp at=2020,980
+n_run = math_step(edge=0.5) at=2300,980
+n_any = math_step(edge=1) at=340,1240
+n_wanted = math_multiply at=2300,700
+n_onSlopes = math_multiply at=2300,420
+n_molten = math_max at=2580,420
+n_foot = fill_map at=1460,180
+n_slope = fill_map at=1740,180
+n_lava = fill_map at=2580,180
+n_out = map_output(layerName=Volcano, goBetween=true) at=2860,180
+
+[wires]
+p_fills.value -> n_radius.a
+n_half.value -> n_radius.b
+n_radius.out -> n_round.radius
+n_noise.noise -> n_bumps.a
+p_rough.value -> n_bumps.b
+n_round.out -> n_uneven.a
+n_bumps.out -> n_uneven.b
+n_uneven.out -> n_height.a
+n_top.value -> n_height.b
+n_uneven.out -> n_shape.in
+n_uneven.out -> n_slopes.in
+p_slopeStart.value -> n_slopes.edge
+n_uneven.out -> n_lake.in
+p_lavaStart.value -> n_lake.edge
+p_streams.value -> n_ways.a
+n_one.value -> n_ways.b
+n_halfTurn.value -> n_first.a
+n_ways.out -> n_first.b
+n_first.out -> n_ahead.angle
+n_first.out -> n_side.a
+n_quarter.value -> n_side.b
+n_side.out -> n_across.angle
+n_ahead.out -> n_front.in
+n_across.out -> n_off.a
+n_half.value -> n_off.b
+n_off.out -> n_twice.a
+n_off.out -> n_twice.b
+n_twice.out -> n_beside.in
+p_streamWidth.value -> n_beside.edge
+n_beside.out -> n_strip.in
+n_front.out -> n_ray.a
+n_strip.out -> n_ray.b
+n_ray.out -> n_rays.in
+n_ways.out -> n_rays.radialFolds
+n_rays.out -> n_wound.in
+p_winding.value -> n_wound.strength
+n_wound.out -> n_run.in
+p_streams.value -> n_any.in
+n_run.out -> n_wanted.a
+n_any.out -> n_wanted.b
+n_wanted.out -> n_onSlopes.a
+n_shape.out -> n_onSlopes.b
+n_lake.out -> n_molten.a
+n_onSlopes.out -> n_molten.b
+n_root.out -> n_foot.in
+n_height.out -> n_foot.in.height
+n_shape.out -> n_foot.mask
+p_foot.value -> n_foot.fill
+n_foot.out -> n_slope.in
+n_slopes.out -> n_slope.mask
+p_slope.value -> n_slope.fill
+n_slope.out -> n_lava.in
+n_molten.out -> n_lava.mask
+p_lava.value -> n_lava.fill
+n_lava.out -> n_out.map

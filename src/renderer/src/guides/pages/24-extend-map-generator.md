@@ -27,7 +27,7 @@ Format (flat, sectioned, order-independent):
 - `[assets]` (optional) declares custom images used by `image_field` nodes:
   - **Sidecar file (when you can write files for the user):** save `my_map.maprecipe` and `island_mask.png` in the **same folder**, declare `island = island_mask.png` in `[assets]`, reference it on `image_field` as `image="asset:island"`, and tell the user to import/drop `my_map.maprecipe` into Seven (Seven imports the sidecar images automatically).
   - **Single-paste inline image (when replying in chat only):** embed a base64 PNG or SVG directly as `island = data:image/svg+xml;base64,...` (or `data:image/png;base64,...`) in `[assets]` so the user only pastes one block into **Import**.
-- `[properties]` (optional) declares the graph's settings, what a Subgraph running it shows and sets: `<id> = <type>(value=<default>) name="Shown Name" section="Heading" hint="What it does" exposed=true` (only `exposed=true` ones are shown on a Subgraph) (types: `float`, `int`, `bool`, `vec2`, `color`, `tile`, `biome`; `span={ min: 0, max: 1, step: 0.01 }` for a number's range).
+- `[properties]` (optional) declares the graph's settings, what a Subgraph running it shows and sets: `<id> = <type>(value=<default>) name="Shown Name" section="Heading" hint="What it does" exposed=true` (only `exposed=true` ones are shown on a Subgraph) (types: `float`, `int`, `bool`, `vec2`, `color`, `tile`, `biome`, `image` (give its picture with a `value_image` node wired into `image_field.image`); `span={ min: 0, max: 1, step: 0.01 }` for a number's range).
 - A recipe that makes a map starts from a `root` (Map Root) node; one that changes a map it is given starts from a `map_in` (Map In) node instead, whose `out` is that map with every value behind its tiles.
 - `[nodes]` declares each node as `<id> = <node_kind>(<port_or_setting>=<value>, ...)`.
   - Omit `at=x,y` coordinates — Seven auto-lays out the graph on import.
@@ -69,7 +69,7 @@ warm.out -> out.map.temperature
 Rules:
 - Start with a `root` node and finish with a `map_output` node.
 - ONLY use node kinds, port IDs, biome IDs, tile IDs, and subgraph recipe IDs from the lists below.
-- If the recipe uses `image_field`, omit `image` so the user can pick their own picture in Seven.
+- If the recipe uses `image_field` with no picture of its own, add an exposed `image(value="")` property wired in through `value_image`, so the user picks theirs beside the recipe's other settings. Omit `size` for the picture to fill the whole map.
 - Useful patterns: `fill_map` fills a whole map when `mask` is unwired, or fills inside/outside with `invert=true` and `fill=none` for transparent stamp maps; `select_tile(match=liquid)` selects all water/lava tiles in one node; `transform_symmetry` adds offset/rotate/scale/mirror/N-fold radial symmetry to any field or Map; `noise_worley` outputs `f1`/`f2`/`edge`/`cellId`; `flow_accumulation` outputs `flow`/`rivers`/`watersheds`; `erosion_hydraulic` and `erosion_thermal` output sculpted `height` plus `erosion`/`sediment`/`talus` masks.
 
 Map nodes this Seven has (id — name [group]; in/out ports with types; settings):
@@ -100,7 +100,7 @@ You are writing a Map Generator extension for Seven. Write ONE JavaScript ES mod
 
 What a map graph is:
 - Nodes declare typed inputs and outputs using `sdk` port classes (never inline `{ type: '...' }` objects):
-  `sdk.FloatPort`, `sdk.IntPort`, `sdk.BoolPort`, `sdk.Vec2Port`, `sdk.RangePort`, `sdk.ColorPort`, `sdk.TilePort`, `sdk.BiomePort`, `sdk.MapPort`, `sdk.PolyPort`, `sdk.OperandPort`, `sdk.AnyPort`.
+  `sdk.FloatPort`, `sdk.IntPort`, `sdk.BoolPort`, `sdk.Vec2Port`, `sdk.RangePort`, `sdk.ColorPort`, `sdk.ImagePort`, `sdk.TilePort`, `sdk.BiomePort`, `sdk.MapPort`, `sdk.PolyPort`, `sdk.OperandPort`, `sdk.AnyPort`.
 - Values (what `io.input(id)` returns, and what you return per output id):
   - numbers / masks / ID grids: `{ kind: 'number', type: '<type id>', lanes: Comp[] }` where `Comp` is a single number or a per-cell grid `{ width, height, values: Float32Array }`. Region/room/landmark grids use `0` = empty and `1..N` = region ID.
   - other kinds match the types below (`map`, `tile`, `biome`).

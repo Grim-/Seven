@@ -1,38 +1,73 @@
 [meta]
 id = poc_locked_vault
-name = "Locked Vault & Secret Door"
-tags = lock, secret, loot, skill-check, trap
+name = "Locked Vault"
+tags = lock, loot, skill-check, trap
 category = mechanics
 dmCallable = true
 signals = vault_lever_pulled
-description = "One-shot guard -> ECS Key check on Triggerer -> Lockpick fallback -> reveals secret door layer on Active Map, rolls loot for Triggerer, or shocks them on fail."
+description = "Opens for whoever carries the key, or picks the lock; a failed try hurts. The prize is given once, and a Signal says it is open."
 order = 30
+
+[properties]
+key_item = item name="Key" section="Lock" hint="The Item that opens it; empty: it can only be picked" exposed=true
+check = check(value=sleight_of_hand) name="Check to Pick It" section="Lock" hint="What someone without the key rolls" exposed=true
+difficulty = int(value=14, span={ min: 1, max: 30, step: 1 }) name="Difficulty" section="Lock" hint="What the roll has to reach" exposed=true
+shock = dice(value="3d6") name="Shock" section="Trap" hint="Damage from a failed try" exposed=true
+shock_type = damageType(value=lightning) name="Shock Type" section="Trap" hint="What resistances it is weighed against" exposed=true
+prize = lootTable name="Loot Table" section="Prize" hint="Rolled for whoever opens it; empty: only the gold" exposed=true
+gold = int(value=100, span={ min: 1, max: 5000, step: 10 }) name="Gold" section="Prize" hint="Given to whoever opens it" exposed=true
+open_signal = signal(value=vault_opened) name="Signal When Opened" section="Prize" hint="Heard by every board listening for it, such as Secret Door" exposed=true
+memory = string(value="") name="Remembered As" section="Prize" hint="Give each vault its own name when several triggers share this board; empty: the board's own" exposed=true
 
 [nodes]
 root: logic_root "On Trigger"
-once_open: logic_once "Opened Once?" in:key=vault_opened
-has_key: logic_has_component "Has Key Component?" in:component=Key
-branch_key: logic_branch "Key Held?"
-pick_lock: logic_skill_check "Lockpick Fallback" in:checkId=sleight_of_hand in:dc=14
-reveal: logic_toggle_map_layer "Reveal Secret Door" in:layerId=secret_door in:visible=true
-vault_loot: logic_loot_table_ref "Vault Loot Table" in:value=treasure_cache
-loot: logic_roll_loot "Award Vault Loot"
-log_open: logic_log_almanac "Record Vault Opened" in:text="The hidden vault door unlocked and swung open."
-shock: logic_deal_damage "Shock Trap" in:amount=14 in:type=lightning
+v_key: logic_item_ref "Key" property=key_item
+v_check: logic_check_ref "Check to Pick It" property=check
+v_dc: logic_int "Difficulty" property=difficulty
+v_shock: logic_dice "Shock" property=shock
+v_type: logic_damage_type "Shock Type" property=shock_type
+v_prize: logic_loot_table_ref "Loot Table" property=prize
+v_gold: logic_int "Gold" property=gold
+v_signal: logic_signal_ref "Signal When Opened" property=open_signal
+v_memory: logic_string "Remembered As" property=memory
+keyed: logic_is_set "Is There a Key?"
+has_key: logic_has_item "Has the Key?"
+pick_lock: logic_skill_check "Pick the Lock"
+once_open: logic_once "First Time Open?"
+gold: logic_modify_inventory "Give the Gold"
+has_loot: logic_is_set "Any Loot Table?"
+loot: logic_roll_loot "Give the Loot"
+tell: logic_emit_signal "Say It Is Open"
+empty: piece:world.cue "Nothing Left" in:message="The vault stands open and empty."
+shock: logic_deal_damage "Shock"
 
 [edges]
-root.exec -> once_open.exec
-once_open.first -> branch_key.exec
+root.exec -> keyed.exec
+v_key.value -> keyed.value
+keyed.no -> pick_lock.exec
+keyed.yes -> has_key.exec
 root.triggerer -> has_key.target
-has_key.has -> branch_key.condition
-branch_key.true -> reveal.exec
-branch_key.false -> pick_lock.exec
+v_key.value -> has_key.item
+has_key.yes -> once_open.exec
+has_key.no -> pick_lock.exec
 root.triggerer -> pick_lock.target
-pick_lock.pass -> reveal.exec
-root.activeMap -> reveal.targetMap
-reveal.next -> loot.exec
-root.triggerer -> loot.target
-vault_loot.value -> loot.table
-loot.next -> log_open.exec
+v_check.value -> pick_lock.checkId
+v_dc.value -> pick_lock.dc
+pick_lock.pass -> once_open.exec
 pick_lock.fail -> shock.exec
 root.triggerer -> shock.target
+v_shock.value -> shock.amount
+v_type.value -> shock.type
+v_memory.value -> once_open.key
+once_open.first -> gold.exec
+once_open.already -> empty.exec
+root.triggerer -> gold.target
+v_gold.value -> gold.gold
+gold.next -> has_loot.exec
+v_prize.value -> has_loot.value
+has_loot.yes -> loot.exec
+root.triggerer -> loot.target
+v_prize.value -> loot.table
+loot.next -> tell.exec
+has_loot.no -> tell.exec
+v_signal.value -> tell.signal

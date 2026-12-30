@@ -3,6 +3,7 @@ import type { StageProp, StoryNode } from '@shared/game/storyboards'
 import type { StageCamera } from '@shared/stageCamera'
 import { mergeStageSets } from '@shared/stageSet'
 import type { VisualEffectInstance } from '@shared/visualEffects'
+import { mergedEffects } from '@shared/visualEffects/types'
 import { applyStageAudio } from '../../../store/audio'
 import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { AssetMedia } from '../../pictures/AssetMedia'
@@ -92,17 +93,10 @@ export function StageShell({
     [placeStage, backdropImage, node.data.image, camera, node.data.camera, node.data.effects, node.data.props]
   )
 
-  const mergedEffects = useMemo(() => {
-    if (replaceEffects) return effects ?? []
-    const base = mergedStage?.effects ?? []
-    const extra = effects ?? []
-    if (!base.length) return extra
-    if (!extra.length) return base
-    const byId = new Map<string, VisualEffectInstance>()
-    for (const e of base) byId.set(e.id, e)
-    for (const e of extra) byId.set(e.id, e)
-    return [...byId.values()]
-  }, [replaceEffects, mergedStage?.effects, effects])
+  const stageEffects = useMemo(
+    () => (replaceEffects ? (effects ?? []) : mergedEffects(mergedStage?.effects ?? [], effects ?? [])),
+    [replaceEffects, mergedStage?.effects, effects]
+  )
 
   const effectiveWeather = replaceEffects ? null : (node.data.weather ?? activeWeather ?? null)
   const resolvedProps = replaceProps ? (stageProps ?? []) : (stageProps ?? mergedStage?.props ?? [])
@@ -165,7 +159,7 @@ export function StageShell({
         className="z-[12]"
       />
       <VisualEffectsLayer
-        effects={mergedEffects}
+        effects={stageEffects}
         weather={effectiveWeather}
         moodPreset={replaceEffects ? undefined : (node.data.moodPreset ?? activeMoodScope?.preset)}
         moodStrength={replaceEffects ? undefined : (node.data.moodStrength ?? activeMoodScope?.strength ?? 0.35)}

@@ -24,7 +24,8 @@ import { formatGraphProperty, parseGraphProperty } from './mapRecipeDsl'
 import { cleanGraphProperties, PROPERTY_PARAM } from './properties'
 import { cleanTagList, formatTagList, parseTagList } from '../tags'
 
-export type LogicRecipeCategory = 'mechanics' | 'events' | 'hazards' | 'travel' | 'automation'
+const LOGIC_RECIPE_CATEGORIES = ['mechanics', 'events', 'hazards', 'story', 'people', 'travel', 'automation', 'blocks'] as const
+export type LogicRecipeCategory = (typeof LOGIC_RECIPE_CATEGORIES)[number]
 
 export interface LogicRecipeMeta {
   id: string
@@ -62,7 +63,7 @@ export interface FormatLogicRecipeOptions {
   meta?: Partial<LogicRecipeMeta>
 }
 
-const VALID_CATEGORIES = new Set<string>(['mechanics', 'events', 'hazards', 'travel', 'automation'])
+const VALID_CATEGORIES = new Set<string>(LOGIC_RECIPE_CATEGORIES)
 const VALID_INPUT_KINDS = new Set<string>([
   'text',
   'number',

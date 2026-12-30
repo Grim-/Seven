@@ -1,7 +1,7 @@
 import { registerCanvasTool, type ToolFix, type ToolKey, type ToolProps, type ToolSlate } from '../../../canvasEditor/toolRegistry'
 import { TERRAIN_TOOLS } from '../toolFamilies'
 import { CollisionPicture } from '../toolPictures'
-import { MapStudioTool, type MapStudioToolContext } from '../MapStudioTool'
+import { MapTool, type MapToolContext } from '../MapTool'
 import { BrushStatus } from '../brushes/BrushStatus'
 import { BrushPaletteBody } from '../brushes/BrushPaletteBody'
 import { COLLISION_BRUSH } from '../brushes/CollisionBrush'
@@ -14,10 +14,10 @@ import type { PaintMode } from '../paintModes/PaintMode'
 import type { ToolPaletteSection } from '../toolPalette'
 import { COLLISION_TOOL_ID, collisionLayerOf, defaultCollisionBrush, type CollisionBrushOptions } from '../collisionBrush'
 
-type Props = ToolProps<MapStudioToolContext, CollisionBrushOptions>
+type Props = ToolProps<MapToolContext, CollisionBrushOptions>
 
 /** Paints collision types over what the tiles say, with the paint modes; Shift (or erasing) gives tiles back their own. */
-export class CollisionMapTool extends MapStudioTool<CollisionBrushOptions> {
+export class CollisionMapTool extends MapTool<CollisionBrushOptions> {
   readonly id = COLLISION_TOOL_ID
   readonly label = 'Collision'
   readonly icon = 'ShieldBan'
@@ -28,12 +28,17 @@ export class CollisionMapTool extends MapStudioTool<CollisionBrushOptions> {
   readonly shortcut = undefined
   readonly description = 'Paint collision types over the tiles’ own: walls, water anyone may cross, ground only some can. Shift-drag gives tiles back their own type.'
   readonly order = 25
-  readonly optionsSlate: ToolSlate | null = { tag: 'COLLISION', storage: 'collision-brush', width: 360, corner: 'top-right' }
+  readonly optionsSlate: ToolSlate | null = { tag: 'COLLISION', storage: 'active-tool', width: 380, corner: 'top-right' }
 
   /** Each paint mode's key (modes installed when the tool is made). */
   readonly keys: readonly ToolKey<CollisionBrushOptions>[] = paintModeRegistry.list().flatMap((m) =>
     m.keybind ? [{ id: m.keybind.id, key: m.keybind.key, label: m.label, whileActive: true, overridesAny: m.keybind.overridesAny, opts: { mode: m.id } }] : []
   )
+
+  get brush() {
+    return COLLISION_BRUSH
+  }
+  readonly keeps: readonly (keyof CollisionBrushOptions)[] = ['type', 'mode', 'size', 'shape', 'falloff', 'density']
 
   get optionsKey(): string {
     return 'collision-brush'

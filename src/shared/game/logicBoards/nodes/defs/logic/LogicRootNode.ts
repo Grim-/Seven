@@ -1,5 +1,6 @@
 import { LogicNodeDef, dataOut, execOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue, type GraphNodeResult, type MapOutputSpec } from '../../../../../graphTypes'
+import { entityValue } from '../../read'
 
 export interface LogicRootBoardInput {
   key: string
@@ -37,10 +38,11 @@ export class LogicRootNode extends LogicNodeDef {
     execOut('exec', 'When Triggered', 'Fires when this Logic Board is triggered or called'),
     dataOut('triggerer', 'Triggered By', 'entity', 'Whoever or whatever set this off (player, NPC, creature, or object)'),
     dataOut('source', 'Trigger Object', 'entity', 'The trigger zone, door, or object that ran this board'),
-    dataOut('position', 'Position', 'vec2', 'Map coordinates where this happened'),
-    dataOut('activeMap', 'Current Map', 'mapRef', 'The map where this Logic Board fired'),
+    dataOut('position', 'Position', 'vec2', 'The tile where this happened'),
+    dataOut('activeMap', 'Current Map', 'mapRef', 'The map this was triggered on, else the World’s main map'),
     dataOut('world', 'World', 'world', 'The world this board is running in'),
-    dataOut('signal', 'Signal', 'signal', 'The world signal that set this board off, if one did')
+    dataOut('signal', 'Signal', 'signal', 'The world signal that set this board off, if one did'),
+    dataOut('payload', 'Payload', 'string', 'The text that signal came with, if any')
   ]
 
   outputsFor(params: Record<string, unknown>): readonly MapOutputSpec[] {
@@ -60,25 +62,14 @@ export class LogicRootNode extends LogicNodeDef {
 
   evaluateData(io: LogicNodeIO): GraphNodeResult {
     const { env } = io
-    const info = env.triggererId ? env.services.getEntityInfo(env.triggererId) : null
     const out: GraphNodeResult = {
-      triggerer: {
-        kind: 'entity',
-        id: env.triggererId,
-        position: info?.position ?? env.position,
-        hp: info?.hp,
-        maxHp: info?.maxHp,
-        name: info?.name
-      },
-      source: {
-        kind: 'entity',
-        id: env.sourceId,
-        position: env.position
-      },
+      triggerer: { position: env.position, ...entityValue(io, env.triggererId) },
+      source: { position: env.position, ...entityValue(io, env.sourceId) },
       position: numberValue('vec2', [env.position[0], env.position[1]]),
       activeMap: { kind: 'ref', refType: 'mapRef', id: env.activeMapRef },
       world: { kind: 'ref', refType: 'world', id: env.worldId },
-      signal: { kind: 'ref', refType: 'signal', id: env.signal }
+      signal: { kind: 'ref', refType: 'signal', id: env.signal },
+      payload: { kind: 'string', value: env.payload }
     }
     for (const [k, v] of Object.entries(env.boardInputs)) {
       out[`in:${k}`] = v
@@ -87,8 +78,10 @@ export class LogicRootNode extends LogicNodeDef {
   }
 
   execute(io: LogicNodeIO): void {
-    io.note(`Triggered by ${io.env.triggererId || '(none)'} on ${io.env.activeMapRef || '(no map)'}`, 'pass')
-    io.fire('exec', this.evaluateData(io))
+    const out = this.evaluateData(io)
+    const by = out.triggerer?.kind === 'entity' ? out.triggerer.name || out.triggerer.id : ''
+    io.note(`Triggered by ${by || '(none)'} on ${io.env.activeMapRef || '(no map)'}`, 'pass')
+    io.fire('exec', out)
   }
 }
 

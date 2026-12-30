@@ -8,21 +8,42 @@ size = 36
 seed = arena-colosseum-7
 description = Circular sand combat pit ringed by tiered stone walls and outer spectator stands.
 
+[properties]
+stands_tile = tile(value=stone_floor) name="Stands" section="Tiles" exposed=true
+wall_tile = tile(value=rock) name="Wall" section="Tiles" exposed=true
+pit_tile = tile(value=sand) name="Pit" section="Tiles" exposed=true
+wall_size = vec2(value=[28, 18], span={ min: 4, max: 128, step: 1 }) name="Wall Size" section="Size" hint="Width and height in tiles, out to the wall's outer edge" exposed=true
+pit_size = vec2(value=[20, 12], span={ min: 4, max: 128, step: 1 }) name="Pit Size" section="Size" hint="Width and height in tiles" exposed=true
+roughness = vec2(value=[0.2, 0.45], span={ min: 0, max: 1, step: 0.05 }) name="Rough Edges" section="Size" hint="Low and high: 0 is smooth" exposed=true
+
 [nodes]
+p_stands = value_tile property=stands_tile at=-260,180
+p_wall = value_tile property=wall_tile at=-260,280
+p_pit = value_tile property=pit_tile at=-260,380
+p_wallSize = value_vec2 property=wall_size at=-260,480
+p_pitSize = value_vec2 property=pit_size at=-260,580
+p_rough = value_vec2 property=roughness at=-260,680
 n_root = root(size=[36, 22]) at=60,180
 n_all = value_float(value=1) at=280,440
-n_stands = fill_map(fill=stone_floor) at=520,180
-n_wallBlob = stamp_blob(size=[28, 18]) at=520,440
-n_wall = stamp_apply(fill=rock) at=820,180
-n_pitBlob = stamp_blob(size=[20, 12]) at=820,440
-n_pit = stamp_apply(fill=sand) at=1120,180
+n_stands = fill_map at=520,180
+n_wallBlob = stamp_blob at=520,440
+n_wall = stamp_apply at=820,180
+n_pitBlob = stamp_blob at=820,440
+n_pit = stamp_apply at=1120,180
 n_out = map_output(layerName="Colosseum Pit") at=1420,180
 
 [wires]
 n_root.out -> n_stands.in
 n_all.value -> n_stands.mask
+p_stands.value -> n_stands.fill
 n_stands.out -> n_wall.base
+p_wallSize.value -> n_wallBlob.size
+p_rough.value -> n_wallBlob.roughness
 n_wallBlob.mask -> n_wall.mask
+p_wall.value -> n_wall.fill
 n_wall.map -> n_pit.base
+p_pitSize.value -> n_pitBlob.size
+p_rough.value -> n_pitBlob.roughness
 n_pitBlob.mask -> n_pit.mask
+p_pit.value -> n_pit.fill
 n_pit.map -> n_out.map
